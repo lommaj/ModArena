@@ -47,13 +47,22 @@ struct FTake
     static constexpr int32 LongFrames=1200,Period=300,VariantFrames=3*Period;
     static constexpr int32 AfterFrames=480;
     bool After=false,Extended=false,Variant=false,Held=false,CheckOnly=false;
-    int32 Stances=0,Recoveries=0,Flinches=0;
+    int32 LegSteps=0,LegDeckIds=0,Flinches=0;
     int32 Returns=0,Bursts=0,Overlap=0;
     float LegLoad=0.f,ArmLoad=0.f,ChestLoad=0.f,StockTravel=0.f;
     FString Folder,Evidence;
     int32 Step=Start,Count=0;
     uint16 Serial=0;
-    float LastShot=-1.f,Guard=0.f,Knee=0.f,Collapse=0.f;
+    float LastShot=-1.f,Guard=0.f,Knee=0.f,Collapse=0.f,PeakStep=0.f;
+    double BeforeFollow=0.,FollowTravel=0.;
+    // A single 10 HP Pulse hit has strength 39. REACT-4 reserves the
+    // planted knee and collapse for heavy hits (see ArenaReactionTest).
+    static constexpr int32 PulseStrength=39;
+    bool OpeningPassed(const FArenaReaction& Pose) const
+    {
+        return Count==4 && Guard>=.05f && PeakStep>.5f && Knee==0.f && Collapse==0.f &&
+            Drop>=12. && Drop<22. && FollowTravel>1. && Pose.Step<=.02f;
+    }
     double Standing=0.,Drop=0.,Strafe=0.;
     FVector AimOffset=FVector::ZeroVector;
     bool Done=false;
@@ -214,7 +223,7 @@ struct FTake
             if(Pose.Active() || !Target.GetCharacterMovement()->IsMovingOnGround() || Target.GetVelocity().Size2D()>1.)
                 return Stop(TEXT("isolation or planted feet"));
             Standing=Hips;
-            Knee=Guard=0.f;
+            Knee=Guard=PeakStep=0.f;
             Drop=0.;
             Serial=Target.Wounds.Serial;
             LastShot=Hero.LastAccepted;
@@ -233,21 +242,24 @@ struct FTake
                 return Stop(TEXT("variant weapon contact or region"));
             }
             const auto& Event=Hit.Recent.Last();
-            const int32 Stance=Event.Style%3,Upper=Event.Style/3;
-            if(Event.Support!=2 || Event.Strength<80 || Event.Region!=Hit.Region || Upper>2 ||
-               !Pose.Active() || !Pose.bFullBody || !FMath::IsWithinInclusive(Pose.Knee,0.f,1.f) ||
-               !FMath::IsWithinInclusive(Pose.Collapse,0.f,1.f)) return Stop(TEXT("variant live response"));
-            if(!Pan && (Pose.Stance!=Stance || Pose.UpperStyle!=Upper)) return Stop(TEXT("variant changed during recovery"));
-            Knee=FMath::Max(Knee,Pose.Knee);
+            const int32 Upper=Event.Style/3;
+            if(Event.Support!=2 || Event.Strength!=PulseStrength || Event.Region!=Hit.Region || Upper>2 ||
+               !Pose.Active() || !Pose.bFullBody || !FMath::IsWithinInclusive(Pose.Step,0.f,1.f) ||
+               Pose.Knee!=0.f || Pose.Brace!=0.f || Pose.Collapse!=0.f)
+                return Stop(TEXT("variant live light response"));
+            if(!Pan && Pose.Step>.02f && Pose.KneeSide!=(Hit.Region==3?1:-1))
+                return Stop(TEXT("variant changed support side"));
+            PeakStep=FMath::Max(PeakStep,Pose.Step);
             Guard=FMath::Max3(Guard,Pose.Guard[0],Pose.Guard[1]);
             Drop=FMath::Max(Drop,Pan?Pose.Torso.Angle.Size():Standing-Hips);
             if(!Pan && Age==104){
-                if(Knee<.7f || Drop<12. || Pose.Knee>.02f || Pose.Collapse>.02f || FMath::Abs(Hips-Standing)>6.)
-                    return Stop(TEXT("variant drop or recovery"));
-                Stances|=1<<Stance;
-                Recoveries|=1<<Upper;
-                Evidence+=FString::Printf(TEXT("frame=%d leg serial=%d region=%d hp=%d stance=%d upper=%d knee=%.3f dropCm=%.2f finalCm=%.2f\n"),
-                    Step-Age,int32(Hit.Serial),int32(Hit.Region),Target.Health,Stance,Upper,Knee,Drop,Hips-Standing);
+                if(PeakStep<=.5f || Drop<12. || Drop>=22. || Pose.Step>.02f || FMath::Abs(Hips-Standing)>6.)
+                    return Stop(TEXT("variant light step or recovery"));
+                // Only the upper style deck advances on a light leg hit.
+                ++LegSteps;
+                LegDeckIds|=1<<Upper;
+                Evidence+=FString::Printf(TEXT("frame=%d leg serial=%d region=%d hp=%d strength=%d upper=%d step=%.3f knee=%.3f dropCm=%.2f finalCm=%.2f\n"),
+                    Step-Age,int32(Hit.Serial),int32(Hit.Region),Target.Health,int32(Event.Strength),Upper,PeakStep,Pose.Knee,Drop,Hips-Standing);
                 ++Count;
             }else if(Pan && Age==42){
                 if((Zone==EZone::Arm && Guard<.05f) || Drop<.1) return Stop(TEXT("variant upper motion"));
@@ -258,10 +270,10 @@ struct FTake
             }
         }
         if(Step==VariantFrames+2){
-            if(Count!=6 || Stances!=7 || Recoveries!=7 || Flinches!=7 || Returns<3 ||
+            if(Count!=6 || LegSteps!=3 || LegDeckIds!=7 || Flinches!=7 || Returns<3 ||
                Hero.Health!=100-10*Returns || First.Health!=70 || Other.Health!=70)
                 return Stop(TEXT("variant coverage or return fire"));
-            Evidence+=FString::Printf(TEXT("PASS frames=%d playerHP=%d returns=%d stances=3 recoveries=3 flinches=3\n"),
+            Evidence+=FString::Printf(TEXT("PASS frames=%d playerHP=%d returns=%d steps=3 legDeckIds=3 flinches=3\n"),
                 VariantFrames/2,Hero.Health,Returns);
             if(!FFileHelper::SaveStringToFile(Evidence,*(Folder/TEXT("verified.txt")))) return Stop(TEXT("evidence"));
             Stop();
@@ -380,13 +392,14 @@ struct FTake
                     Lamp->ContactShadowLength>0 && Lamp->ContactShadowLength<=10.f;
             }).Num();
             if(Keys!=4) return Stop(TEXT("Foundry shadow coverage"));
-            if(Count!=4 || Guard<.05f || Knee<.35f || Collapse<.05f || Drop<12. ||
+            const auto* Opening=Cast<UArenaLocomotionAnimInstance>(First.GetMesh()->GetAnimInstance());
+            if(!Opening || !OpeningPassed(Opening->GetReaction()) ||
                 First.Health!=60 || Hero.Health!=90 || Other.Health!=100)
                 return Stop(TEXT("opening exchange"));
             const double Height=First.GetMesh()->GetBoneLocation("pelvis").Z-First.GetActorLocation().Z;
             if(FMath::Abs(Height-Standing)>6.) return Stop(TEXT("recovered stance"));
-            Evidence+=FString::Printf(TEXT("opening guard=%.3f knee=%.3f collapse=%.3f dropCm=%.2f finalCm=%.2f\n"),
-                Guard,Knee,Collapse,Drop,Height-Standing);
+            Evidence+=FString::Printf(TEXT("opening guard=%.3f step=%.3f knee=%.3f collapse=%.3f dropCm=%.2f followCm=%.2f finalCm=%.2f\n"),
+                Guard,PeakStep,Knee,Collapse,Drop,FollowTravel,Height-Standing);
         }
         if(First.Health>0 && Other.Health>0){
             const auto* A=Cast<UArenaLocomotionAnimInstance>(First.GetMesh()->GetAnimInstance());
@@ -526,7 +539,14 @@ struct FTake
             Knee=FMath::Max(Knee,Pose.Knee);
             Collapse=FMath::Max(Collapse,Pose.Collapse);
             if(Step==Shots[2]) Standing=Hips;
-            if(Step>Shots[2]) Drop=FMath::Max(Drop,Standing-Hips);
+            if(Pose.Brace!=0.f || !FMath::IsWithinInclusive(Pose.Step,0.f,1.f))
+                return Stop(TEXT("unexpected light reaction"));
+            if(Step>Shots[2] && Step<=Shots[3]){
+                PeakStep=FMath::Max(PeakStep,Pose.Step);
+                Drop=FMath::Max(Drop,Standing-Hips);
+            }
+            if(Step>Shots[3] && Step<=Shots[3]+12)
+                FollowTravel=FMath::Max(FollowTravel,Pose.TravelCm()-BeforeFollow);
         }
         if(Step==ReturnFire){
             const float Before=P->LastAccepted;
@@ -552,7 +572,12 @@ struct FTake
                     }
                     if(I==2 && (P->GetVelocity().Size2D()>1. || !P->GetCharacterMovement()->IsMovingOnGround()))
                         return Stop(TEXT("planted target"));
-                    if(I==3 && Pose.Knee<.2f) return Stop(TEXT("follow-up outside knee drop"));
+                    if(I==3){
+                        if(!Pose.Active() || !Pose.bFullBody || Pose.Step<.2f ||
+                           Pose.KneeSide!=(P->Wounds.Region==3?1:-1))
+                            return Stop(TEXT("follow-up outside light step"));
+                        BeforeFollow=Pose.TravelCm();
+                    }
                     Serial=P->Wounds.Serial;
                     LastShot=Hero->LastAccepted;
                     PC->SetControlRotation((P->GetActorLocation()+AimOffset-Hero->Eyes->GetComponentLocation()).Rotation());
@@ -565,7 +590,10 @@ struct FTake
                 UE_LOG(LogTemp,Display,TEXT("FIREFIGHT shot=%d hp=%d serial=%d region=%d accepted=%.3f speed=%.1f"),
                     I,P->Health,int32(Hit.Serial),int32(Hit.Region),Hero->LastAccepted,Strafe);
                 if(Hero->LastAccepted<=LastShot || P->Health!=100-10*(I+1) || Hit.Serial!=Serial+1 ||
-                   !Matches(Zones[I],Hit.Region)) return Stop(TEXT("weapon contact or region"));
+                   !Matches(Zones[I],Hit.Region) || Hit.Recent.IsEmpty()) return Stop(TEXT("weapon contact or region"));
+                const auto& Event=Hit.Recent.Last();
+                if(Event.Strength!=PulseStrength || Event.Region!=Hit.Region || (I==2 && Event.Support!=2))
+                    return Stop(TEXT("Pulse strength or foot support"));
                 Evidence+=FString::Printf(TEXT("frame=%d player Pulse region=%d opponentHP=%d serial=%d\n"),
                     Shots[I],int32(Hit.Region),P->Health,int32(Hit.Serial));
                 ++Count;
@@ -574,11 +602,10 @@ struct FTake
         PC->SetControlRotation((P->GetActorLocation()+AimOffset-Hero->Eyes->GetComponentLocation()).Rotation());
         Capture();
         if(Step==Frames+2){
-            if(Count!=4 || Guard<.05f || Knee<.35f || Collapse<.05f || Drop<12. ||
-               Pose.Knee>.02f || Pose.Collapse>.02f || FMath::Abs(Hips-Standing)>6. ||
+            if(!OpeningPassed(Pose) || FMath::Abs(Hips-Standing)>6. ||
                P->Health!=60 || Hero->Health!=90) return Stop(TEXT("reaction, recovery or health"));
-            Evidence+=FString::Printf(TEXT("PASS frames=%d playerHP=90 opponentHP=60 speed=%.1f guard=%.3f knee=%.3f collapse=%.3f dropCm=%.2f finalCm=%.2f\n"),
-                Frames,Strafe,Guard,Knee,Collapse,Drop,Hips-Standing);
+            Evidence+=FString::Printf(TEXT("PASS frames=%d playerHP=90 opponentHP=60 speed=%.1f guard=%.3f step=%.3f knee=%.3f collapse=%.3f dropCm=%.2f followCm=%.2f finalCm=%.2f\n"),
+                Frames,Strafe,Guard,PeakStep,Knee,Collapse,Drop,FollowTravel,Hips-Standing);
             if(!FFileHelper::SaveStringToFile(Evidence,*(Folder/TEXT("verified.txt")))) return Stop(TEXT("evidence"));
             return Stop();
         }

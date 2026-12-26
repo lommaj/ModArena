@@ -143,6 +143,10 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     const bool Rack=Enabled && Reload>.725 && Reload<.895;
     const bool Moving=Active || Rack || Racking;
     if(!Moving && Charge>=1.f) return 0.f;
+    // A second camera query may arrive with no elapsed time. Preserve the
+    // first-frame clamp and peak brightness until the next positive tick.
+    if(Tune.MatchCadence && Enabled && Active && Dt<=0.f && CycleElapsed>0. && !Rack && !Racking)
+        return SampledPulse;
     if(Charge<1.f) Charge=FMath::Min(1.f,Charge+FMath::Max(0.f,Dt)/ChargePeriod);
     Racking=Rack;
     const bool First=Tune.MatchCadence && Active && Enabled && CycleElapsed==0.;
@@ -166,6 +170,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
         Part->SetRelativeTransform(Pose(Reload));
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
+    SampledPulse=Pulse;
     if(auto* Led=Emitter.Get()){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);

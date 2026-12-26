@@ -39,6 +39,7 @@ struct FMechanism
     // Observers need the actual firing interval, not the shortened slide duration.
     float ShotPeriod=0.f;
     double CycleElapsed=0.;
+    float SampledPulse=0.f;
     // The visual stroke can end before the next shot or be disabled entirely.
     float Charge=1.f, ChargePeriod=1.f;
     bool Active=false, Racking=false;

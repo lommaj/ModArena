@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Offline editor match with real Pulse input. -Variations shows three
-# planted hits and three upper-body hits in one 15-second exchange.
+# light leg steps and three upper-body hits in one 15-second exchange.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PhoneDirectory,
@@ -73,33 +73,49 @@ if(!(Test-Path -LiteralPath "$dir\verified.txt")){
     throw "No verified firefight. See $dir\Game.log"
 }
 $checks=@(Get-Content -LiteralPath "$dir\verified.txt")
+if(!$FallStudy -and !$Aftermath -and !$Variations){
+    $prefix=if($Crossfire){'^opening '}else{'^PASS frames=384 playerHP=90 opponentHP=60 speed=\d+\.\d+ '}
+    $opening=@($checks | Where-Object {$_ -match $prefix})
+    $response='guard=([\d.]+) step=([\d.]+) knee=0\.000 collapse=0\.000 dropCm=([\d.]+) followCm=([\d.]+) finalCm=(-?[\d.]+)$'
+    if($opening.Count -ne 1 -or $opening[0] -notmatch ($prefix+$response) -or
+       [double]$Matches[1] -lt .05 -or [double]$Matches[2] -le .5 -or [double]$Matches[2] -gt 1 -or
+       [double]$Matches[3] -lt 12 -or [double]$Matches[3] -ge 22 -or [double]$Matches[4] -le 1 -or
+       [Math]::Abs([double]$Matches[5]) -gt 6){throw "Incomplete light-hit opening in $dir"}
+}
 if($FallStudy){
-    if($checks.Count -ne 7 -or $checks[-1] -ne 'PASS frames=450 ordinary=5'){throw 'Missing fall cases'}
+    if($checks.Count -ne 8 -or $checks[-1] -ne 'PASS frames=450 ordinary=5'){throw 'Missing fall cases'}
+    if($checks[0] -notmatch '^followup ageMs=100\.0 drivesBefore=(\d+) drivesAfter=(\d+) hits=1$' -or
+       [int]$Matches[1] -lt 3 -or $Matches[1] -ne $Matches[2]){throw 'Missing intact follow-up at 100 ms'}
+    foreach($i in 0..4){
+        if($checks[$i+1] -notmatch "^case=$i active=[1-9]\d* release=\d+\.\d+ .* drives=0 surface=([01]) " -or
+           ($i -eq 4 -and $Matches[1] -ne '1')){throw "Invalid fall or failed control release in case $i"}
+    }
+    if($checks[6] -notmatch '^wall startGap=\d+\.\d+ closestWrist=(\d+\.\d+)$' -or
+       [double]$Matches[1] -gt 15){throw 'Missing wall brace'}
 }elseif($Variations){
-    if($checks.Count -ne 7 -or $checks[-1] -notmatch '^PASS frames=450 playerHP=\d+ returns=[3-6] stances=3 recoveries=3 flinches=3$'){
+    if($checks.Count -ne 7 -or $checks[-1] -notmatch '^PASS frames=450 playerHP=\d+ returns=[3-6] steps=3 legDeckIds=3 flinches=3$'){
         throw "Missing variations checks in $dir"
     }
-    $stances=@()
-    $recoveries=@()
+    $legDeckIds=@()
     $flinches=@()
     for($round=0;$round -lt 3;$round++){
         $serial=$round+1
         $health=100-10*$serial
         $leg=300*$round+32
         $upper=300*$round+194
-        if($checks[2*$round] -notmatch "^frame=$leg leg serial=$serial region=[23] hp=$health stance=([012]) upper=([012]) knee=[\d.]+ dropCm=([\d.]+) finalCm=(-?[\d.]+)$"){
+        if($checks[2*$round] -notmatch "^frame=$leg leg serial=$serial region=[23] hp=$health strength=39 upper=([012]) step=([\d.]+) knee=0\.000 dropCm=([\d.]+) finalCm=(-?[\d.]+)$"){
             throw "Invalid leg evidence in $dir"
         }
-        $stances+=$Matches[1]
-        $recoveries+=$Matches[2]
-        if([double]$Matches[3] -lt 12 -or [Math]::Abs([double]$Matches[4]) -gt 6){throw 'Incomplete recovery'}
+        $legDeckIds+=$Matches[1]
+        if([double]$Matches[2] -le 0.5 -or [double]$Matches[2] -gt 1 -or [double]$Matches[3] -lt 12 -or
+           [double]$Matches[3] -ge 22 -or [Math]::Abs([double]$Matches[4]) -gt 6){throw 'Incomplete light step or recovery'}
         $zone=if($round -eq 1){'5'}else{'[01]'}
         if($checks[2*$round+1] -notmatch "^frame=$upper upper serial=$serial region=$zone hp=$health upper=([012]) guard=[\d.]+ turnDeg=[\d.]+$"){
             throw "Invalid arm or torso evidence in $dir"
         }
         $flinches+=$Matches[1]
     }
-    if(($stances|Sort-Object) -join '' -ne '012' -or ($recoveries|Sort-Object) -join '' -ne '012' -or
+    if(($legDeckIds|Sort-Object) -join '' -ne '012' -or
        ($flinches|Sort-Object) -join '' -ne '012'){throw "Repeated response in $dir"}
 }elseif($Aftermath){
     if($checks[-1] -notmatch '^PASS frames=240 killFrame=\d+ contacts=\d+ detached=[1-9]\d* dropCm=[\d.]+ liveCm=[\d.]+ firstMs=[\d.]+ peakKick=[\d.]+ frags=1 respawnHP=100$'){

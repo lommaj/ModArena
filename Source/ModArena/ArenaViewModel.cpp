@@ -2219,7 +2219,7 @@ bool FArenaPulseFlashTest::RunTest(const FString&)
     PC->Possess(Hero);
     PC->SetViewTarget(Hero);
     Hero->UpdateViewModel(State,.016f);
-    const auto* Model=Hero->ViewModel.Get();
+    auto* Model=Hero->ViewModel.Get();
     if(!TestTrue(TEXT("Mounted carbine"),Model && Model->Form==ArenaCatalog::EForm::Pulse &&
         Model->Collector.IsValid() && Model->Collector->GetStaticMesh() && Model->Core.IsValid())) return false;
     auto* Core=Model->Core.Get();
@@ -2260,11 +2260,14 @@ bool FArenaPulseFlashTest::RunTest(const FString&)
             Hero->NextPulse=FMath::Max(0.f,Hero->LocalPulsePeriod-Age);
             Hero->GetCharacterMovement()->Velocity=FVector(0,420,0);
             PC->SetControlRotation(FRotator(0,Step*2.,0));
+            // The synchronous fixture shares one engine frame. Advance only
+            // this view's trigger guard so all four discharges can register.
+            Model->CycleFrame=MAX_uint64;
             Hero->UpdateViewModel(State,1.f/60);
             const auto& Gun=Model->Collector->GetComponentTransform();
             const auto* Light=Model->MuzzleLight.Get();
             const bool On=!Setting && Age<.025f;
-            if(!Setting && Step==0){
+            if(!Setting && Step%6==0){
                 TestTrue(TEXT("Pulse fires all seven rows from idle"),Idle>1.9f && Idle<2.3f &&
                     Meter()>=5.5f && Model->Mechanism.Part->GetRelativeLocation().X<0.);
             }
@@ -2277,6 +2280,24 @@ bool FArenaPulseFlashTest::RunTest(const FString&)
                 !Core->GetRelativeScale3D().IsNearlyZero()==On && Light && Light->GetAttachParent()==Core &&
                 (Light->Intensity>0.f)==On && Light->Intensity<=10.f && Light->AttenuationRadius<=130.f)) return false;
         }
+    }
+    Hero->bStableView=false;
+    Hero->LocalPulsePeriod=.0592f;
+    for(int32 Shot=0;Shot<2;++Shot){
+        Model->CycleFrame=MAX_uint64;
+        Hero->Flash=.085f;
+        Hero->NextPulse=Hero->LocalPulsePeriod;
+        Hero->UpdateViewModel(State,1.f/30);
+        const double Elapsed=Model->Mechanism.CycleElapsed;
+        const FTransform Stroke=Model->Mechanism.Part->GetRelativeTransform();
+        const float Peak=Meter();
+        TestTrue(TEXT("Adjacent fast shots each start a fresh stroke"),Meter()>=5.5f &&
+            Elapsed>0. && Elapsed<.034 && Model->Mechanism.Part->GetRelativeLocation().X<0.);
+        Hero->UpdateViewModel(State,0.f);
+        TestEqual(TEXT("Same-frame resample cannot restart the slide"),Model->Mechanism.CycleElapsed,Elapsed);
+        TestTrue(TEXT("Same-frame resample preserves the visible stroke"),
+            Stroke.Equals(Model->Mechanism.Part->GetRelativeTransform()));
+        TestEqual(TEXT("Same-frame resample preserves the meter"),Meter(),Peak);
     }
     return !HasAnyErrors();
 }
