@@ -1,12 +1,54 @@
 #Requires -Version 7.0
 # Static coverage only. No editor, asset import, network access or checklist updates.
 [CmdletBinding()]
-param([string]$Checklist = (Join-Path $PSScriptRoot '../Planning/Weapons158.csv'))
+param(
+    [string]$Checklist = (Join-Path $PSScriptRoot '../Planning/Weapons158.csv'),
+    [switch]$RequireSurfaceApproval
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot
 $source = Join-Path $root 'Source/ModArena'
 $rows = @(Import-Csv -LiteralPath $Checklist)
+if (!$rows.Count) { throw 'Empty weapon checklist' }
+$surfaceFields = 'TextureEvidence','BrightGameplay','DimGameplay','IndependentFidelity','SurfaceApproval'
+$columns = $rows[0].PSObject.Properties.Name
+foreach ($column in @('TextureTarget','FinalAdversarialReview','PlayerApproval') + $surfaceFields) {
+    if ($column -cnotin $columns) { throw "Missing checklist column $column" }
+}
+$records = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$targets = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$approved = 0
+foreach ($row in $rows) {
+    $key = "$($row.Mode) / $($row.Design)"
+    if ([string]::IsNullOrWhiteSpace($row.TextureTarget) -or $row.TextureTarget.Trim() -in 'Pending','N/A' -or
+        !$targets.Add($row.TextureTarget.Trim())) { throw "Missing or repeated texture target for $key" }
+    $build = ''
+    foreach ($field in $surfaceFields) {
+        $value = $row.$field
+        if ($value -ceq 'Pending') { continue }
+        $prefix = switch ($field) {
+            'IndependentFidelity' { '(?:Pass|Return) ' }
+            'SurfaceApproval' { '(?:Approved|Returned) ' }
+            default { '' }
+        }
+        $pattern = '^' + $prefix + '(PT([1-9][0-9]*) [a-f0-9]{7,40}) ([a-zA-Z0-9][a-zA-Z0-9._-]*)$'
+        if ($value -cnotmatch $pattern -or [int]$Matches[2] -lt 75 -or $Matches[3] -in 'Pending','TBD','None') {
+            throw "Invalid $field evidence for $key"
+        }
+        if ($build -and $build -cne $Matches[1]) { throw "Mixed surface revisions for $key" }
+        $build = $Matches[1]
+        if (!$records.Add($Matches[3])) { throw "Reused $field evidence ID for $key" }
+        if ($row.TextureEvidence -ceq 'Pending') { throw "Missing authored texture evidence for $key" }
+    }
+    if ($row.IndependentFidelity -cne 'Pending' -and 'Pending' -cin @($row.BrightGameplay,$row.DimGameplay)) {
+        throw "Both gameplay lighting comparisons required for $key"
+    }
+    if ($row.SurfaceApproval -cne 'Pending' -and $row.IndependentFidelity -cnotlike 'Pass *') {
+        throw "Independent fidelity pass required before player review for $key"
+    }
+    if ($row.SurfaceApproval -clike 'Approved *') { ++$approved }
+}
 $relay = 'Squad Fortress / Relay'
 $salt = 'Modern Strike'
 $modes = @{
@@ -217,4 +259,6 @@ $profiles = @(foreach ($file in Get-ChildItem "$root/Mods" -Recurse -Filter '*.p
 if (Compare-Object @('CadenceDuel','CrestDuel','GlyphDuel','TempoDuel') $profiles -CaseSensitive) {
     throw 'Review community profile catalogs'
 }
-"PASS $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 49 body/action pairs, $($forms.Count) forms, $($packages.Count) package headers including the Lance arm, reloads and projectiles."
+"Surface approvals recorded $approved/$($rows.Count). Open rows $($rows.Count - $approved)."
+if ($RequireSurfaceApproval -and $approved -ne $rows.Count) { throw 'Surface review incomplete' }
+"PASS static coverage for $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 49 body/action pairs, $($forms.Count) forms, $($packages.Count) package headers including the Lance arm, reloads and projectiles."
