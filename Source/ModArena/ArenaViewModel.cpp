@@ -1479,10 +1479,26 @@ struct FArenaViewModel
 
     bool PreparePrime(AArenaRunner* Hero,ERelayGrenadeKind Kind)
     {
+        using K=ERelayGrenadeKind;
+        struct FPrimeFit {
+            K Type;
+            const TCHAR* Path;
+            FVector Seat;
+            double Yaw,Size;
+            float Pressure;
+            double Ring,Pinky;
+        };
+        static const FPrimeFit Fits[]={
+            {K::Conc,TEXT("/Game/Pickups/Armory/SM_CrewConc158"),{.03,1.46,-12.1},37.,.96,.08f,9.4,16.9},
+            {K::EMP,TEXT("/Game/Pickups/Armory/SM_CrewEMP158"),{.1,1.44,-10.85},62.,1.04,.37f,0.,0.},
+            {K::MIRV,TEXT("/Game/Pickups/Armory/SM_CrewMIRV158"),{.17,1.26,-13.22},76.,.778,.38f,.8,4.},
+            {K::Napalm,TEXT("/Game/Pickups/Armory/SM_CrewNapalm158"),{.09,1.215,-10.65},39.,1.10,.41f,.35,3.6}
+        };
+        const FPrimeFit* Fit=nullptr;
+        for(const auto& Entry:Fits) if(Entry.Type==Kind){Fit=&Entry;break;}
+        if(!Fit) return false;
         if(PrimeKind==Kind && PrimeHand.IsValid() && PrimeProp.IsValid() && PrimeLight.IsValid()) return true;
-        const bool Conc=Kind==ERelayGrenadeKind::Conc;
-        const TCHAR* Path=Conc?TEXT("/Game/Pickups/Armory/SM_CrewConc158"):TEXT("/Game/Pickups/Armory/SM_CrewEMP158");
-        auto* Mesh=FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,Path):nullptr;
+        auto* Mesh=FPackageName::DoesPackageExist(Fit->Path)?LoadObject<UStaticMesh>(nullptr,Fit->Path):nullptr;
         if(!Mesh || Mesh->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
         auto Mount=[](UPrimitiveComponent* Part,USceneComponent* Root){
             Part->SetupAttachment(Root);
@@ -1515,17 +1531,18 @@ struct FArenaViewModel
             PrimeProp=Part;
         }
         PrimeKind=ERelayGrenadeKind::Frag;
+        PrimeLight.Reset();
         FArenaGripBoneCache Bones;
         Bones.InitializeFromMesh(Hand);
         // Start with the wide fore-end grasp, then curl around the narrower
         // rounded heel. The cylindrical EMP needs no extra finger rotation.
         if(!ArenaGripPose::ApplyFirstPersonSupportPose(Hand,Bones,ArenaCatalog::EForm::Anchor,
-            Conc?.08f:.37f,true)) return false;
-        if(Conc){
+            Fit->Pressure,true)) return false;
+        if(Fit->Ring!=0. || Fit->Pinky!=0.){
             for(int32 Slot:{8,11}){
                 const FName Name=FArenaGripBoneCache::BoneNames[Slot];
                 auto Bone=Hand->GetBoneTransformByName(Name,EBoneSpaces::ComponentSpace);
-                const FQuat Curl(FVector::UpVector,FMath::DegreesToRadians(Slot==8?9.4:16.9));
+                const FQuat Curl(FVector::UpVector,FMath::DegreesToRadians(Slot==8?Fit->Ring:Fit->Pinky));
                 Bone.SetRotation((Curl*Bone.GetRotation()).GetNormalized());
                 Hand->SetBoneTransformByName(Name,Bone,EBoneSpaces::ComponentSpace);
             }
@@ -1548,16 +1565,14 @@ struct FArenaViewModel
         PrimeProp->SetStaticMesh(Mesh);
         PrimeLight=PrimeProp->CreateDynamicMaterialInstance(PrimeProp->GetMaterialIndex(TEXT("Ion")));
         if(!PrimeLight.IsValid()) return false;
-        PrimeProp->SetRelativeTransform(Conc?
-            FTransform(FRotator(0.,37.,0.),FVector(.03,1.46,-12.1),FVector(.96)):
-            FTransform(FRotator(0.,62.,0.),FVector(.1,1.44,-10.85),FVector(1.04)));
+        PrimeProp->SetRelativeTransform(FTransform(FRotator(0.,Fit->Yaw,0.),Fit->Seat,FVector(Fit->Size)));
         PrimeKind=Kind;
         return true;
     }
 
     bool DrawPrime(AArenaRunner* Hero,ERelayGrenadeKind Kind,float Age,bool Animate,double Fit,FTransform& Ready)
     {
-        if((Kind!=ERelayGrenadeKind::Conc && Kind!=ERelayGrenadeKind::EMP) || !(Age>=0.f && Age<4.f) ||
+        if(!(Age>=0.f && Age<4.f) ||
             !Grip.IsValid() || Grip->bHiddenInGame || !PreparePrime(Hero,Kind)) return false;
         const double Rise=Animate?FMath::SmoothStep(0.,.17,double(Age)):1.;
         // Translate the active weapon gently, retaining support for every
@@ -3222,9 +3237,29 @@ bool FArenaRelayPrimeTest::RunTest(const FString&)
     Step();
     TestTrue(TEXT("At four seconds remove the prop before a delayed network reset"),Hidden());
     Hero->PrimeStartedAt=10.f;
-    Hero->RelayRole=Relay::Warden;
+    Hero->RelayRole=Relay::Anchor;
     Step();
     TestTrue(TEXT("Other ordnance never borrows an EMP"),Hidden());
+    World->TimeSeconds=10.25;
+    struct FPrimeCheck { uint8 Role; K Kind; const TCHAR* Mesh; FVector Seat; };
+    const FPrimeCheck Cases[]={
+        {Relay::Warden,K::MIRV,TEXT("SM_CrewMIRV158"),{.17,1.26,-13.22}},
+        {Relay::Pyro,K::Napalm,TEXT("SM_CrewNapalm158"),{.09,1.215,-10.65}},
+        {Relay::Weaver,K::MIRV,TEXT("SM_CrewMIRV158"),{.17,1.26,-13.22}}
+    };
+    for(const auto& Case:Cases){
+        Hero->RelayRole=Case.Role;
+        Step();
+        const auto Expected=RelayBlast::PrimeSignal(Case.Kind,.25f,false);
+        if(!TestTrue(FString::Printf(TEXT("Relay role %d uses the fitted %s and its own live signal"),Case.Role,Case.Mesh),
+            Private(Rig->PrimeHand.Get()) && Private(Rig->PrimeProp.Get()) && !Rig->Support->IsVisible() &&
+            Rig->PrimeKind==Case.Kind && Rig->PrimeProp->GetStaticMesh() &&
+            Rig->PrimeProp->GetStaticMesh()->GetFName()==FName(Case.Mesh) &&
+            Rig->PrimeProp->GetRelativeLocation().Equals(Case.Seat,.001) && Rig->PrimeLight.IsValid() &&
+            Rig->PrimeProp->GetRelativeRotation().Equals(FRotator(0.,Case.Kind==K::MIRV?76.:39.,0.),.01) &&
+            Rig->PrimeProp->GetRelativeScale3D().Equals(FVector(Case.Kind==K::MIRV?.778:1.1),.001) &&
+            Expected.R+Expected.G+Expected.B>0.f && Light().Equals(Expected,.001f))) return false;
+    }
     Hero->RelayRole=Relay::Courier;
     Step();
     TestTrue(TEXT("Second hold reuses a visible fitted pair"),Private(Rig->PrimeProp.Get()) && Private(Rig->PrimeHand.Get()));

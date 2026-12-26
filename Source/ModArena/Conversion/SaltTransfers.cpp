@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 
 ASaltRunState::ASaltRunState()
@@ -74,7 +75,7 @@ void ASaltRunState::OnRep_DefusalNet()
     }
     if(!IsValid(CoreModel))
     {
-        UStaticMesh* C4Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Salt/Props/SM_Salt_C4.SM_Salt_C4"));
+        UStaticMesh* C4Mesh=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Armory/SM_SaltC4158"));
         if(!C4Mesh) return;
         CoreModel=NewObject<UStaticMeshComponent>(this);
         CoreModel->SetMobility(EComponentMobility::Movable);
@@ -84,6 +85,8 @@ void ASaltRunState::OnRep_DefusalNet()
         CoreModel->SetCanEverAffectNavigation(false);
         CoreModel->SetCastShadow(true);
         CoreModel->SetWorldScale3D(FVector(1.15f));
+        const int32 Slot=CoreModel->GetMaterialIndex(TEXT("Ion"));
+        if(Slot!=INDEX_NONE) CoreModel->CreateDynamicMaterialInstance(Slot);
         CoreModel->RegisterComponent();
 
         CoreBlink=NewObject<UPointLightComponent>(this);
@@ -117,10 +120,79 @@ void ASaltRunState::OnRep_DefusalNet()
             DefusalNet.Phase==uint8(ESaltCorePhase::Defusing);
         const float Rate=DefusalNet.FuseRemaining<10.f?18.f:8.f;
         const bool bPulse=bPlanted && FMath::Sin(DefusalNet.FuseRemaining*Rate)>0.f;
-        CoreBlink->SetIntensity(bPulse?42.f:0.f);
+        const auto* PC=GetWorld()->GetFirstPlayerController();
+        const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+        const bool Reduced=!Viewer || Viewer->bReduced || Viewer->bStableView || Viewer->EffectsPreset==0;
+        const int32 Slot=CoreModel->GetMaterialIndex(TEXT("Ion"));
+        if(auto* Display=Slot==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(CoreModel->GetMaterial(Slot))){
+            const float Level=Reduced?.7f:(bPulse?2.6f:1.25f);
+            const FLinearColor Signal=bPlanted?FLinearColor(Level,.029f*Level,.014f*Level):FLinearColor(.16f,.19f,.21f);
+            Display->SetVectorParameterValue(TEXT("Signal"),Signal);
+        }
+        CoreBlink->SetIntensity(Reduced?0.f:(bPulse?42.f:0.f));
         CoreBlink->SetVisibility(bPlanted);
     }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltCoreArtTest,"ModArena.Gear.SignalCore",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSaltCoreArtTest::RunTest(const FString&)
+{
+    if(!FApp::CanEverRender() || GUsingNullRHI){
+        AddWarning(TEXT("Signal core visual test requires a rendering client"));
+        return true;
+    }
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Core presentation world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ASaltRunState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    if(!TestTrue(TEXT("Core test viewer"),State && PC && Viewer)) return false;
+    World->SetGameState(State);
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    Viewer->bReduced=Viewer->bStableView=false;
+    Viewer->EffectsPreset=1;
+    auto& Net=State->DefusalNet;
+    Net.bEnabled=true;
+    Net.CoreLocation=FVector(340,310,88);
+    using E=ESaltCorePhase;
+    const auto Phase=[&](E P){ Net.Phase=uint8(P); State->OnRep_DefusalNet(); };
+    Phase(E::Dropped);
+    auto* Body=State->FindComponentByClass<UStaticMeshComponent>();
+    auto* Light=State->FindComponentByClass<UPointLightComponent>();
+    if(!TestTrue(TEXT("Reviewed nonblocking, grounded Signal Core"),Body && Light && Body->IsVisible() &&
+        !Body->IsCollisionEnabled() && Body->GetStaticMesh() && Body->GetStaticMesh()->GetName()==TEXT("SM_SaltC4158") &&
+        Body->GetComponentLocation().Equals(FVector(340,310,0),.01) &&
+        Body->GetComponentScale().Equals(FVector(1.15),.001))) return false;
+    const int32 Slot=Body->GetMaterialIndex(TEXT("Ion"));
+    auto* Panel=Slot==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
+    if(!TestNotNull(TEXT("Objective diamond"),Panel)) return false;
+    const auto Tone=[Panel](){ return Panel->K2_GetVectorParameterValue(TEXT("Signal")); };
+    TestTrue(TEXT("Dropped standby"),!Light->IsVisible() && Tone().Equals(FLinearColor(.16f,.19f,.21f)));
+    Net.FuseRemaining=10.4f;
+    Phase(E::Planted);
+    TestTrue(TEXT("Armed pulse"),Light->IsVisible() && Light->Intensity>0 && Tone().R>2.f);
+    Net.FuseRemaining=10.f;
+    Phase(E::Defusing);
+    TestTrue(TEXT("Between pulses the defusing marker stays red"),Light->Intensity==0 && Tone().R>1.f && Tone().G<.1f);
+    Viewer->bReduced=true;
+    Net.FuseRemaining=10.4f;
+    Phase(E::Planted);
+    TestTrue(TEXT("Reduced marker stays red without light flash"),Light->Intensity==0 && FMath::IsNearlyEqual(Tone().R,.7f));
+    for(auto P:{E::Defused,E::Detonated,E::Carried,E::Planting}){
+        Phase(E::Dropped);
+        Phase(P);
+        TestTrue(TEXT("Hide inactive objective"),!Body->IsVisible() && !Light->IsVisible());
+    }
+    return true;
+}
+#endif
 
 void ASaltRunState::ClearDrops()
 {

@@ -739,7 +739,8 @@ bool FArenaGalleryAssemblyTest::RunTest(const FString&)
         if(!ArenaGallery::Assemble(*this,Parts,Stock,TEXT(""))) return false;
         TestTrue(*Stock,Parts.Num()==1 && Parts[0].Mesh->GetOutermost()->GetName()==Stock);
     }
-    for(const TCHAR* Key:{TEXT("CrewConc158"),TEXT("CrewEMP158"),TEXT("CrewDetpipe158"),TEXT("SaltSmoke158"),TEXT("SaltFlash158")}){
+    for(const TCHAR* Key:{TEXT("CrewConc158"),TEXT("CrewEMP158"),TEXT("CrewMIRV158"),TEXT("CrewNapalm158"),
+        TEXT("CrewDetpipe158"),TEXT("SaltSmoke158"),TEXT("SaltFlash158"),TEXT("SaltC4158")}){
         const FString Stock=FString::Printf(TEXT("/Game/Pickups/Armory/SM_%s"),Key);
         if(!ArenaGallery::Assemble(*this,Parts,Stock,TEXT(""))) return false;
         TestTrue(*Stock,Parts.Num()==1 && Parts[0].Mesh->GetOutermost()->GetName()==Stock &&
@@ -821,9 +822,9 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack"),      TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         {TEXT("SM_Crew_Frag"),         TEXT("crew_frag"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_CrewConc158"),       TEXT("crew_conc"),              TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
-        {TEXT("SM_Crew_MIRV"),         TEXT("crew_mirv"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_CrewMIRV158"),       TEXT("crew_mirv"),              TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_CrewEMP158"),        TEXT("crew_emp"),               TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
-        {TEXT("SM_Crew_Napalm"),       TEXT("crew_napalm"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
+        {TEXT("SM_CrewNapalm158"),     TEXT("crew_napalm"),            TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_CrewDetpipe158"),    TEXT("crew_detpipe"),           TEXT("/Game/Pickups/Armory"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
@@ -836,8 +837,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_SaltSmoke158"),      TEXT("salt_smoke"),             TEXT("/Game/Pickups/Armory"), TEXT(""),                               74.0, 12.0},
         {TEXT("SM_SaltFlash158"),      TEXT("salt_flash"),             TEXT("/Game/Pickups/Armory"), TEXT(""),                               74.0, 14.0},
         {TEXT("SM_Salt_Molotov"),      TEXT("salt_molotov"),           TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            74.0, 12.0},
-        {TEXT("SM_Salt_C4"),           TEXT("salt_c4"),                TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            68.0, 26.0},
-        {TEXT("SM_Salt_C4"),           TEXT("salt_c4_top"),            TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            58.0, 58.0},
+        {TEXT("SM_SaltC4158"),         TEXT("salt_c4"),                TEXT("/Game/Pickups/Armory"), TEXT(""), 68.0, 26.0},
+        {TEXT("SM_SaltC4158"),         TEXT("salt_c4_top"),            TEXT("/Game/Pickups/Armory"), TEXT(""), 58.0, 58.0},
         {TEXT("SM_Salt_DefuseKit"),    TEXT("salt_defusekit"),         TEXT("/Game/Pickups/Salt/Props"), TEXT(""),                            70.0, 24.0},
     };
 

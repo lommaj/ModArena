@@ -9,6 +9,7 @@ param(
     [string]$EncodeOnly,
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [ValidatePattern('^[A-Za-z0-9-]+$')][string]$Tag='158',
+    [switch]$Split,
     [switch]$KeepFrames
 )
 $ErrorActionPreference='Stop'
@@ -45,6 +46,7 @@ if($EncodeOnly){
         '-RelayPass=Prime',"-RelayTake=$id","-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($a)
     }
+    if($Split){$start.ArgumentList.Add('-RelayPrimeSplit')}
     $proc=[Diagnostics.Process]::Start($start)
     try{
         $proc.BeginOutputReadLine()
@@ -56,21 +58,24 @@ if($EncodeOnly){
     }
     if((Get-FileHash -LiteralPath $module).Hash -cne $hash){throw 'Editor module changed during take'}
 }
+$count=if($Split){312}else{288}
+$expected=if($Split){'G Pyro Napalm Warden MIRV split=4 Weaver reduced observer 312'}else{'G Courier Conc Engineer EMP Mender reduced observer 288'}
 $marker=@(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'Prime.txt')
-if($marker.Count -ne 1 -or (Get-Content -LiteralPath $marker[0].FullName -Raw) -cne 'G Courier Conc Engineer EMP Mender reduced observer 288'){
+if($marker.Count -ne 1 -or (Get-Content -LiteralPath $marker[0].FullName -Raw) -cne $expected){
     throw "Incomplete Prime proof. See $dir\Game.log"
 }
 $folder=$marker[0].Directory.FullName
 $frames=@(Get-ChildItem -LiteralPath $folder -Filter 'Frame????.png' -File|Sort-Object Name)
-if($frames.Count -ne 288){throw "Expected 288 frames. See $folder"}
+if($frames.Count -ne $count){throw "Expected $count frames. See $folder"}
 for($i=0;$i -lt $frames.Count;++$i){
     if($frames[$i].Name -cne ('Frame{0:D4}.png' -f $i) -or $frames[$i].Length -lt 10000){throw "Invalid capture $i"}
 }
 $stamp=Get-Date -Format yyyyMMddHHmmssfff
-$full=Join-Path $dir "ModArena-RelayPrime-$Tag-$stamp.mp4"
-$phone=Join-Path $dir "Phone\ModArena-RelayPrime-$Tag-$stamp-Phone.mp4"
-Write-Host "Private review. Retry encode with -EncodeOnly '$dir'"
-& $FFmpeg -n -nostdin -hide_banner -loglevel error -xerror -framerate 30 -start_number 0 -i "$folder\Frame%04d.png" -frames:v 288 -an -c:v libopenh264 -b:v 9000k -pix_fmt yuv420p -movflags +faststart $full
+$label=if($Split){'RelaySplit'}else{'RelayPrime'}
+$full=Join-Path $dir "ModArena-$label-$Tag-$stamp.mp4"
+$phone=Join-Path $dir "Phone\ModArena-$label-$Tag-$stamp-Phone.mp4"
+Write-Host "Private review. Retry encode with -EncodeOnly '$dir'$(if($Split){' -Split'})"
+& $FFmpeg -n -nostdin -hide_banner -loglevel error -xerror -framerate 30 -start_number 0 -i "$folder\Frame%04d.png" -frames:v $count -an -c:v libopenh264 -b:v 9000k -pix_fmt yuv420p -movflags +faststart $full
 if($LASTEXITCODE){throw 'Master encoding failed'}
 & $export -Source $full -FFmpeg $FFmpeg -KeepResolution | Out-Host
 if((Get-Item -LiteralPath $phone).Length -ge 3000000){
@@ -81,8 +86,8 @@ if((Get-Item -LiteralPath $phone).Length -ge 3000000){
 }
 $stream=(& $probe -v error -count_frames -select_streams v:0 -show_entries 'stream=codec_name,pix_fmt,width,height,duration,r_frame_rate,nb_read_frames' -of json $phone | ConvertFrom-Json).streams[0]
 if($LASTEXITCODE -or $stream.codec_name -ne 'h264' -or $stream.pix_fmt -ne 'yuv420p' -or
-   $stream.r_frame_rate -ne '30/1' -or $stream.nb_read_frames -ne 288 -or
-   [Math]::Abs([double]$stream.duration-9.6) -gt .02 -or (Get-Item -LiteralPath $phone).Length -ge 3000000 -or
+   $stream.r_frame_rate -ne '30/1' -or $stream.nb_read_frames -ne $count -or
+   [Math]::Abs([double]$stream.duration-($count/30.0)) -gt .02 -or (Get-Item -LiteralPath $phone).Length -ge 3000000 -or
    $stream.width -lt 852 -or $stream.height -lt 478 -or [Math]::Abs(($stream.width/$stream.height)-16/9) -gt .01){
     throw "Unexpected phone format $phone"
 }

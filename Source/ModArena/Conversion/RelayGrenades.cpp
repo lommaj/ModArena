@@ -36,6 +36,12 @@ constexpr uint8 DetpackBurst=7;
 FLinearColor PrimeSignal(ERelayGrenadeKind Kind,float Elapsed,bool Reduced)
 {
     const bool Jump=Kind==ERelayGrenadeKind::Conc;
+    if(Kind==ERelayGrenadeKind::MIRV || Kind==ERelayGrenadeKind::Napalm){
+        const float Power=Reduced?.8f:.61f+.95f*FMath::SmoothStep(0.f,4.f,Elapsed);
+        const FLinearColor Hue=Kind==ERelayGrenadeKind::MIRV ?
+            FLinearColor(.035f,.79f,.88f):FLinearColor(1.f,.256f,.012f);
+        return FLinearColor(Hue.R*Power,Hue.G*Power,Hue.B*Power);
+    }
     if(!Jump && Kind!=ERelayGrenadeKind::EMP) return FLinearColor::Black;
     const float Gain=Reduced?1.1f:.65f+1.85f*FMath::SmoothStep(0.f,4.f,Elapsed);
     return Jump?FLinearColor(.015f*Gain,.805f*Gain,Gain):FLinearColor(.15f*Gain,.61f*Gain,Gain);
@@ -50,6 +56,8 @@ static UStaticMeshComponent* ShellMesh(AActor* Object,AArenaState* State,const T
 {
     const FString Path=FCString::Strcmp(Key,TEXT("Conc"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewConc158")):
         FCString::Strcmp(Key,TEXT("EMP"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewEMP158")):
+        FCString::Strcmp(Key,TEXT("MIRV"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewMIRV158")):
+        FCString::Strcmp(Key,TEXT("Napalm"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewNapalm158")):
         FCString::Strcmp(Key,TEXT("Detpipe"))==0?FString(TEXT("/Game/Pickups/Armory/SM_CrewDetpipe158")):
         FString::Printf(TEXT("/Game/Pickups/Relay/Crew/SM_Crew_%s.SM_Crew_%s"),Key,Key);
     auto* Model=LoadObject<UStaticMesh>(nullptr,*Path);
@@ -175,7 +183,7 @@ ARelayGrenade* ARelayGrenade::Launch(UWorld* World, ARelayRunner* Source, ERelay
     Obj->Team = Source->Scorecard()->Team;
     Obj->Velocity = Dir.GetSafeNormal() * (bIsChild ? 420. : 1040.) + FVector(0, 0, bIsChild ? 260. : 220.);
     Obj->FuseRemaining = FuseSec;
-    if(InKind==ERelayGrenadeKind::Conc || InKind==ERelayGrenadeKind::EMP){
+    if(InKind!=ERelayGrenadeKind::Frag){
         if(const auto* GS=World->GetGameState<AArenaState>())
             Obj->SignalEnd=float(GS->GetServerWorldTimeSeconds())+FuseSec;
     }
@@ -284,9 +292,10 @@ void ARelayGrenade::Tick(float Dt)
         static const TCHAR* Keys[]={TEXT("Frag"),TEXT("Conc"),TEXT("MIRV"),TEXT("EMP"),TEXT("Napalm")};
         const FLinearColor Col = Kind == ERelayGrenadeKind::Conc ? FLinearColor(.12f,.92f,1.f)
             : Kind == ERelayGrenadeKind::EMP ? FLinearColor(.62f,.24f,1.f)
+            : Kind == ERelayGrenadeKind::MIRV ? FLinearColor(.035f,.79f,.88f)
             : Kind == ERelayGrenadeKind::Napalm ? FLinearColor(1.f,.38f,.04f) : FLinearColor(1.f,.64f,.10f);
         Shell=RelayBlast::ShellMesh(this,State,Keys[uint8(Kind)],Col,bSubmunition?.68f:1.f,bSubmunition?.14f:.20f);
-        if(Kind==ERelayGrenadeKind::Conc || Kind==ERelayGrenadeKind::EMP){
+        if(Kind!=ERelayGrenadeKind::Frag){
             const int32 Slot=Shell->GetMaterialIndex(TEXT("Ion"));
             if(Slot!=INDEX_NONE) Band=Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Slot));
         }
@@ -295,7 +304,8 @@ void ARelayGrenade::Tick(float Dt)
         const auto* PC=GetWorld()->GetFirstPlayerController();
         const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
         const bool Reduced=!Viewer || Viewer->bReduced || Viewer->bStableView || Viewer->EffectsPreset==0;
-        const float Age=SignalEnd<0.f?0.f:4.f+float(State->GetServerWorldTimeSeconds())-SignalEnd;
+        // The secondary fuse runs the same display over one second.
+        const float Age=SignalEnd<0.f?0.f:4.f+(float(State->GetServerWorldTimeSeconds())-SignalEnd)*(bSubmunition?4.f:1.f);
         Panel->SetVectorParameterValue(TEXT("Signal"),RelayBlast::PrimeSignal(Kind,Age,Reduced));
     }
 }
@@ -727,7 +737,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayOrdnanceEffectsTest,"ModArena.Fortress.Or
 bool FRelayOrdnanceEffectsTest::RunTest(const FString&)
 {
     using E=ERelayGrenadeKind;
-    for(const auto Kind:{E::Conc,E::EMP}){
+    for(const auto Kind:{E::Conc,E::EMP,E::MIRV,E::Napalm}){
         const auto Light=[Kind](float Age,bool Reduced=false){return RelayBlast::PrimeSignal(Kind,Age,Reduced);};
         TestTrue(TEXT("Signal rises with server age"),Light(0).B<Light(2).B && Light(2).B<Light(4).B);
         TestTrue(TEXT("Signal bounded under clock correction"),Light(-1).Equals(Light(0)) && Light(5).Equals(Light(4)));
@@ -752,16 +762,17 @@ bool FRelayOrdnanceEffectsTest::RunTest(const FString&)
     State->Winner=-1;
     Viewer->bStableView=Viewer->bReduced=false;
     Viewer->EffectsPreset=1;
-    for(const auto Kind:{E::Conc,E::EMP}){
+    for(const auto Kind:{E::Conc,E::EMP,E::MIRV,E::Napalm}){
         auto* Prop=World->SpawnActor<ARelayGrenade>();
         if(!TestNotNull(TEXT("Flight fixture"),Prop)) return false;
-        const bool Jump=Kind==E::Conc;
+        const TCHAR* ExpectedMesh=Kind==E::Conc?TEXT("SM_CrewConc158"):Kind==E::EMP?TEXT("SM_CrewEMP158"):
+            Kind==E::MIRV?TEXT("SM_CrewMIRV158"):TEXT("SM_CrewNapalm158");
         Prop->Kind=Kind;
         Prop->SignalEnd=float(State->GetServerWorldTimeSeconds())+2.1f;
         Prop->Tick(.016f);
         auto* Mesh=Prop->FindComponentByClass<UStaticMeshComponent>();
         if(!TestTrue(TEXT("Flight uses reviewed prop without collision"),Mesh && Mesh->GetStaticMesh() &&
-            Mesh->GetStaticMesh()->GetName()==(Jump?TEXT("SM_CrewConc158"):TEXT("SM_CrewEMP158")) &&
+            Mesh->GetStaticMesh()->GetName()==ExpectedMesh &&
             !Mesh->IsCollisionEnabled())) return false;
         const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
         auto* Panel=Slot==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
@@ -774,6 +785,22 @@ bool FRelayOrdnanceEffectsTest::RunTest(const FString&)
         TestTrue(TEXT("Flight honors reduced effects"),
             Panel->K2_GetVectorParameterValue(TEXT("Signal")).Equals(RelayBlast::PrimeSignal(Kind,1.9f,true)));
         Viewer->bReduced=false;
+        if(Kind==E::MIRV){
+            auto* Child=World->SpawnActor<ARelayGrenade>();
+            if(!TestNotNull(TEXT("MIRV child fixture"),Child)) return false;
+            Child->Kind=Kind;
+            Child->bSubmunition=true;
+            Child->SignalEnd=float(State->GetServerWorldTimeSeconds())+.5f;
+            Child->FuseRemaining=.5f;
+            Child->Tick(.016f);
+            auto* ChildMesh=Child->FindComponentByClass<UStaticMeshComponent>();
+            if(!TestTrue(TEXT("MIRV parent and child have independent scale"),ChildMesh &&
+                ChildMesh->GetStaticMesh()==Mesh->GetStaticMesh() && ChildMesh->GetRelativeScale3D().Equals(FVector(.68),.001) &&
+                Mesh->GetRelativeScale3D().Equals(FVector(1.),.001))) return false;
+            auto* Lamp=Cast<UMaterialInstanceDynamic>(ChildMesh->GetMaterial(Slot));
+            TestTrue(TEXT("MIRV mid-fuse signal for one-second children"),Lamp && Lamp!=Panel &&
+                Lamp->K2_GetVectorParameterValue(TEXT("Signal")).Equals(RelayBlast::PrimeSignal(Kind,2.f,false)));
+        }
         // The test's transient world owns the fixtures and tears them down.
     }
     auto Tick=[&](float Dt){ Gear->TickComponent(Dt,LEVELTICK_All,&Gear->PrimaryComponentTick); };

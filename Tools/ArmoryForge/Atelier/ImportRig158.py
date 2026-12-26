@@ -11,7 +11,7 @@ import unreal as u
 
 # UE cm, ArenaGripPose::Contacts and ArenaViewModel.cpp's bore endpoints.
 # GripL is the world attachment, distinct from the local support pose.
-EQUIPMENT = {'CrewConc158', 'CrewDetpipe158', 'CrewMIRV158', 'SaltFlash158', 'CrewEMP158', 'SaltSmoke158'}
+EQUIPMENT = {'CrewConc158', 'CrewNapalm158', 'SaltC4158', 'CrewDetpipe158', 'CrewMIRV158', 'SaltFlash158', 'CrewEMP158', 'SaltSmoke158'}
 CONTACTS = {
     'Incendiary158': ((3, 0, -9.5), (20, 0, -7.5), (46, 0, .2)),
     'Rime158': ((2, 0, -8.5), (19, 0, -5.5), (46.39, 0, -1.18)),

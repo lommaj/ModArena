@@ -132,15 +132,16 @@ if (($saltKinds -join ',') -cne 'HE,Smoke,Flash,Molotov' -or ($relayKinds -join 
 }
 foreach ($name in $saltKinds + 'C4') {
     $path="/Game/Pickups/Salt/Props/SM_Salt_$name"
-    if($name -cin 'Smoke','Flash'){
+    if($name -cin 'Smoke','Flash','C4'){
         $path="/Game/Pickups/Armory/SM_Salt$($name)158"
-        if(!$saltSource.Contains($path)){throw "Missing Salt equipment $path"}
+        $owner=if($name -ceq 'C4'){Get-Content "$source/Conversion/SaltTransfers.cpp" -Raw}else{$saltSource}
+        if(!$owner.Contains($path)){throw "Missing Salt equipment $path"}
     }
     Test-ReviewRow $salt $name 'Equipment' $path
 }
 foreach ($name in $relayKinds + 'Detpack' + 'Detpipe') {
     $path="/Game/Pickups/Relay/Crew/SM_Crew_$name"
-    if($name -cin 'Conc','EMP','Detpipe'){
+    if($name -cin 'Conc','EMP','Detpipe','MIRV','Napalm'){
         $path="/Game/Pickups/Armory/SM_Crew$($name)158"
         if(!$relaySource.Contains($path)){throw "Missing Relay equipment $path"}
     }

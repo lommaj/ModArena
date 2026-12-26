@@ -383,13 +383,18 @@ struct FTake
     float Started=-1.f;
     uint8 Stock=0;
     int32 Covered=0,Frames=0;
+    TArray<TWeakObjectPtr<ARelayGrenade>> SplitChildren;
+    int32 SplitStart=INDEX_NONE,SplitVisible=0;
+    bool bSplitDone=false;
     FVector ReleasePoint=FVector::ZeroVector;
     double Travel=0.;
 
     void RecordPrime(ARelayMode& Mode,APlayerController& PC,ARelayRunner& Hero)
     {
         if(Step<0){ ++Step; return; }
-        constexpr int32 Settle=42,Length=288,Period=Settle+Length;
+        static const bool Split=FParse::Param(FCommandLine::Get(),TEXT("RelayPrimeSplit"));
+        constexpr int32 Settle=42;
+        const int32 Length=Split?336:288,Period=Settle+Length;
         constexpr int32 Down=16,Up=184,PrimeCut=198;
         const int32 I=Step/Period,Beat=Step%Period-Settle;
         auto* World=Mode.GetWorld();
@@ -398,19 +403,22 @@ struct FTake
         using K=ERelayGrenadeKind;
         if(I>=3){
             if(Step%Period==4){
-                if(Frames!=288 || !FFileHelper::SaveStringToFile(
-                    TEXT("G Courier Conc Engineer EMP Mender reduced observer 288"),
+                if(Frames!=(Split?312:288) || !FFileHelper::SaveStringToFile(
+                    Split?TEXT("G Pyro Napalm Warden MIRV split=4 Weaver reduced observer 312"):
+                        TEXT("G Courier Conc Engineer EMP Mender reduced observer 288"),
                     *(Folder/TEXT("Prime.txt")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
                     return Stop(TEXT("prime marker"));
                 FPlatformMisc::RequestExit(false);
             }
             ++Step; return;
         }
-        // Mender is the unrecorded comfort and privacy pass.
+        // A third real hold exercises comfort settings and camera privacy.
         const bool Reduced=I==2;
-        const uint8 Choice=I==0?Relay::Courier:I==1?Relay::Engineer:Relay::Mender;
-        const K Kind=I==1?K::EMP:K::Conc;
-        const FName Expected(Kind==K::Conc?TEXT("SM_CrewConc158"):TEXT("SM_CrewEMP158"));
+        const uint8 Choice=Split?(I==0?Relay::Pyro:I==1?Relay::Warden:Relay::Weaver):
+            (I==0?Relay::Courier:I==1?Relay::Engineer:Relay::Mender);
+        const K Kind=Split?(I==0?K::Napalm:K::MIRV):(I==1?K::EMP:K::Conc);
+        const FName Expected(Split?(I==0?TEXT("SM_CrewNapalm158"):TEXT("SM_CrewMIRV158")):
+            (Kind==K::Conc?TEXT("SM_CrewConc158"):TEXT("SM_CrewEMP158")));
         if(Beat==-Settle){
             Mode.ResetRunner(&Hero);
             Hero.SelectRole(Choice);
@@ -426,6 +434,10 @@ struct FTake
             HUD->bShowHUD=true;
             Stock=Hero.GrenadeStock;
             Started=-1.f;
+            SplitChildren.Reset();
+            SplitStart=INDEX_NONE;
+            SplitVisible=0;
+            bSplitDone=false;
             Tracked.Reset();
             Covered=0;
             Travel=0.;
@@ -457,14 +469,21 @@ struct FTake
             if(Part->ComponentHasTag(TEXT("ArenaPrimeHand"))) ++Hands;
             if(Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Supports;
         }
-        auto Valid=[&](UStaticMeshComponent* Mesh,bool Owner){
+        auto Valid=[&](UStaticMeshComponent* Mesh,bool Owner,float ChildEnd=-1.f){
             if(!Mesh || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->bHiddenInGame ||
                !Mesh->GetStaticMesh() || Mesh->GetStaticMesh()->GetFName()!=Expected ||
                bool(Mesh->bOnlyOwnerSee)!=Owner || Mesh->IsCollisionEnabled()) return false;
             const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
             auto* Light=Slot!=INDEX_NONE?Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot)):nullptr;
-            return Light && Light->K2_GetVectorParameterValue(TEXT("Signal")).Equals(
-                RelayBlast::PrimeSignal(Kind,Now-Started,Reduced),.045f);
+            if(!Light) return false;
+            const auto Value=Light->K2_GetVectorParameterValue(TEXT("Signal"));
+            if(ChildEnd<0.f) return Value.Equals(RelayBlast::PrimeSignal(Kind,Now-Started,Reduced),.045f);
+            // Child fuses last one second. The actor's material update can
+            // precede this game-mode tick or follow it by one fixed step.
+            const float Age=4.f*(1.f+Now-ChildEnd);
+            return Value.R+Value.G+Value.B>0.f &&
+                (Value.Equals(RelayBlast::PrimeSignal(Kind,Age,Reduced),.045f) ||
+                 Value.Equals(RelayBlast::PrimeSignal(Kind,Age-4.f/60.f,Reduced),.045f));
         };
         if(Held){
             if(Started<0.f) Started=Hero.PrimeStartedAt;
@@ -480,10 +499,71 @@ struct FTake
             return Stop(TEXT("leftover grasp"));
         }
         ARelayGrenade* Live=nullptr;
+        TArray<ARelayGrenade*,TInlineAllocator<4>> Children;
         for(TActorIterator<ARelayGrenade> It(World);It;++It){
             if(It->Thrower.Get()!=&Hero) continue;
-            if(Live || It->Kind!=Kind || It->bSubmunition || Beat<Up) return Stop(TEXT("unexpected projectile"));
+            if(It->Kind!=Kind || Beat<Up) return Stop(TEXT("unexpected projectile"));
+            if(It->bSubmunition){
+                if(Kind!=K::MIRV || bSplitDone) return Stop(TEXT("unexpected split"));
+                Children.Add(*It);
+                continue;
+            }
+            if(Live || SplitStart!=INDEX_NONE) return Stop(TEXT("duplicate projectile"));
             Live=*It;
+        }
+        if(Children.Num()){
+            if(Live || Tracked.IsValid() || Children.Num()!=4 || Beat<Down+234 || Beat>Down+305)
+                return Stop(TEXT("MIRV overlap, timing or child count"));
+            const bool First=SplitStart==INDEX_NONE;
+            if(First){
+                if(Beat>Down+245 || Covered<13) return Stop(TEXT("MIRV split without visible parent"));
+                SplitStart=Beat;
+            }
+            FVector Mean=FVector::ZeroVector;
+            for(auto* Child:Children){
+                if(First) SplitChildren.Add(Child);
+                else if(!SplitChildren.ContainsByPredicate([Child](const auto& Ref){return Ref.Get()==Child;}))
+                    return Stop(TEXT("MIRV child replaced"));
+                if(Child->FuseRemaining<=0.f || Child->FuseRemaining>1.001f ||
+                   FMath::Abs(Child->SignalEnd-Started-5.f)>.06f ||
+                   FMath::Abs(Child->SignalEnd-Now-Child->FuseRemaining)>.04f)
+                    return Stop(TEXT("MIRV child clock"));
+                Mean+=Child->GetActorLocation()*.25;
+            }
+            const int32 Elapsed=Beat-SplitStart;
+            // The game owns all four paths. Follow their centroid and widen
+            // the exterior view as the real children fan out across the lane.
+            const FVector Eye=Mean+FVector(0.,-.43,.903)*(188.+Elapsed*27.);
+            Cam->SetActorLocationAndRotation(Eye,(Mean-Eye).Rotation());
+            if(Elapsed>=4){
+                int32 W=0,H=0,Visible=0;
+                PC.GetViewportSize(W,H);
+                TArray<FVector2D,TInlineAllocator<4>> Points;
+                for(auto* Child:Children){
+                    auto* Shell=Child->FindComponentByClass<UStaticMeshComponent>();
+                    if(!Valid(Shell,false,Child->SignalEnd) ||
+                       !Shell->GetRelativeScale3D().Equals(FVector(.68),.001)) return Stop(TEXT("MIRV child mesh or signal"));
+                    if(Beat%2) continue;
+                    const FVector At=Child->GetActorLocation();
+                    FVector2D Pixel;
+                    if(PC.GetViewTarget()==Cam && Shell->WasRecentlyRendered(.12f) &&
+                       PC.ProjectWorldLocationToScreen(At,Pixel) && Pixel.X>.04*W && Pixel.X<.96*W &&
+                       Pixel.Y>.04*H && Pixel.Y<.96*H &&
+                       !Points.ContainsByPredicate([&](const FVector2D& P){return (Pixel-P).Size()<12.;}) &&
+                       !World->LineTraceTestByChannel(Eye,At,ECC_Visibility,FCollisionQueryParams(NAME_None,false,Child))){
+                        Points.Add(Pixel);
+                        ++Visible;
+                    }
+                }
+                if(Visible==4) ++SplitVisible;
+            }
+        }else if(SplitStart!=INDEX_NONE && !bSplitDone){
+            if(Beat-SplitStart<58 || Beat-SplitStart>62 || SplitVisible<9 ||
+               SplitChildren.ContainsByPredicate([](const auto& Ref){return Ref.IsValid();}))
+                return Stop(*FString::Printf(TEXT("MIRV expiry ticks=%d allVisible=%d"),Beat-SplitStart,SplitVisible));
+            bSplitDone=true;
+            UE_LOG(LogTemp,Display,TEXT("RELAYFILM MIRV role=%d split=4 ticks=%d allVisible=%d expired=4"),
+                int32(Choice),Beat-SplitStart,SplitVisible);
         }
         if(Beat==Up) ReleasePoint=Hero.GetActorLocation();
         if(Beat>=Up+6 && Hero.GrenadeStock+1!=Stock) return Stop(TEXT("stock change"));
@@ -518,12 +598,13 @@ struct FTake
             }
         }else if(Beat>=Up+6 && Beat<=Down+233) return Stop(TEXT("early loss of released prop"));
         if(Beat==Length-1){
+            if(Kind==K::MIRV && !bSplitDone) return Stop(TEXT("missing four-child MIRV proof"));
             if(Live || Tracked.IsValid() || Travel<240. || Covered<13 || PC.GetViewTarget()!=Cam)
                 return Stop(*FString::Printf(TEXT("flight or expiry frames=%d distance=%.1f"),Covered,Travel));
             UE_LOG(LogTemp,Display,TEXT("RELAYFILM prime role=%d mesh=%s comfort=%d handoff=1 visible=%d travel=%.1f expired=1"),
                 int32(Choice),*Expected.ToString(),int32(Reduced),Covered,Travel);
         }
-        if(!Reduced && Beat%2==0){
+        if(!Reduced && Beat%2==0 && (Kind==K::MIRV || Beat<288)){
             if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("missed prime frame"));
             FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Frame%04d.png"),Frames++),false,false);
         }
