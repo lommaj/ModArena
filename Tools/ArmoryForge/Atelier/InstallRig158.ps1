@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Skip158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Chime158','Veil158','Skip158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -51,6 +51,10 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=1,0,-8;grip_l=19,0,-4.5;muzzle=40,.24,1.63}
 }elseif($Id -ceq 'Veil158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=28.5,0,.6}
+}elseif($Id -ceq 'Skip158'){
+    @{grip_r=1,0,-7.5;grip_l=14,0,-4.5;muzzle=33,.72,1.645}
+}elseif($Id -ceq 'Fold158'){
+    @{grip_r=0,0,-7.5;grip_l=19,0,-4.5;muzzle=41.5,.49,.66}
 }elseif($Id -ceq 'Duet158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=23.5,0,1.61}
 }elseif($Id -ceq 'Knot158'){
@@ -84,7 +88,8 @@ $stock="SM_$Id"
 $action="$($stock)_Action"
 $moving=@($action)
 $utility=$Id -cin 'Chime158','Veil158'
-if($utility){$moving+="$($stock)_Open","$($stock)_Mag"}
+$split=$utility -or $Id -ceq 'Skip158'
+if($split){$moving+="$($stock)_Open","$($stock)_Mag"}
 if($Id -ceq 'Arc158'){$moving+="$($stock)_Needle"}
 $scripts='ImportRig158.py','InstallRig158.ps1'
 $receipt="$Stage/rig_verified.json"
@@ -225,13 +230,13 @@ if($Id -ceq 'Translocator158'){
        $results.meshes[$action].slots.Count -ne 2 -or $results.meshes[$action].slots -cnotcontains 'Ion' -or
        $results.meshes[$action].sockets.Count -ne 0){throw 'Missing cyan disc or amber cradle'}
 }
-if($utility){
+if($split){
     $open=$results.meshes["$($stock)_Open"]
     $mag=$results.meshes["$($stock)_Mag"]
     if($mag.lods[0].triangles+$open.lods[0].triangles -ne $results.meshes[$stock].lods[0].triangles -or
        $mag.slots.Count -ne 1 -or $mag.slots[0] -cne "Chassis_$Id"){throw 'Check detachable magazine split'}
     foreach($shell in $open,$results.meshes[$stock]){
-        if($shell.lods[0].uv_channels -lt 2 -or $shell.slots -cnotcontains 'Ion' -or
+        if(($utility -and $shell.lods[0].uv_channels -lt 2) -or $shell.slots -cnotcontains 'Ion' -or
            [Math]::Abs($shell.bounds_cm[1][0]-$rig.muzzle[0]) -gt .05){throw 'Check utility panel and receiver'}
     }
 }

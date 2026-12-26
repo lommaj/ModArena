@@ -2,6 +2,11 @@
 
 #if WITH_EDITOR
 #include "ArenaAnimInstance.h"
+#include "Components/DirectionalLightComponent.h"
+#include "GameFramework/HUD.h"
+#include "RawIndexBuffer.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
@@ -43,7 +48,7 @@ static FReel* ActiveReel=nullptr;
 struct FReel
 {
     static constexpr int32 Width=1280,Height=720;
-    FDelegateHandle Tick;
+    FDelegateHandle Tick,KnifeTick;
     FString Folder;
     int32 Frame=0,MaxFrames=2700,Warm=0;
     int32 CaptureFrame=INDEX_NONE;
@@ -79,7 +84,10 @@ struct FReel
     FRotator LaunchAim=FRotator::ZeroRotator;
     int32 SwingFrame=INDEX_NONE,SwingHP=0,Contacts=0;
     double SwingRange=0.,NextApproach=0.;
-    bool Knife=false,SelectingKnife=false;
+    bool Knife=false,SelectingKnife=false,KnifeHUDWasOn=false;
+    TWeakObjectPtr<AHUD> KnifeHUD;
+    int32 KnifeSide=0;
+    FVector KnifeAxis=FVector::ZeroVector;
     int32 KnifeWarm=0,KnifeLast=INDEX_NONE,KnifeSamples=0,KnifeCycles=0,KnifeTraces=0;
     double KnifeRest=0.,KnifePeak=0.,KnifeAngle=0.,KnifeReverse=0.;
     bool Sustained=false;
@@ -594,10 +602,11 @@ struct FReel
         Done=true;
         ReleaseFocus();
         if(Knife){
+            if(auto* HUD=KnifeHUD.Get()) HUD->bShowHUD=KnifeHUDWasOn;
             UE_LOG(LogTemp,Display,TEXT("REEL knifeEnd samples=%d swings=%d contacts=%d cycles=%d traces=%d stray=%d"),
                 KnifeSamples,Accepted,Contacts,KnifeCycles,KnifeTraces,Stray);
             if(Frame==MaxFrames && (Stray || KnifeTraces || KnifeSamples!=MaxFrames || !Accepted ||
-                !Contacts || KnifeCycles!=Accepted || Teleports!=1 || Subjects!=1))
+                !Contacts || KnifeSide!=MaxFrames || KnifeCycles!=Accepted || Teleports!=1 || Subjects!=1))
                 Why=TEXT("incomplete knife take");
         }
         if(Close()){
@@ -717,6 +726,22 @@ struct FReel
         return !State.TeamGame() || Other.Scorecard()->Team!=Hero.Scorecard()->Team;
     }
 
+    // Test the actual shadow-casting Saltworks key. Ignore the two players,
+    // not cover. This is a line-of-sight check, not a brightness measurement.
+    static bool KnifeSun(UWorld& World,const AArenaState& State,const AArenaRunner& Hero,
+                         const AArenaRunner& Other,FVector Stand)
+    {
+        const auto* Sun=State.FindComponentByClass<UDirectionalLightComponent>();
+        if(!Sun || !Sun->CastShadows || Sun->Intensity<=0.f) return false;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelSun),false,&Hero);
+        Query.AddIgnoredActor(&Other);
+        for(FVector P:{Stand,Other.GetActorLocation(),(Stand+Other.GetActorLocation())*.5}){
+            P.Z+=30.;
+            if(World.LineTraceTestByChannel(P,P-Sun->GetForwardVector()*5000.,ECC_Visibility,Query)) return false;
+        }
+        return true;
+    }
+
     // Choose the nearest opponent in sight. Snapshot rigs and pawns are both
     // eligible, so standalone, team and conversion modes all get covered.
     bool Choose(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero,bool RequireSight)
@@ -727,10 +752,11 @@ struct FReel
         int32 BestRig=INDEX_NONE;
         for(AArenaRunner* P:Mode.Players){
             if(!P || !Enemy(State,Hero,*P) || !P->GetMesh()) continue;
+            if(Knife && (P->ProtectedNow() || !KnifeSun(World,State,Hero,*P,P->GetActorLocation()))) continue;
             const double D=FVector::DistSquared(Eye,P->GetActorLocation());
             if(D<Best && (!RequireSight || Visible(World,Hero,*P->GetMesh()))){Best=D;BestRunner=P;BestRig=INDEX_NONE;}
         }
-        for(int32 I=0;I<Mode.Bots.Num();++I){
+        for(int32 I=0;!Knife && I<Mode.Bots.Num();++I){
             AImpactRig* Rig=Mode.Bots[I].Get();
             const auto* S=RigStats(Mode,I);
             if(!Rig || !Rig->Body || Rig->Fallen || !S || S->HP<=0 || !Rig->Body->IsVisible()) continue;
@@ -766,11 +792,15 @@ struct FReel
         auto* Mesh=Watch.Get();
         if(!Mesh) return;
         const FVector Center=Mesh->GetComponentLocation()+FVector(0,0,90);
+        const double KnifeRanges[]={78.,74.,82.,86.};
         const double NearRanges[]={155.,175.,135.,190.};
         const double FarRanges[]={900.,1300.,650.,1700.};
-        for(double Range:((Close() || Knife)?NearRanges:FarRanges)){
+        // A single pre-roll start, facing the incoming runner. Never
+        // reposition either participant after capture has begun.
+        const double Arrival=Knife?Runner->GetVelocity().Rotation().Yaw:0.;
+        for(double Range:(Knife?KnifeRanges:(Close()?NearRanges:FarRanges))){
             for(int32 A=0;A<12;++A){
-                const double Yaw=A*30.+Frame%30;
+                const double Yaw=Knife?Arrival+(A%2?-1.:1.)*((A+1)/2)*30.:A*30.+Frame%30;
                 const FVector Spot=Center+FRotator(0,Yaw,0).Vector()*Range;
                 FHitResult Floor;
                 FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelFloor),false,&Hero);
@@ -779,11 +809,13 @@ struct FReel
                 FRotator Face=(Center-Stand).Rotation();
                 Face.Pitch=0;
                 if(!World.FindTeleportSpot(&Hero,Stand,Face) || FVector::Dist2D(Stand,Floor.ImpactPoint)>40.) continue;
+                if(Knife && (FVector::Dist(Stand,Runner->GetActorLocation())>88. ||
+                    !KnifeSun(World,State,Hero,*Runner.Get(),Stand))) continue;
                 if((Close() || Knife) && FVector::Dist(Stand,FluxCenter(*Mesh))>200.) continue;
                 FHitResult Sight;
                 if(World.LineTraceSingleByChannel(Sight,Stand+FVector(0,0,60),Mesh->GetBoneLocation("spine_02"),ECC_Visibility,Query) &&
                    Sight.GetActor()!=Mesh->GetOwner()) continue;
-                Hero.SetActorLocation(Stand,false,nullptr,ETeleportType::TeleportPhysics);
+                if(!Hero.SetActorLocation(Stand,false,nullptr,ETeleportType::TeleportPhysics) && Knife) continue;
                 Hero.GetCharacterMovement()->StopMovementImmediately();
                 Hero.GetController()->SetControlRotation((Mesh->GetBoneLocation("spine_02")-Stand-FVector(0,0,60)).Rotation());
                 ++Teleports;
@@ -847,7 +879,42 @@ struct FReel
         auto* Cam=Camera.Get();
         auto* Mesh=Watch.Get();
         if(!Cam) return;
-        if(Mesh){
+        if(Mesh && Knife){
+            // Frame both players, avoiding the old victim-only pan. Stay on
+            // the blade side as they move. Pull in and widen near a wall.
+            const FVector A=Hero.GetMesh()->GetBoneLocation("pelvis");
+            const FVector B=Mesh->GetBoneLocation("pelvis");
+            const FVector Mid=(A+B)*.5+FVector(0.,0.,10.);
+            FVector Across=FVector::CrossProduct(FVector::UpVector,(B-A).GetSafeNormal2D());
+            if(Across.IsNearlyZero()) Across=FVector::RightVector;
+            if(!Snap && FVector::DotProduct(KnifeAxis,Across)<0.) Across=-Across;
+            if(!Snap) Across=FMath::Lerp(KnifeAxis,Across,1.-FMath::Exp(-8.*Dt)).GetSafeNormal2D();
+            FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelPair),false,&Hero);
+            Query.AddIgnoredActor(Mesh->GetOwner());
+            Query.AddIgnoredActor(Runner.Get());
+            const double WidthCm=FMath::Max(404.,FVector::Dist2D(A,B)+175.);
+            const double Desired=WidthCm*.91;
+            double Best=0.;
+            FVector Next=Across;
+            for(double Turn:{0.,24.,-24.,48.,-48.,180.}){
+                const FVector Axis=Across.RotateAngleAxis(Turn,FVector::UpVector);
+                const FVector To=Mid+Axis*Desired+FVector(0.,0.,46.);
+                FHitResult Wall;
+                const double Clear=World.LineTraceSingleByChannel(Wall,Mid,To,ECC_Visibility,Query)
+                    ?FMath::Max(0.,double(Wall.Distance)-28.):Desired;
+                if(Clear>Best){ Next=Axis; Best=Clear; }
+                if(Best>=Desired*.78) break;
+            }
+            if(Best<100.) return Stop(TEXT("knife blocked side camera"));
+            KnifeAxis=Next;
+            const FVector Goal=Mid+KnifeAxis*Best+FVector(0.,0.,46.*Best/Desired);
+            CamAt=Snap?Goal:FMath::Lerp(CamAt,Goal,1.-FMath::Exp(-13.*Dt));
+            if(World.LineTraceTestByChannel(Mid,CamAt,ECC_Visibility,Query)) CamAt=Goal;
+            Cam->SetActorLocationAndRotation(CamAt,(Mid-CamAt).Rotation());
+            Cam->GetCaptureComponent2D()->FOVAngle=float(FMath::RadiansToDegrees(
+                2.*FMath::Atan2(WidthCm*.5,FMath::Max(100.,FVector::Dist(CamAt,Mid)))));
+            Snap=false;
+        }else if(Mesh){
             const FVector Pelvis=Mesh->GetBoneLocation("pelvis");
             FVector Shot=(Pelvis-Hero.Eyes->GetComponentLocation()).GetSafeNormal2D();
             if(Shot.IsNearlyZero()) Shot=FVector::ForwardVector;
@@ -951,6 +1018,79 @@ struct FReel
         return true;
     }
 
+    // The FBX's Muzzle socket is the actual point of the rigid blade.
+    // Measure unsigned tip distance to the posed LOD0 surface, separately
+    // from the authoritative trace distance. Neither controls gameplay.
+    bool KnifeGap(AArenaRunner& Hero,USkeletalMeshComponent& Victim)
+    {
+        TInlineComponentArray<UStaticMeshComponent*> Parts(&Hero);
+        UStaticMeshComponent* Blade=nullptr;
+        for(auto* Part:Parts){
+            if(!IsValid(Part) || Part->bOnlyOwnerSee || !Part->ComponentHasTag(TEXT("ArenaCollector")) ||
+               !Part->IsAttachedTo(Hero.GetMesh())) continue;
+            if(Blade || !Part->IsRegistered() || Part->bHiddenInGame || !Part->IsVisible() || !Part->GetStaticMesh() ||
+               Part->GetStaticMesh()->GetName()!=TEXT("SM_Knot158") || !Part->DoesSocketExist(TEXT("Muzzle"))) return false;
+            Blade=Part;
+        }
+        if(!Blade) return false;
+        const FVector Tip=Blade->GetSocketLocation(TEXT("Muzzle"));
+        if(Tip.ContainsNaN() || !Blade->GetComponentTransform().InverseTransformPosition(Tip).Equals(FVector(22.,0.,5.),.01))
+            return false;
+        // Same CPU skin data as the impact attachment path in LabSurface.
+        const auto* Render=Victim.GetSkeletalMeshRenderData();
+        if(!Render || Render->LODRenderData.IsEmpty() || Render->CurrentFirstLODIdx!=0) return false;
+        const auto& LOD=Render->LODRenderData[0];
+        const auto* Index=LOD.MultiSizeIndexContainer.GetIndexBuffer();
+        const auto* Weights=Victim.GetSkinWeightBuffer(0);
+        if(!Index || !Index->GetNeedsCPUAccess() || !LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData() ||
+           !Weights || !Weights->GetNeedsCPUAccess() || Weights->GetNumVertices()!=LOD.GetNumVertices()) return false;
+        TArray<FMatrix44f> Matrices;
+        TArray<FVector3f> Points;
+        Victim.CacheRefToLocalMatrices(Matrices);
+        if(Matrices.IsEmpty()) return false;
+        USkinnedMeshComponent::ComputeSkinnedPositions(&Victim,Points,Matrices,LOD,*Weights);
+        const auto Pose=Victim.GetComponentTransform();
+        for(auto& Point:Points) Point=FVector3f(Pose.TransformPosition(FVector(Point))-Tip);
+        double Gap=DBL_MAX;
+        FVector Delta=FVector::ZeroVector;
+        for(const auto& Section:LOD.RenderSections){
+            const uint32 End=Section.BaseIndex+3*Section.NumTriangles;
+            if(End>uint32(Index->Num())) return false;
+            for(uint32 I=Section.BaseIndex;I<End;I+=3){
+                const int32 IA=Index->Get(I),IB=Index->Get(I+1),IC=Index->Get(I+2);
+                if(!Points.IsValidIndex(IA) || !Points.IsValidIndex(IB) || !Points.IsValidIndex(IC)) return false;
+                const FVector A(Points[IA]),B(Points[IB]),C(Points[IC]);
+                if(((B-A)^(C-A)).SizeSquared()<.00001) continue;
+                const FVector Q=FMath::ClosestPointOnTriangleToPoint(FVector::ZeroVector,A,B,C);
+                if(Q.SizeSquared()<Gap){ Delta=Q; Gap=Q.SizeSquared(); }
+            }
+        }
+        if(Gap==DBL_MAX || !FMath::IsFinite(Gap)) return false;
+        const FVector Local=Camera->GetActorQuat().UnrotateVector(Delta);
+        UE_LOG(LogTemp,Display,TEXT("REEL knifeGap f=%d age=%d tipToSkinMm=%d sideRightMm=%d sideUpMm=%d depthMm=%d"),
+            KnifeLast,CaptureFrame-KnifeLast,int32(FMath::RoundToInt(FMath::Sqrt(Gap)*10.)),
+            int32(FMath::RoundToInt(Local.Y*10.)),int32(FMath::RoundToInt(Local.Z*10.)),int32(FMath::RoundToInt(Local.X*10.)));
+        return true;
+    }
+
+    // The PNG is rendered after input and animation. Read the side camera
+    // and the two world poses on that same tick, including frame 299.
+    void KnifePost(UWorld* World,ELevelTick,float Dt)
+    {
+        if(!Knife || Done || !World || !Camera.IsValid() || Camera->GetWorld()!=World || CaptureFrame<0) return;
+        auto* Hero=FocusOwner.Get();
+        auto* Other=Runner.Get();
+        if(!Hero || !Other || !Hero->GetMesh() || KnifeSide!=CaptureFrame || !KnifeHUD.IsValid() || KnifeHUD->bShowHUD)
+            return Stop(TEXT("knife sync or HUD"));
+        if(Other->Health<=0 && Other->FallRig && Other->FallRig->Body) Watch=Other->FallRig->Body.Get();
+        if(!Watch.IsValid()) return Stop(TEXT("knife lost side subject"));
+        Frame3rd(*World,*Hero,Dt);
+        if(Done) return;
+        if(KnifeLast>=0 && CaptureFrame-KnifeLast<=12 && !KnifeGap(*Hero,*Watch.Get()))
+            return Stop(TEXT("knife world tip or posed skin"));
+        ++KnifeSide;
+    }
+
     void FilmKnife(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero,APlayerController& PC,float Dt)
     {
         auto* Salt=Cast<ASaltRunner>(&Hero);
@@ -978,7 +1118,7 @@ struct FReel
             UE_LOG(LogTemp,Display,TEXT("REEL knifeSelect key=3 slot=2 life=%u phase=Live"),ArmedLife);
         }
         // Let the ordinary spawn shield lapse before staging a contact.
-        if(++KnifeWarm>600) return Stop(TEXT("knife protection did not expire"));
+        if(!Frame && ++KnifeWarm>600) return Stop(TEXT("no sunlit knife start"));
         if(KnifeWarm<75 || Hero.ProtectedNow()) return;
         if(!ReadKnife(*Salt)) return Stop(TEXT("knife rig, stroke or light"));
         if(Frame>=MaxFrames) return Stop(TEXT("complete"));
@@ -986,8 +1126,13 @@ struct FReel
             // Stage just the operator once. Leave the target, its team, AI,
             // armor, health, weapons, and normal combat entirely untouched.
             Approach(World,Mode,State,Hero);
+            if(!Subjects) return; // wait for a sunlit opponent before the first frame
             if(Teleports!=1 || !Runner.IsValid() || Runner->ProtectedNow() || !Enemy(State,Hero,*Runner.Get()))
                 return Stop(TEXT("knife approach"));
+            KnifeHUD=PC.GetHUD();
+            if(!KnifeHUD.IsValid()) return Stop(TEXT("knife HUD missing"));
+            KnifeHUDWasOn=KnifeHUD->bShowHUD;
+            KnifeHUD->bShowHUD=false; // bCleanView also hides the actual held blade
         }
         if(!Runner.IsValid() || int32(Runner->Wounds.Life)!=SubjectLife) return Stop(TEXT("knife subject"));
         if(Hero.Health<400) Hero.Health=500; // Same camera protection as the ordinary reel.
@@ -999,15 +1144,23 @@ struct FReel
             Held=false;
         }
         if(LiveMesh(Mode)){
-            const FVector Center=Runner->GetActorLocation()+FVector(0.,0.,24.);
+            const FVector Center=Runner->GetActorLocation()+FVector(0.,0.,34.);
             const double Distance=FVector::Dist2D(Center,Hero.GetActorLocation());
             PC.SetControlRotation((Center-Hero.Eyes->GetComponentLocation()).Rotation());
-            const bool Follow=Distance>(Walking?115.:145.);
+            const bool Follow=Distance>(Walking?69.:73.);
             if(Follow!=Walking){
                 Press(PC,EKeys::W,Follow);
                 Walking=Follow;
             }
-            if(Frame>=6 && Frame<=MaxFrames-24 && (Frame-6)%48==0){
+            // Wait out a retreat rather than filming long-range trace hits.
+            // Test current spacing and a short lead through the stroke peak.
+            const FVector Delta=Runner->GetActorLocation()-Hero.GetActorLocation();
+            const double Lead=(Delta+(Runner->GetVelocity()-Hero.GetVelocity())*.07).Size2D();
+            if(Frame>=6 && Frame<=MaxFrames-24 && (SwingFrame<0 || Frame-SwingFrame>=48) &&
+               Distance<=82. && Lead<=88. && FMath::Abs(Delta.Z)<12. &&
+               KnifeSun(World,State,Hero,*Runner.Get(),Hero.GetActorLocation()) && Visible(World,Hero,*Runner->GetMesh())){
+                UE_LOG(LogTemp,Display,TEXT("REEL knifeNear f=%d centersMm=%d leadMm=%d sun=1"),
+                    Frame,int32(FMath::RoundToInt(Distance*10.)),int32(FMath::RoundToInt(Lead*10.)));
                 SwingFrame=Frame;
                 Held=true;
                 Press(PC,EKeys::LeftMouseButton,true);
@@ -1030,8 +1183,7 @@ struct FReel
             }
         }
         Sample(Mode,State,Hero,Now);
-        Frame3rd(World,Hero,Dt);
-        if(Done) return;
+        // KnifePost captures the side after the same input as this PNG.
         if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("outstanding screenshot"));
         FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("fp/F%05d.png"),Frame),false,false);
         ++Frame;
@@ -1282,9 +1434,12 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     static FReel Reel;
     ActiveReel=&Reel;
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
+    if(FParse::Param(Args,TEXT("ReelKnife")))
+        Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
     FCoreDelegates::OnEnginePreExit.AddLambda([]{
         ActiveReel=nullptr;
         FWorldDelegates::OnWorldPreActorTick.Remove(Reel.Tick);
+        if(Reel.KnifeTick.IsValid()) FWorldDelegates::OnWorldPostActorTick.Remove(Reel.KnifeTick);
     });
 });
 }

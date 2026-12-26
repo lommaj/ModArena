@@ -39,7 +39,7 @@ static_assert(UE_ARRAY_COUNT(Plan)==Done);
 constexpr const TCHAR* Roles[]={TEXT("viewer"),TEXT("enemy"),TEXT("mate"),TEXT("server")};
 constexpr const TCHAR* Actions[]={TEXT("spark"),TEXT("wave"),TEXT("saltprism"),TEXT("skip")};
 constexpr const TCHAR* Assets[]={TEXT("/Game/Pickups/Armory/SM_Spark"),TEXT("/Game/Pickups/Armory/SM_Wave"),
-    TEXT("/Game/Pickups/Armory/SM_SaltPrism"),TEXT("/Game/Pickups/Armory/SM_Skip")};
+    TEXT("/Game/Pickups/Armory/SM_SaltPrism"),TEXT("/Game/Pickups/Armory/SM_Skip158")};
 
 struct FRun
 {

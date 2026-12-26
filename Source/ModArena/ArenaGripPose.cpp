@@ -254,7 +254,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Minigun) return FVector(.15,-1.55,2.65);
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
-    if (Form==ArenaCatalog::EForm::Chime) return FVector(1.15,-1.342,7.78);
+    if (Form==ArenaCatalog::EForm::Chime || Form==ArenaCatalog::EForm::Skip) return FVector(1.15,-1.342,7.78);
+    if (Form==ArenaCatalog::EForm::Fold) return FVector(.15,-1.342,8.28);
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot)
@@ -610,7 +611,10 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom ||
         Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
-    const float Cup = (bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) + FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
+    const bool bPump = Form == EForm::Fold;
+    const bool bChime = Form == EForm::Chime || Form == EForm::Skip || bPump;
+    const float Cup = (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
+        FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
     // Unmirrored SK_Glove_L has opposite handedness along ForwardVector (roll) and UpVector (finger curl).
     const float CurlSign = bLeftHand ? 1.f : -1.f;
     const float RollSign = bLeftHand ? -1.f : 1.f;
@@ -643,9 +647,9 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // SK_Glove_L thumb rest axis runs along +Y (Glove.py:213); rotating negative around UpVector
     // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
     const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
-    const float ThumbBaseSwing = bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
+    const float ThumbBaseSwing = bPump ? 36.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
     SetDelta(14, FVector::UpVector, ThumbSwingSign * ThumbBaseSwing);
-    SetDelta(14, FVector::ForwardVector, bLeftHand ? 14.f : -14.f);
+    SetDelta(14, FVector::ForwardVector, (bLeftHand ? 1.f : -1.f) * (bPump ? 50.f : bChime ? 33.f : 14.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * 18.f);
     SetDelta(16, FVector::UpVector, ThumbSwingSign * 14.f);
 
@@ -708,11 +712,11 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
     }
     if (!TestEqual(TEXT("All five grip styles represented across catalog"), SeenStyles.Num(), 5)) return false;
 
-    // 2. Verify measured grip alignment lifts SK_Glove_R upward onto Modern Strike weapons (SM_Fold, SM_Knot158, SM_SaltPrism).
-    if (UStaticMesh* FoldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Fold")))
+    // 2. Verify measured grip alignment lifts SK_Glove_R upward onto Modern Strike weapons (SM_Fold158, SM_Knot158, SM_SaltPrism).
+    if (UStaticMesh* FoldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Fold158")))
     {
         const FVector Off = ArenaGripPose::FirstPersonGloveOffset(FoldMesh, ArenaCatalog::EForm::Fold);
-        TestTrue(TEXT("SM_Fold lifts glove up to meet high shotgun grip"), Off.Z > 4.0 && Off.Z <= 9.8);
+        TestTrue(TEXT("SM_Fold158 lifts glove up to meet high shotgun grip"), Off.Z > 4.0 && Off.Z <= 9.8);
     }
     UStaticMesh* KnotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Knot158"));
     if (!TestNotNull(TEXT("Shared Knot collector"), KnotMesh)) return false;

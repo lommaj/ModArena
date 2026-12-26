@@ -213,6 +213,23 @@ bool FArmoryMotionTest::RunTest(const FString&)
                 TestTrue(TEXT("Lance jaw travel matches the A2 clearance study"),FMath::IsNearlyEqual(Travel,1.4,.001));
             TestTrue(Row->Action,Moved && Peak>.15f && !Drive.Active && (Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3 ||
                 Part->GetRelativeTransform().Equals(FTransform::Identity)));
+            if(Row->Form==ArenaCatalog::EForm::Skip){
+                const float Interval=Row->DelayMS*.001f;
+                TestTrue(TEXT("Skip still uses its 85 ms interval"),FMath::IsNearlyEqual(Interval,.085f));
+                for(int32 Rate:{20,24,30,60,144}){
+                    const float Dt=1.f/Rate;
+                    for(int32 Cycle=0;Cycle<4;++Cycle){
+                        Drive.Fire(Interval);
+                        double Furthest=0.;
+                        for(int32 N=0;N<FMath::CeilToInt(Interval*Rate);++N){
+                            Drive.Advance(Dt);
+                            Furthest=FMath::Max(Furthest,-Part->GetRelativeLocation().X);
+                        }
+                        TestTrue(TEXT("Skip tab travels then seats before the next press"),
+                            Furthest>1.7 && Furthest<=2.301 && Part->GetRelativeTransform().Equals(FTransform::Identity,.001));
+                    }
+                }
+            }
             if(Row->Form==ArenaCatalog::EForm::Chime){
                 Drive.Advance(0.f,.8);
                 const auto Open=Part->GetRelativeTransform();

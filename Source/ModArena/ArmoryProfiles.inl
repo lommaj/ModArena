@@ -38,7 +38,7 @@ case EForm::RailPistol: return {0, 2.4, 0.235, FVector(0, 0, 0), FLinearColor(0.
 case EForm::Spark: return {0, 3.1, 0.14, FVector(0, 0, 0), FLinearColor(1.00000f, 0.55834f, 0.13563f), false};
 case EForm::Wave: return {0, 2.8, 0.115, FVector(0, 0, 0), FLinearColor(1.00000f, 0.67244f, 0.14996f), false};
 case EForm::SaltPrism: return {0, 7.5, 0.77, FVector(0, 0, 0), FLinearColor(0.46208f, 0.96469f, 0.50289f), true};
-case EForm::Skip: return {0, 2.3, 0.104, FVector(0, 0, 0), FLinearColor(0.19120f, 0.84687f, 0.79130f), false};
+case EForm::Skip: return {0, 2.3, 0.080, FVector(0, 0, 0), FLinearColor(0.19120f, 0.84687f, 0.79130f), false,false,true};
 case EForm::Reach: return {0, 3.3, 0.217, FVector(0, 0, 0), FLinearColor(0.44520f, 0.78354f, 0.33716f), false};
 case EForm::Fold: return {0, 4.5, 0.44, FVector(0, 0, 0), FLinearColor(1.00000f, 0.46778f, 0.19120f), true};
 case EForm::Chime: return {7, 37., 0.165, FVector(12.8,1.94,4.47), FLinearColor(.10f,1.f,.62f), false};

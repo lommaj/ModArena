@@ -55,20 +55,28 @@ function Assert-KnifeReel([string]$Log,[int]$Count){
     }
     $life=$Matches[1]
     if($records[1].Line -cnotmatch 'REEL subject f=0 kind=pawn ' -or
-       $records[2].Line -cnotmatch 'REEL approach f=0 range=(135|155|175|190)\s*$'){
+       $records[2].Line -cnotmatch 'REEL approach f=0 range=(74|78|82|86)\s*$'){
         throw 'Expected a single close start on a live opponent'
     }
     $swings=0
     $contacts=0
     $i=3
+    $prior=-42
     while($i -lt $records.Count-2){
-        $f=6+48*$swings
-        if($f -gt 276 -or $records[$i].Line -cnotmatch "REEL knifeShot f=$f life=$life mouse=1 heavy=0 before=([1-9]\d*)\s*$"){
+        if($records[$i].Line -cnotmatch 'REEL knifeNear f=(\d+) centersMm=([1-9]\d*) leadMm=(\d+) sun=1\s*$' -or
+           [int]$Matches[2] -gt 820 -or [int]$Matches[3] -gt 880){
+            throw 'Missing close daylight approach at input'
+        }
+        $f=[int]$Matches[1]
+        $i++
+        if($f -lt $prior+48 -or $f -gt 276 -or $records[$i].Line -cnotmatch "REEL knifeShot f=$f life=$life mouse=1 heavy=0 before=([1-9]\d*)\s*$"){
             throw "Invalid accepted knife input at frame $f"
         }
+        $prior=$f
         $before=[int]$Matches[1]
         $i++
-        if($records[$i].Line -cmatch 'REEL knifeHit '){
+        $hit=$records[$i].Line -cmatch 'REEL knifeHit '
+        if($hit){
             if($records[$i].Line -cnotmatch "REEL knifeHit f=$f mm=([1-9]\d*) base=(55|110) before=$before after=(\d+)\s*$" -or
                [int]$Matches[1] -gt 1950 -or [int]$Matches[3] -ge $before){
                 throw "Invalid watched contact at frame $f"
@@ -76,6 +84,20 @@ function Assert-KnifeReel([string]$Log,[int]$Count){
             $contacts++
             $i++
         }
+        $best=2147483647
+        $closest=0
+        for($age=0;$age -le 12;$age++){
+            if($records[$i].Line -cnotmatch "REEL knifeGap f=$f age=$age tipToSkinMm=(\d+) sideRightMm=(-?\d+) sideUpMm=(-?\d+) depthMm=(-?\d+)\s*$"){
+                throw "Missing world knife measurement at frame $f age $age"
+            }
+            $gap=[int]$Matches[1]
+            $length=[Math]::Sqrt([Math]::Pow([double]$Matches[2],2)+[Math]::Pow([double]$Matches[3],2)+[Math]::Pow([double]$Matches[4],2))
+            if([Math]::Abs($gap-$length) -gt 1.5){throw "Inconsistent knife distance at frame $f age $age"}
+            if($gap -lt $best){$best=$gap; $closest=$f+$age}
+            $i++
+        }
+        Write-Host "Knife input $f hit=$hit closest world tip to posed surface $best mm at $closest"
+        if($hit -and $best -gt 50){Write-Warning "Review visible reach before sharing. Nearest tip was $best mm from posed skin."}
         if($records[$i].Line -cnotmatch "REEL knifeCycle f=$f peakMm=(\d+) outDeci=(\d+) backDeci=(\d+) recovered=1\s*$" -or
            [int]$Matches[1] -lt 140 -or [int]$Matches[1] -gt 161 -or [int]$Matches[2] -lt 100 -or
            [int]$Matches[3] -lt 20){

@@ -226,6 +226,7 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.
         float Period=Rail?(Shooter?UArenaGear::Delay(Shooter,Alternate):Row->DelayMS*.001f):0.f;
+        if(Row->Form==ArenaCatalog::EForm::Skip) Period=Row->DelayMS*.001f;
         if(Carbine || Prism){
             // A simulated proxy's local selection need not match the cue's slot.
             const float Stock=Carbine && Alternate?.67f:Row->DelayMS*.001f;

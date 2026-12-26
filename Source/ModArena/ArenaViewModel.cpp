@@ -142,12 +142,20 @@ FFraming Framing(EForm Form,double Aspect)
             Out.Tilt.Yaw+=1.5;
         }
         if(Form==EForm::Skip || Form==EForm::Chime || Form==EForm::Fold){
-            Out.Offset.Y-=1.25;
-            Out.Support=Form==EForm::Skip?FVector(22.5,-0.6,-2.4):FVector(25.5,-1.0,-2.3);
+            if(Form==EForm::Fold){
+                Out.Offset={8.43,.65+4.7*Wide,-.77+1.5*Wide};
+                Out.Tilt={-4.8,-15.3,7.5};
+                Out.Support={27.92,-1.06,-2.435};
+            }
+            if(Form==EForm::Skip){
+                Out.Offset={7.,-1.25+4.9*Wide,-.9+1.5*Wide};
+                Out.Tilt={-5.15,-16.5,5.};
+                Out.Support={21.815,-1.035,-3.517};
+            }
             if(Form==EForm::Chime){
                 Out.Offset={4.,-1.25+4.4*Wide,-.9+1.5*Wide};
                 Out.Tilt={-5.15,-9.5,5.};
-                Out.Support={26.49,.403,-7.51};
+                Out.Support={26.663,-1.455,-2.883};
             }
         }
         break;
@@ -1193,6 +1201,29 @@ struct FWeaponHandling
 };
 }
 
+// Keep the open palm below the magazine as it travels, then swing clear of
+// the firing hand to reach the side lever. Both paths are receiver-local.
+static FVector CompactReloadPalm(bool Skip,const FVector& Support,const FTransform& Insert,double T,double Pressure)
+{
+    auto Ramp=[T](double A,double B){return FMath::SmoothStep(A,B,T);};
+    const FVector Under=Skip?FVector(21.,-2.45,-18.7):FVector(14.,-1.6,-17.5);
+    const FVector Outside(13.,-14.5,-17.5);
+    const FVector Seat=Insert.TransformPosition(Skip?FVector(14.1,-2.11+.30*Pressure,-11.85):FVector(13.1,-2.02+.30*Pressure,-10.74));
+    FVector At=FMath::Lerp(Support,Under,Ramp(0.,.10));
+    At=FMath::Lerp(At,Seat,Ramp(.09,.16));
+    At=FMath::Lerp(At,Under,Ramp(.64,.682));
+    At=FMath::Lerp(At,Outside,Ramp(.675,.703));
+    const double Rack=Skip?Ramp(.725,.795)-Ramp(.81,.895):Ramp(.725,.785)-Ramp(.785,.86);
+    const double Rise=Ramp(.70,.745),Fall=Ramp(.81,.87);
+    At=FMath::Lerp(At,Skip?FVector(6.2-2.3*Rack,-10.67+(.39+.39*Pressure)*Rack,3.):
+        FVector(9.6-4.5*Rack,-10.5+(.73+.42*Pressure)*Rack,0.),Rise);
+    At=FMath::Lerp(At,Outside,Fall);
+    At=FMath::Lerp(At,Under,Ramp(.86,.895));
+    At=FMath::Lerp(At,Support,Ramp(.89,.965));
+    At.Y-=10.*(Rise*(1.-Rise)+Fall*(1.-Fall));
+    return At;
+}
+
 static void BuildReloadInsert(UProceduralMeshComponent* Insert,const AArenaState* State,ArenaCatalog::EForm Form)
 {
     using namespace ArenaView;
@@ -1331,7 +1362,8 @@ struct FArenaViewModel
         }
         FArenaGripInputs Inputs;
         // Fit both deep grips locally while preserving their world poses.
-        Inputs.bChime=bAlignToWeapon && Form==ArenaCatalog::EForm::Chime;
+        Inputs.bChime=bAlignToWeapon && (Form==ArenaCatalog::EForm::Chime ||
+            Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Fold);
         Inputs.Style=(Form==ArenaCatalog::EForm::Wisp || Inputs.bChime)?
             EArenaGripStyle::HeavyLauncher:ArenaGripPose::Classify(Form);
         Inputs.RootOffset=(bAlignToWeapon && Collector.IsValid() && Collector->GetStaticMesh())
@@ -1446,7 +1478,8 @@ struct FArenaViewModel
                 const FVector Joint=Sleeve.InverseTransformPosition(Palm.GetLocation());
                 FVector Scale=Sleeve.GetScale3D();
                 const FVector Axis=Joint.GetAbs();
-                Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=(Form==EForm::Wisp?1.95:1.32);
+                Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=
+                    (Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32);
                 Sleeve.SetScale3D(Scale);
                 Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
                 Support->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
@@ -1469,17 +1502,9 @@ struct FArenaViewModel
             PalmRef={-0.8,0.6,-12.5};
             BaseWrist={30.-1.2*Handling.Pressure,26.,-94.+2.2*Handling.Pressure};
             break;
-        case EForm::Fold:
-            PalmRef={-0.5,0.6,-12.4};
-            BaseWrist={34.-1.6*Handling.Pressure,24.,-96.+2.8*Handling.Pressure};
-            break;
-        case EForm::Skip:
-            PalmRef={-0.7,0.4,-12.2};
-            BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
-            break;
-        case EForm::Chime:
+        case EForm::Fold: case EForm::Skip: case EForm::Chime:
             PalmRef={0.,0.,-12.6};
-            BaseWrist={-3.39-1.4*Handling.Pressure,35.51,-64.7+2.4*Handling.Pressure};
+            BaseWrist={.342-1.4*Handling.Pressure,71.841,-61.859+2.4*Handling.Pressure};
             break;
         case EForm::Vortex: case EForm::ImpactHammer: case EForm::Vault:
             PalmRef={-.8,.5,-12.6};
@@ -1523,9 +1548,10 @@ struct FArenaViewModel
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
-            Form==EForm::Chime?FRotator(-3.15,-15.,-10.).Quaternion():
+            (Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
-        const FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
+        FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
+        if((Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
         const FVector HandScale=bSupportIsLeft?FVector::OneVector:FVector(1,-1,1);
         const FVector Mirror(1,-1,1);
@@ -2074,7 +2100,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if((Entry.Form==EForm::Tide || Entry.Form==EForm::Fold || Entry.Form==EForm::Warden) &&
            Model.Mechanism.Part.IsValid())
             ForeEnd+=Model.Mechanism.Part->GetRelativeLocation();
-        Reload.Palm=FMath::Lerp(ForeEnd,Reload.Palm,double(SupportRelease));
+        if((Entry.Form==EForm::Chime || Entry.Form==EForm::Skip) && SaltViewer && SupportRelease>0.f)
+            Reload.Palm=CompactReloadPalm(Entry.Form==EForm::Skip,ForeEnd,Reload.Insert,ReloadPhase,Model.Handling.Pressure);
+        else
+            Reload.Palm=FMath::Lerp(ForeEnd,Reload.Palm,double(SupportRelease));
         Reload.bSupport=true;
     }
     Model.DrawReload(this,State,Reload,Ready);
