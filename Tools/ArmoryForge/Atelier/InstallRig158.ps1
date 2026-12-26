@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -63,6 +63,12 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=0,0,-7.5;grip_l=19,0,-4.5;muzzle=41.5,.49,.66}
 }elseif($Id -ceq 'Duet158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=23.5,0,1.61}
+}elseif($Id -ceq 'RailPistol158'){
+    @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=27,0,1.2}
+}elseif($Id -ceq 'Swift158'){
+    @{grip_r=1,0,-8;grip_l=18,0,-5;muzzle=45,0,.87}
+}elseif($Id -ceq 'Bastion158'){
+    @{grip_r=2,0,-9.5;grip_l=18,0,-7;muzzle=56.5,0,-.38}
 }elseif($Id -ceq 'Wrench158'){
     if($rig.Keys -contains 'grip_l'){throw 'Wrench must be one handed'}
     @{grip_r=0,0,-5;muzzle=32,0,0}
@@ -103,6 +109,7 @@ $split=$utility -or $Id -cin 'Skip158','Reach158','M4A1S158','Deagle158'
 if($split){$moving+="$($stock)_Open","$($stock)_Mag"}
 if($Id -ceq 'Arc158'){$moving+="$($stock)_Needle"}
 if($Id -ceq 'Mender158'){$moving+="$($stock)_Lower"}
+if($Id -ceq 'Swift158'){$moving+="$($stock)_Right"}
 $scripts='ImportRig158.py','InstallRig158.ps1'
 $receipt="$Stage/rig_verified.json"
 $armory='Pickups/Armory'
@@ -132,7 +139,7 @@ $packages=@(
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
     if($Id -ceq 'Knot158'){"$surfaces/M_AF_Knot158_Paint.uasset"}
-    if($Id -cin 'Pulse158','Vault158','Wisp158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
+    if($Id -cin 'Pulse158','Vault158','Wisp158','Bastion158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
 
@@ -217,8 +224,8 @@ if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -o
    $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
     throw 'Incomplete Pulse meter audit'
 }
-if($Id -cin 'Vault158','Wisp158'){
-    $sectors=if($Id -ceq 'Vault158'){5}else{6}
+if($Id -cin 'Vault158','Wisp158','Bastion158'){
+    $sectors=if($Id -ceq 'Vault158'){5}elseif($Id -ceq 'Bastion158'){12}else{6}
     if($results.meter.parent -cne "M_AF_${Id}_Meter" -or $results.meter.uv_channel -ne 1 -or
        $results.meter.rows -ne $sectors -or $results.meter.pickup_signal -ne 3 -or
        $results.meshes[$stock].lods[0].uv_channels -lt 2 -or

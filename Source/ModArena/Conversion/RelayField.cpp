@@ -160,6 +160,11 @@ void ARelayRunner::ReportTool(Relay::EToolOutcome Outcome)
 void ARelayRunner::ClientToolOutcome_Implementation(uint8 Result,int32 Request)
 {
     using E=Relay::EToolOutcome;
+#if WITH_EDITOR
+    ++ProofToolReplies;
+    ProofToolEcho=Request;
+    ProofToolResult=Result;
+#endif
     // Reject stale successes AND misses before touching a newer display.
     // Only a synchronous authority-side action may omit the prediction.
     if(Request!=0 || !HasAuthority()){

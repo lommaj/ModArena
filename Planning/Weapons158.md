@@ -54,6 +54,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 41 | `1823594` | Wrench mounted. All 85 checks, projections, paired Sunlock Engineer and Saltworks reload suite passed. 70 stills captured. M4 cuff and ownership corrected. Loose support grip during reload remains. |
 | 42 | `fe76886` | Injector and owner-only service cues mounted. All 87 checks and projections passed. Two clients passed 17 stages each on Sunlock and Cableworks. Cold shaders hid the trace in the first capture. Warm repeat passed. |
 | 43 | `7b8c629` | Service responses now match the swing ID. All 87 checks and projections passed. Idle and active injector states visible. Sunlock Engineer and paired Saltworks passed. All 70 reload samples captured. Continue tightening the support thumb during reload. |
+| 44 | `b181b12` | Mender mounted and recorded. 88 checks, collector and 17 stages on both maps passed. Grip visibility failed on three wide formats. Both clients completed the Saltworks matrix. Live reload video returned for cuff color and finger stiffness. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

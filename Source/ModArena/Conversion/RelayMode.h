@@ -92,6 +92,12 @@ public:
     bool HasContactTool() const {return RelayWeaponSlot==1 && (RelayRole==Relay::Spy || RelayRole==Relay::Mender || RelayRole==Relay::Engineer);}
     float ContactWeight(bool Predicted=false) const;
     float ToolPulse(Relay::EToolOutcome& Out) const;
+#if WITH_EDITOR
+    // Observe receipt before validation, including deliberately untagged calls.
+    int32 ProofToolReplies=0,ProofToolEcho=0;
+    uint8 ProofToolResult=0;
+    int32 ProofToolSequence() const { return NextToolId; }
+#endif
 private:
     friend class ARelayMode;
     friend class AArenaRunner;
@@ -150,6 +156,11 @@ public:
     UPROPERTY(Replicated) float HasteUntil=0;
     UPROPERTY(Replicated) float BarrierUntil=0;
     UPROPERTY(Replicated) float ReadyAt=0;
+    float RailSupportPulse(double ServerNow) const;
+private:
+    // Only an accepted Engineer cast with the pistol selected can start this light.
+    UPROPERTY(Replicated) float RailSupportAt=-1.f;
+public:
     UPROPERTY(Replicated) uint8 Barrier=0;
     UPROPERTY(Replicated) float BurningUntil=0;
     TWeakObjectPtr<ARelayRunner> Igniter;

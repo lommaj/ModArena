@@ -31,6 +31,7 @@ int32 ARelayRunner::ClipSize() const {return Spec(RelayRole,RelayWeaponSlot!=0).
 
 void ARelayRunner::ResetKit()
 {
+    RailSupportAt=-1.f;
     NextMaskAt=0;
     Infector.Reset();
     Health=MaxHP();

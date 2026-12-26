@@ -6,9 +6,11 @@ param(
     [ValidateRange(45,420)][int]$TimeoutSeconds=115,
     [switch]$Jitter,
     [switch]$Engineer,
+    [switch]$ToolProof,
     [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks')
 )
 $ErrorActionPreference='Stop'
+if($ToolProof -and $Engineer){throw 'Run the workshop and paired tool proofs separately'}
 $project=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
 $uproject=(Get-Item -LiteralPath "$project\ModArena.uproject").FullName
@@ -32,6 +34,7 @@ function Start-RelayPeer([string]$Role){
         $options=@("127.0.0.1:$Port",'-game')
     }
     if($Engineer){$options+=@("-WorkshopNet")}
+    if($ToolProof){$options+='-RelayToolNet'}
     if($Jitter){$options+=@('-RelayRolesJitter','-PktLag=60','-PktLagVariance=15')}
     foreach($option in @($uproject)+$options+@(
         '-RelayRolesProof','-NoMessaging','-DisablePlugins=ModelContextProtocol',
@@ -68,6 +71,23 @@ function Wait-RelayPeer([string]$Role,[string]$Marker){
         Start-Sleep -Milliseconds 200
     }
     throw "Timed out waiting for $Role to report $Marker"
+}
+
+function Confirm-RelayTools([string]$Role,[string]$Log){
+    $actual=@([regex]::Matches($Log,'(?m)RELAY_TOOLS [^\r\n]*')|ForEach-Object Value)
+    $expected=@(for($i=0;$i -lt 6;$i++){
+        $phase=$i%3
+        $swap=[int]($i -ge 3)
+        if($Role -eq 'server'){
+            "RELAY_TOOLS step=$i peer=server patient=$(30+30*$phase) repair=$(70+35*$phase)"
+        }else{
+            $tool=if(($Role -eq 'red') -xor [bool]$swap){'heal'}else{'repair'}
+            $lit=[int]($phase -eq 2)
+            "RELAY_TOOLS step=$i peer=$Role tool=$tool replies=$(2*$swap+$phase) id=$($lit*($swap+1)) lit=$lit idle=1 private=1"
+        }
+    })
+    if(($actual -join ',') -cne ($expected -join ',')){throw "Wrong tool outcomes on $Role. $actual"}
+    $actual
 }
 
 function Confirm-RelayRoles {
@@ -128,7 +148,8 @@ function Confirm-RelayRoles {
             })
             if(($inventory -join ',') -cne ($expectedKits -join ',')){throw "Wrong owner kit or observer role on $name. $inventory"}
         }
-        [ordered]@{name=$name;peer=$role;steps=$observed;inventory=$inventory}
+        $tools=@(if($ToolProof){Confirm-RelayTools $role $log})
+        [ordered]@{name=$name;peer=$role;steps=$observed;inventory=$inventory;tools=$tools}
     }
     if(($roles|Sort-Object) -join ',' -cne 'blue,red,server'){throw "Unexpected peer roles $roles"}
     $streams=@(Get-ChildItem -Path "$run\server\Saved\Stats" -Filter '*.jsonl' -File)
@@ -165,7 +186,8 @@ function Confirm-RelayRoles {
     }
     if((Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash -ne $hash){throw 'Editor changed during proof'}
     [ordered]@{sha256=$hash;map=$Map;session=$streams[0].BaseName;port=$Port;red=$red;blue=$blue
-        jitter=[bool]$Jitter;peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
+        jitter=[bool]$Jitter;toolProof=[bool]$ToolProof;peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
+    if($ToolProof){"PASS $Map. Both clients treated and repaired with default and matching IDs. Only matched owner displays lit and both expired."}
     "PASS $Map. Both clients verified 17 stages, all nine roles, owner kits, observer roles, private and public models, Kite tap and hold, four refusals and recovery."
 }
 
@@ -192,7 +214,7 @@ function Invoke-RelayRoles([string]$Map,[int]$Port){
     }catch{
         foreach($name in $owned.Keys){
             Write-Host "Recent events for $name"
-            (Read-RelayPeer $name) -split '\r?\n' | Where-Object {$_ -match 'RELAY_ROLES|ROOM dedicated|Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
+            (Read-RelayPeer $name) -split '\r?\n' | Where-Object {$_ -match 'RELAY_ROLES|RELAY_TOOLS|ROOM dedicated|Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
                 Select-Object -Last 10 | ForEach-Object {Write-Host $_}
         }
         throw

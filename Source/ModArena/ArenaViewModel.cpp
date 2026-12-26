@@ -57,6 +57,14 @@ static FLinearColor ToolDisplay(bool Injector,Relay::EToolOutcome Outcome,float 
     return FMath::Lerp(Idle,Result,Still && Pulse>0.f?1.f:Pulse);
 }
 
+static FLinearColor RailCell(FLinearColor Accent,float Chamber,float Support,bool Still)
+{
+    // A firing stroke briefly dims the cell while support fills it with mint.
+    const FLinearColor Base=Accent*(Still?1.6f:1.6f-1.2f*FMath::Clamp(Chamber,0.f,1.f));
+    const FLinearColor Aid(.34f,3.4f,1.54f);
+    return FMath::Lerp(Base,Aid,Still && Support>0.f?1.f:Support);
+}
+
 struct FPalette
 {
     FLinearColor Light,Enamel;
@@ -397,8 +405,8 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             const double Tuck=1.-Wide;
             Out.Lens=74.f;
             Out.Size=.98;
-            Out.Offset={2.+4.*Tuck,3.1-5.2*Tuck,-2.05-2.75*Tuck};
-            Out.Tilt={-6.1+2.*Tuck,-10.5+5.*Tuck,8.5+3.*Tuck};
+            Out.Offset={5.+Tuck,1.-3.1*Tuck,-.55-4.25*Tuck};
+            Out.Tilt={-6.1+2.*Tuck,-8.5+3.*Tuck,8.5+3.*Tuck};
             Out.Support={31.41,-1.112,-9.436};
             break;
         }
@@ -423,7 +431,15 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         Out.Tilt={4.25,-19.5,10.};
         Out.Offset={-2.,1.35+1.25*Wide,.45};
         break;
-    case EForm::Tranquilizer: case EForm::RailPistol:
+    case EForm::RailPistol:{
+        const double Tuck=1.-Wide;
+        Out.Lens=74.f;
+        Out.Size=1.08;
+        Out.Offset={3.75+3.25*Tuck,.6-3.85*Tuck,-1.28-2.65*Tuck};
+        Out.Tilt={2.75+2.*Tuck,-11.5+4.5*Tuck,9.+3.*Tuck};
+        break;
+    }
+    case EForm::Tranquilizer:
         Out.Lens=74.f;
         Out.Tilt={0.,-1.,5.};
         Out.Offset={3.,-.8+1.3*Wide,-.3};
@@ -1460,7 +1476,8 @@ struct FArenaViewModel
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
         const bool bMender=bAlignToWeapon && Form==ArenaCatalog::EForm::Mender && !bInjector;
         Inputs.bCloseGrip=bMender || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
-        Inputs.bDeagle=bInjector || (bAlignToWeapon && Form==ArenaCatalog::EForm::Deagle);
+        Inputs.bDeagle=bInjector || (bAlignToWeapon &&
+            (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol));
         Inputs.bChime=Inputs.bCloseGrip || Inputs.bFold || Inputs.bDeagle || (bAlignToWeapon && Form==ArenaCatalog::EForm::Chime);
         Inputs.Style=(Form==ArenaCatalog::EForm::Wisp || Inputs.bChime)?
             EArenaGripStyle::HeavyLauncher:ArenaGripPose::Classify(Form);
@@ -2218,8 +2235,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const double Dip=FMath::Sin(PI*ReloadPhase);
         const double Pull=FMath::Sin(2.*PI*ReloadPhase);
         const bool Tube=Entry.Form==EForm::Anchor || Entry.Form==EForm::Incendiary;
-        Ready.AddToTranslation(FVector(-5.*Dip,3.*Dip,-6.*Dip)*Fit);
-        Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,-23.*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
+        // Keep the broad right cuff on screen through the dip and return.
+        const bool Tuck=Entry.Form==EForm::RailPistol ||
+            (Entry.Form==EForm::Mender && !ArenaView::IsInjector(Entry.Collector));
+        const FVector Drop=Tuck?FVector(-1.,-1.5,-5.):FVector(-5.,3.,-6.);
+        Ready.AddToTranslation(Drop*(Dip*Fit));
+        Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,(Tuck?-12.:-23.)*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
         SupportRelease=float(Dip);
         Reload.Palm=Frame.Support+FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull);
     }
@@ -2441,6 +2462,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 #endif
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),
                 ArenaView::ToolDisplay(Model.Form==EForm::Mender,Outcome,Pulse,!FullMotion));
+        }
+        else if(Model.Form==EForm::RailPistol){
+            const float Aid=Field && Viewer==this?Field->RailSupportPulse(State->GetServerWorldTimeSeconds()):0.f;
+            Model.Trim->SetVectorParameterValue(TEXT("Signal"),ArenaView::RailCell(Accent,ChamberPulse,Aid,!FullMotion));
         }
         else if(Model.Form==EForm::Chime || Model.Form==EForm::Veil){
             const auto Icon=SaltViewer && Viewer==this?
@@ -2796,6 +2821,15 @@ bool FArenaToolLightTest::RunTest(const FString&)
 {
     using E=Relay::EToolOutcome;
     for(bool Still:{false,true}){
+        const auto Accent=ArenaView::FMechanism::Profile(ArenaCatalog::EForm::RailPistol).Light;
+        const auto Base=ArenaView::RailCell(Accent,0.f,0.f,Still);
+        const auto Shot=ArenaView::RailCell(Accent,1.f,0.f,Still);
+        const auto Full=ArenaView::RailCell(Accent,1.f,1.f,Still);
+        const auto Tail=ArenaView::RailCell(Accent,0.f,.25f,Still);
+        TestTrue(TEXT("A shot cannot imitate confirmed support"),
+            Base.B>Base.G && Shot.G<=Base.G && Full.G>Full.B && Full.G>Base.G);
+        TestTrue(TEXT("Still display keeps a steady aid cue"),
+            Still?Base.Equals(Shot) && Full.Equals(Tail):Shot.B<Base.B && Tail.G<Full.G);
         const FLinearColor Idle=ArenaView::ToolDisplay(false,E::None,0.f,Still);
         TArray<FLinearColor> Seen{Idle};
         for(auto Result:{E::Repair,E::Resupply,E::Progress,E::LevelUp,E::Barrier}){

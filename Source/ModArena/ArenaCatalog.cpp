@@ -80,7 +80,7 @@ const FRow Relay[]={
     {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
     {TEXT("PYRO"),TEXT("flamethrower"),0,85,{1.f,.36f,.08f},EForm::Flamethrower,TEXT("pyro"),1200,0,0,14,24,false,TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
     {TEXT("TRANQ"),TEXT("tranquilizer"),0,340,{.18f,.92f,.52f},EForm::Tranquilizer,TEXT("spy"),5200,0,0,26,40,false,TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},
-    {TEXT("RAILPISTOL"),TEXT("railpistol"),0,290,{.16f,.84f,1.f},EForm::RailPistol,TEXT("engineer"),6000,0,0,32,48,false,TEXT("/Game/Pickups/Armory/SM_RailPistol")}
+    {TEXT("RAILPISTOL"),TEXT("railpistol"),0,290,{.16f,.84f,1.f},EForm::RailPistol,TEXT("engineer"),6000,0,0,32,48,false,TEXT("/Game/Pickups/Armory/SM_RailPistol158")}
 };
 const FRow RelaySidearmsArr[]={
     {TEXT("INCENDIARY"),TEXT("incendiary"),0,820,{1.f,.44f,.08f},EForm::Incendiary,TEXT("pyro_alt"),4200,0,0,72,85,false,TEXT("/Game/Pickups/Armory/SM_Incendiary")},

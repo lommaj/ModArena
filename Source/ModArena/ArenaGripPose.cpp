@@ -259,7 +259,7 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Fold) return FVector(.15,-1.342,8.28);
     if (Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S) return FVector(2.15,-1.342,6.78);
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
-    if (Form==ArenaCatalog::EForm::Deagle) return FVector(.15,-1.342,9.28);
+    if (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol) return FVector(.15,-1.342,9.28);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot || Form==ArenaCatalog::EForm::Wrench)
         return FVector(0.,0.,-5.) - ToolRotation(Form==ArenaCatalog::EForm::Wrench).RotateVector(FVector(1.415,1.11,-14.55));
@@ -379,7 +379,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Incendiary:   { static const FContact C{{3,0,-9.5}, {20,0,-7.5}}; return &C; }
     case EForm::Tranquilizer: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
     case EForm::Wrench:       { static const FContact C{{0,0,-5.0}, {}, false}; return &C; }
-    case EForm::RailPistol:   { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::RailPistol:   { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}, false}; return &C; }
     // 1.5.4 Roadmap weapons (BFG10K, M4A1-S, Desert Eagle)
     case EForm::BFG10K:       { static const FContact C{{3,0,-10.0}, {21,0,-8.5}}; return &C; }
     case EForm::M4A1S:        { static const FContact C{{2,0,-8.5}, {22,0,-4.5}}; return &C; }

@@ -348,6 +348,7 @@ void ARelayRunner::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     DOREPLIFETIME(ARelayRunner,PrimeStartedAt);
     DOREPLIFETIME(ARelayRunner,GrenadeStock);
     DOREPLIFETIME_CONDITION(ARelayRunner,ReadyAt,COND_OwnerOnly);
+    DOREPLIFETIME_CONDITION(ARelayRunner,RailSupportAt,COND_OwnerOnly);
 }
 
 void ARelayRunner::ServerBuild_Implementation(uint8 BuildKind)
@@ -444,6 +445,7 @@ void ARelayRunner::ServerSelectWeaponSlot_Implementation(uint8 WeaponSlot)
     RotaryStep=0;
     LastToolOutcome=Relay::EToolOutcome::None;
     PendingToolId=0;
+    RailSupportAt=-1.f;
     RelayWeaponSlot=Next;
     ForceNetUpdate();
 }

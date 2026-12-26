@@ -103,6 +103,14 @@ float ARelayRunner::SupportFraction(float Now) const
     return FMath::Clamp(1.f-(ReadyAt-Now)/SupportCooldown,0.f,1.f);
 }
 
+float ARelayRunner::RailSupportPulse(double ServerNow) const
+{
+    if(RailSupportAt<0.f || RelayRole!=Relay::Engineer || RelayWeaponSlot!=0 ||
+       Health<=0 || Frozen || bFeigning || !IsLocallyControlled() || !IsPlayerControlled()) return 0.f;
+    const double Age=ServerNow-RailSupportAt;
+    return Age>=-.01 && Age<.42 ? float(1.-FMath::Max(0.,Age)/.42) : 0.f;
+}
+
 bool ARelayRunner::SupportReady() const
 {
     const auto* S=GetWorld()->GetGameState<AArenaState>();
@@ -189,6 +197,10 @@ void ARelayMode::Support(ARelayRunner* Source)
         }
         Source->BreakDisguise();
     }
+    // ReadyAt survives role changes and can jump on an enemy counter.
+    // Replicate only the time of the accepted cast, never the recipients.
+    if(Choice==Relay::Engineer && Source->RelayWeaponSlot==0 && Source->IsPlayerControlled())
+        Source->RailSupportAt=float(Match->GetServerWorldTimeSeconds());
     Source->ReadyAt=Now+SupportCooldown;
     Source->ForceNetUpdate();
     Record(TEXT("relay.support"),Source,Choice);

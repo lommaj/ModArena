@@ -4,6 +4,8 @@
 #if WITH_EDITOR
 #include "../Fortress.h"
 #include "RelayBuildables.h"
+#include "Components/CapsuleComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -28,7 +30,7 @@ static constexpr FItem Items[]={
     {TEXT("weaver"),TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
     {TEXT("flamethrower"),TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
     {TEXT("tranquilizer"),TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},
-    {TEXT("railpistol"),TEXT("/Game/Pickups/Armory/SM_RailPistol")}
+    {TEXT("railpistol"),TEXT("/Game/Pickups/Armory/SM_RailPistol158")}
 };
 static_assert(UE_ARRAY_COUNT(Items)==Relay::Count);
 struct FKit {int32 HP,Armor,Primary,Backup;};
@@ -49,9 +51,11 @@ static constexpr FStep Steps[]={
 };
 static_assert(UE_ARRAY_COUNT(Steps)==Done);
 
-static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
+static bool Models(ARelayRunner* P,uint8 Expected,bool Owner,bool Tool=false,FLinearColor* Signal=nullptr)
 {
-    const auto& Item=Items[Expected];
+    static constexpr FItem Injector={TEXT("injector"),TEXT("/Game/Pickups/Armory/SM_Injector158")};
+    static constexpr FItem Wrench={TEXT("wrench"),TEXT("/Game/Pickups/Armory/SM_Wrench158")};
+    const auto& Item=Tool?(Expected==Relay::Mender?Injector:Wrench):Items[Expected];
     const FName Form(*(FString(TEXT("ArenaForm."))+Item.Action));
     const UProceduralMeshComponent* Hand=nullptr;
     TInlineComponentArray<UProceduralMeshComponent*> Parts(P);
@@ -83,6 +87,11 @@ static bool Models(ARelayRunner* P,uint8 Expected,bool Owner)
             ++Held;
         }else{
             if(!Owner || Shell->bOwnerNoSee || !Shell->bOnlyOwnerSee) return false;
+            if(Signal){
+                auto* Panel=Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Shell->GetMaterialIndex(TEXT("Ion"))));
+                if(!Panel) return false;
+                *Signal=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
+            }
             ++View;
         }
     }
@@ -100,6 +109,56 @@ struct FRun
     double KiteTriggerTime=0.,KiteShotTime=0.;
     bool Loaded=false,First=false,Voted=false,Active=false,Finished=false;
     FKey Held;
+    int32 ToolStep=0;
+    bool SawSignal=false;
+    TWeakObjectPtr<ARelayRunner> Patient;
+    TWeakObjectPtr<AArenaPlayer> PatientCard;
+    TWeakObjectPtr<ARelayBuildable> Device;
+
+    FRotator ToolAim(bool Blue) const
+    {
+        return FRotator(-16.,(Map.Spawns[!Blue][0]-Map.Spawns[Blue][0]).Rotation().Yaw,0.);
+    }
+
+    // Unpossessed, stationary trace targets only. Never register either as a
+    // participant or put the patient in the server's active player roster.
+    bool StageTools(AArenaState& S,ARelayRunner* Medic,ARelayRunner* Engineer,bool Swap)
+    {
+        auto* World=S.GetWorld();
+        auto Position=[&](ARelayRunner* Hero,bool Blue){
+            return Hero->Eyes->GetComponentLocation()+ToolAim(Blue).Vector()*125.;
+        };
+        FActorSpawnParameters Params;
+        Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+        PatientCard=World->SpawnActor<AArenaPlayer>();
+        if(!PatientCard.IsValid()) return false;
+        PatientCard->SetReplicates(false);
+        S.RemovePlayerState(PatientCard.Get());
+        PatientCard->Team=Medic->Scorecard()->Team;
+        PatientCard->SetPlayerId(19001+int32(Swap));
+        Patient=World->SpawnActor<ARelayRunner>(Position(Medic,Swap),FRotator::ZeroRotator,Params);
+        Device=World->SpawnActor<ARelayBuildable>(Position(Engineer,!Swap),FRotator::ZeroRotator,Params);
+        if(!Patient.IsValid() || !Device.IsValid()) return false;
+        Patient->SetReplicates(false);
+        Patient->SetActorTickEnabled(false);
+        Patient->GetCharacterMovement()->DisableMovement();
+        Patient->SetPlayerState(PatientCard.Get());
+        Patient->GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+        Patient->Health=30;
+        Device->SetReplicates(false);
+        Device->SetActorTickEnabled(false);
+        Device->Team=Engineer->Scorecard()->Team;
+        Device->OwnerPlayerId=Engineer->Scorecard()->GetPlayerId();
+        Device->Health=70;
+        Engineer->Metal=200;
+        for(auto* Hero:{Medic,Engineer}){
+            Hero->RelayRole=Hero==Medic?Relay::Mender:Relay::Engineer;
+            Hero->ResetKit();
+            Hero->ServerSelectWeaponSlot(1);
+            Hero->ForceNetUpdate();
+        }
+        return S.PlayerArray.Num()==2;
+    }
 
     FVector Location(int32 Side) const
     {
@@ -168,6 +227,109 @@ struct FRun
         if(RedId==BlueId || Red->Scorecard()->GetPlayerId()!=RedId || Blue->Scorecard()->GetPlayerId()!=BlueId)
             return Fail(TEXT("changed roster"));
         const TCHAR* Peer=Mode?TEXT("server"):Me==Red?TEXT("red"):TEXT("blue");
+        if(Step==Done && FParse::Param(FCommandLine::Get(),TEXT("RelayToolNet")) && ToolStep<6){
+            // Swap tools after an untagged call and a bound primary press each.
+            // The peers have opposite roles, so crossing responses cannot pass.
+            const int32 Phase=ToolStep%3;
+            const bool Swap=ToolStep>=3;
+            auto* Medic=Swap?Blue:Red;
+            auto* Engineer=Swap?Red:Blue;
+            const FString Cue=FString::Printf(TEXT("tools-%d"),ToolStep);
+            if(Mode && !Active){
+                if(!Phase && !StageTools(S,Medic,Engineer,Swap)) return Fail(TEXT("tool targets"));
+                Red->bProofAck=Blue->bProofAck=false;
+                S.Notice=Cue;
+                S.ForceNetUpdate();
+                Active=true;
+                return;
+            }
+            if(S.Notice!=Cue) return;
+            if(Mode){
+                if(!Red->bProofAck || !Blue->bProofAck) return;
+                if(!Patient.IsValid() || !Device.IsValid() || Patient->Health!=30+30*Phase ||
+                   Device->Health!=70+35*Phase || Device->UpgradeProgress || Device->Ammo!=100 ||
+                   Medic->RelayRole!=Relay::Mender || Engineer->RelayRole!=Relay::Engineer ||
+                   !Medic->HasContactTool() || !Engineer->HasContactTool())
+                    return Fail(TEXT("tool health or loadout"));
+                // Spawn supply can refill metal independently of a paid repair.
+                UE_LOG(LogTemp,Display,TEXT("RELAY_TOOLS step=%d peer=server patient=%d repair=%d"),ToolStep,Patient->Health,Device->Health);
+                if(Phase==2){
+                    Patient->Destroy();
+                    PatientCard->Destroy();
+                    Device->Destroy();
+                }
+            }else{
+                using E=Relay::EToolOutcome;
+                PC->SetControlRotation(ToolAim(Me==Blue));
+                auto* Other=Me==Red?Blue:Red;
+                const bool Heal=Me==Medic;
+                const int32 Epoch=int32(Swap);
+                const int32 Before=2*Epoch+int32(Phase==2);
+                const auto Idle=Heal?FLinearColor::Red:FLinearColor(.82f,.34f,.042f);
+                E Outcome;
+                if(Other->ProofToolReplies || Other->ToolPulse(Outcome)>0.f || Outcome!=E::None)
+                    return Fail(TEXT("owner tool result on observer"));
+                FLinearColor Signal;
+                if(Medic->RelayRole!=Relay::Mender || Engineer->RelayRole!=Relay::Engineer ||
+                   !Medic->HasContactTool() || !Engineer->HasContactTool() ||
+                   !Models(Me,Me->RelayRole,true,true,&Signal) || !Models(Other,Other->RelayRole,false,true)){
+                    if(Phase) return Fail(TEXT("tool models changed"));
+                    return;
+                }
+                const float Pulse=Me->ToolPulse(Outcome);
+                const bool IdlePanel=Signal.Equals(Idle,.001f);
+                if(Phase!=2 && (Pulse>0.f || Outcome!=E::None || (!IdlePanel && Phase)))
+                    return Fail(TEXT("unpredicted tool signal"));
+                if(!Active){
+                    if(Me->ProofToolReplies!=Before || Me->ProofToolSequence()!=Epoch)
+                        return Fail(TEXT("unexpected tool traffic"));
+                    if(!IdlePanel || Me->NextPulse>0 || Age<.65f) return;
+                    SawSignal=false;
+                    if(Phase==1) Me->ServerPulse(false); // default zero still performs the work
+                    if(Phase==2){
+                        Held=Me->Bindings.Key(EKeys::LeftMouseButton);
+                        Input(Held,true);
+                    }
+                    Active=true;
+                    return;
+                }
+                if(Phase){
+                    if(Me->ProofToolReplies==Before){
+                        if(Pulse>0.f || !IdlePanel) return Fail(TEXT("tool lit before receipt"));
+                        return;
+                    }
+                    const int32 Id=Phase==2?Epoch+1:0;
+                    const auto Expected=Heal?E::Heal:E::Repair;
+                    if(Me->ProofToolReplies!=Before+1 || Me->ProofToolEcho!=Id ||
+                       Me->ProofToolResult!=uint8(Expected) || Me->ProofToolSequence()!=Epoch+int32(Phase==2))
+                        return Fail(TEXT("wrong tool echo or delivery count"));
+                    if(Phase==2){
+                        const double Since=S.GetWorld()->GetTimeSeconds()-Me->LocalContactAt;
+                        if(Pulse>0.f){
+                            if(Outcome!=Expected || Since<0. || Since>=.28)
+                                return Fail(TEXT("tool result outside local swing"));
+                            const float Mix=(Signal.G-.34f)/2.06f;
+                            if(Heal?(Signal.R==0.f && Signal.G==1.f && Signal.B>=0.f && Signal.B<=1.f):
+                                (Mix>0.f && Mix<=1.001f && Signal.Equals(FMath::Lerp(Idle,FLinearColor(.09f,2.4f,.85f),Mix),.001f)))
+                                SawSignal=true;
+                            return;
+                        }
+                        if(Since<.28) return;
+                        if(!SawSignal) return Fail(TEXT("missing confirmed tool display"));
+                        if(Since<.36) return;
+                    }
+                }
+                if(!IdlePanel || Pulse>0.f || Outcome!=E::None) return Fail(TEXT("tool signal did not settle"));
+                UE_LOG(LogTemp,Display,TEXT("RELAY_TOOLS step=%d peer=%s tool=%s replies=%d id=%d lit=%d idle=1 private=1"),
+                    ToolStep,Peer,Heal?TEXT("heal"):TEXT("repair"),Me->ProofToolReplies,
+                    Phase?Me->ProofToolEcho:0,int32(SawSignal));
+                Me->ServerProofAck();
+            }
+            ++ToolStep;
+            Active=false;
+            Age=0;
+            return;
+        }
         if(Step==Done && FParse::Param(FCommandLine::Get(),TEXT("WorkshopNet")) && BuildStep<6){
             BuildTime+=Dt;
             if(BuildStep==0){

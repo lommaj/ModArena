@@ -303,6 +303,48 @@ bool FRelayToolOutcomesTest::RunTest(const FString&)
     TestEqual(TEXT("Rollover skips the untagged ID"),Wrapped,1);
     Owner->ClientToolOutcome(uint8(E::Repair),Wrapped);
     TestTrue(TEXT("Fresh wrench outcome accepted"),Owner->ToolPulse(Outcome)>0.f && Outcome==E::Repair);
+
+    // A shared cooldown increase alone is insufficient for the pistol display.
+    Mode->Fortress=MakeShared<FFortressMap>();
+    Owner->ServerSelectWeaponSlot(0);
+    const double CastTime=State->GetServerWorldTimeSeconds();
+    Patient->RelayRole=Relay::Weaver;
+    Owner->ReadyAt=State->Elapsed+Relay::Cooldown-1.f;
+    Mode->AlternateContact(Patient,Owner);
+    TestTrue(TEXT("Enemy counter reaches the same deadline without a signal"),
+        Owner->ReadyAt==State->Elapsed+Relay::Cooldown && Owner->RailSupportPulse(CastTime)==0.f);
+    Owner->ReadyAt=0.f;
+    Owner->Barrier=25;
+    Owner->BarrierUntil=State->Elapsed+5.f;
+    Mode->Support(Owner);
+    TestTrue(TEXT("No benefit leaves the signal and cooldown idle"),
+        Owner->SupportReady() && Owner->RailSupportPulse(CastTime)==0.f);
+    Owner->Barrier=0;
+    Other->Team=0;
+    Patient->RelayRole=Relay::Courier;
+    Patient->ReadyAt=State->Elapsed+8.f;
+    Mode->Support(Owner);
+    TestTrue(TEXT("Actual shield and recharge light only the owner's rail cell"),
+        Owner->Barrier==25 && Owner->ReadyAt==State->Elapsed+Relay::Cooldown &&
+        Patient->ReadyAt==State->Elapsed+5.f && Patient->RailSupportPulse(CastTime)==0.f &&
+        FMath::IsNearlyEqual(Owner->RailSupportPulse(CastTime),1.f,.001f));
+    TestTrue(TEXT("Support pulse uses server age, including late receipt"),
+        FMath::IsNearlyEqual(Owner->RailSupportPulse(CastTime+.21),.5f,.001f) &&
+        Owner->RailSupportPulse(CastTime+.43)==0.f);
+    Owner->ServerSelectWeaponSlot(1);
+    Owner->ReadyAt=0.f;
+    Owner->Barrier=0;
+    Mode->Support(Owner);
+    Owner->ServerSelectWeaponSlot(0);
+    TestTrue(TEXT("Switch plus a real Wrench-slot cast cannot replay a pistol signal"),
+        Owner->Barrier==25 && Owner->RailSupportPulse(CastTime)==0.f);
+    Owner->ReadyAt=0.f;
+    Owner->Barrier=0;
+    Mode->Support(Owner);
+    TestTrue(TEXT("Fresh primary-slot cast"),Owner->RailSupportPulse(CastTime)>0.f);
+    Owner->ResetKit();
+    TestTrue(TEXT("Kit reset clears the signal and retains the cooldown"),
+        !Owner->SupportReady() && Owner->RailSupportPulse(CastTime)==0.f);
     return !HasAnyErrors();
 }
 
