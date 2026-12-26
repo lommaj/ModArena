@@ -1,6 +1,7 @@
 #requires -Version 7.4
 # Render into a real game viewport without opening an interactive window.
 # Only measurements and logs are kept. -ReviewRun reads those logs offline.
+# Lance and Glacier use the practice camera's review mount, not DM pickup slots.
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()][ValidateSet('PumpHouse','Spillway')][string[]]$Maps=@('PumpHouse','Spillway'),
@@ -9,7 +10,7 @@ param(
     [ValidateRange(30,1200)][int]$WallSeconds=180,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
-    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse')][string[]]$Items,
+    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier')][string[]]$Items,
     [switch]$Motion
 )
 Set-StrictMode -Version Latest
@@ -17,7 +18,8 @@ $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse'
+$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier'
+$railMeshes=@{Lance='LanceSleeve';Glacier='Lance'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
@@ -101,10 +103,11 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
     if($mask){
         $expected=4*$selected.Count
         if($Motion){$expected*=3}
-        $pattern+=' slot=([1-9]) item=([A-Z]+)\b'
+        $pattern+=' slot=([1-9]\d*) item=([A-Z]+)\b'
         if($Motion){$pattern+=' pose=(sprint|rise|drop|land) shift=(\d+\.\d+) moved=(\d+) right=(\d+\.\d+)\b'}
         foreach($name in $selected){
-            if($text -cnotmatch "COLLECTOR equipped SM_$name slots=[1-9]\d*\b"){throw "Missing equipped $name in $Log"}
+            $mesh=$railMeshes[$name] ?? $name
+            if($text -cnotmatch "COLLECTOR equipped SM_$mesh slots=[1-9]\d*\b"){throw "Missing equipped $name (SM_$mesh) in $Log"}
         }
     }
     $samples=[regex]::Matches($text,$pattern)
@@ -132,6 +135,7 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         $key="$($row.Site)/$($row.Fov)/$($row.Competitive)/$($row.Reduced)"
         if($mask){
             $slot=[int]$g[13].Value
+            if($slot -gt $catalog.Count){throw "Unexpected slot $slot in $Log"}
             $name=$catalog[$slot-1]
             if($name -cnotin $selected -or $g[14].Value -cne $name.ToUpperInvariant() -or $key -cnotin $poses){
                 throw "Unexpected slot $slot, label $($g[14].Value) or pose $key in $Log"
@@ -153,7 +157,8 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         }
         if($seen[$key] -or $row.Site -cnotin $sites -or $row.Width -ne $Width -or $row.Fov -notin 80,106,125 -or
            $row.NearCM -le 0 -or $row.GapCM -le 0 -or $row.Coverage -lt 3000 -or $row.Core -lt 480 -or
-           $row.Charge -lt 100 -or $row.Spread -lt 35 -or $row.Reticle -gt 25){throw "Invalid case $key in $Log"}
+           $row.Core -gt $row.Coverage -or $row.Charge -gt $row.Core -or $row.Charge -lt 100 -or
+           $row.Spread -lt 35 -or $row.Reticle -gt 25){throw "Invalid case $key in $Log"}
         $seen[$key]=$true
         $row
     }

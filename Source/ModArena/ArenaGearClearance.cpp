@@ -4,6 +4,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
+#include "ArenaViewModel.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
@@ -28,6 +29,10 @@
 
 namespace ArenaClearance
 {
+// The last two mask bits are presentation-only references. They are not DM
+// inventory indices and must never go through pickup or input selection.
+constexpr int32 ModelCount=ArenaCatalog::Size+2;
+
 // Each eye is 36 cm from a real blocking surface (34 cm capsule radius).
 // At the corner the right-hand side is also 36 cm from a second wall.
 struct FSite { const TCHAR* Name; FVector At; double Yaw; };
@@ -44,7 +49,7 @@ struct FReadback
     enum EShot { Ready,Recovery,Clean,Rest,Count };
     TArray<FColor> Shot[Count];
     int32 W=0,H=0,Pending=INDEX_NONE;
-    FVector2D Center,Origin;
+    FVector2D Center,Origin,Gauge;
     double Gap=DBL_MAX,Near=DBL_MAX,Right=DBL_MAX,Shift=0;
     int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0,Moved=0;
     bool BadSize=false;
@@ -73,7 +78,7 @@ struct FReadback
             if(Motion && Diff(A,Shot[Rest][I])>=32) ++Moved;
             ++Coverage;
             ++Histogram[(54*A.R+183*A.G+19*A.B)>>8];
-            if(FMath::Square(X-Center.X)+FMath::Square(Y-Center.Y)<FMath::Square(.065*H)){
+            if(FMath::Square(X-Gauge.X)+FMath::Square(Y-Gauge.Y)<FMath::Square(.065*H)){
                 ++Core;
                 if(Diff(A,B)>=16) ++Charge;
             }
@@ -161,6 +166,10 @@ class FRun final : public IAutomationLatentCommand
         return Names[Case%4];
     }
     uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/CasesPerSlot()];}
+    const ArenaCatalog::FRow& Model() const {
+        if(Slot()<ArenaCatalog::Size) return ArenaCatalog::Base[Slot()];
+        return ArenaCatalog::Rows(Slot()==ArenaCatalog::Size?TEXT("beam"):TEXT("instafreeze"))[0];
+    }
     const FSite& Site() const {return Sites[(Outside?2:0)+(Pose()/6)%2];}
     int32 Fov() const {constexpr int32 Fovs[]={80,106,125};return Fovs[Pose()%3];}
     bool Reduced() const {return (Pose()/3)%2!=0;}
@@ -267,8 +276,10 @@ class FRun final : public IAutomationLatentCommand
         const bool CheckEdges=Motion && Shown;
         if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
         if(CheckEdges && !Edge.Open(PC)) return TEXT("viewport projection");
-        const bool TwoHands=ArenaCatalog::Base[Slot()].Form!=ArenaCatalog::EForm::Flux;
-        int32 Shells=0,Actions=0,Surfaces=0,Fill=0,Parts=0,Gloves=0,Supports=0;
+        const auto& Entry=Model();
+        const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
+        const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux;
+        int32 Shells=0,Actions=0,Arms=0,Surfaces=0,Fill=0,Parts=0,Gloves=0,Supports=0;
         auto Vertex=[&](const FTransform& Transform,const FVector& V){
             const FVector Q=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false)-Origin;
             const double Depth=Q.Dot(Front);
@@ -290,7 +301,8 @@ class FRun final : public IAutomationLatentCommand
             auto* Part=Cast<UPrimitiveComponent>(C);
             if(!Part) continue;
             const bool Support=Part->ComponentHasTag(TEXT("ArenaSupportGrip"));
-            const bool Expected=Shown && (!Support || TwoHands);
+            const bool HiddenGrip=Sleeve && Part->ComponentHasTag(TEXT("ArenaGrip"));
+            const bool Expected=Shown && !HiddenGrip && (!Support || TwoHands);
             ++Parts;
             if(!Part->IsRegistered() || Part->IsVisible()!=Expected || !Part->bOnlyOwnerSee ||
                Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
@@ -307,34 +319,53 @@ class FRun final : public IAutomationLatentCommand
             if(auto* Shell=Cast<UStaticMeshComponent>(Part)){
                 UStaticMesh* Mesh=Shell->GetStaticMesh();
                 const bool Action=Shell->ComponentHasTag(TEXT("ArenaMechanism"));
-                if(!Mesh || !ArenaMechanismProof::Complete(Shell->GetAttachParent()) ||
-                   (!Action && (Mesh->GetOutermost()->GetName()!=ArenaCatalog::Base[Slot()].Collector ||
-                                Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE)) || !Mesh->GetRenderData() ||
+                const bool Arm=Shell->ComponentHasTag(TEXT("ArenaLanceArm"));
+                if(!Mesh || Shell->bHiddenInGame || !ArenaMechanismProof::Complete(Shell->GetAttachParent()) || !Mesh->GetRenderData() ||
                    Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("missing or incorrect collector assembly");
-                if(Action) ++Actions; else ++Shells;
+                if(Arm){
+                    if(!Sleeve || Mesh->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+                       !Shell->GetRelativeTransform().Equals(FTransform::Identity)) return TEXT("incorrect private arm");
+                    ++Arms;
+                }else if(Action) ++Actions;
+                else{
+                    if(!Shell->ComponentHasTag(TEXT("ArenaCollector")) || Mesh->GetOutermost()->GetName()!=Entry.Collector ||
+                       Shell->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return TEXT("incorrect receiver");
+                    ++Shells;
+                }
                 const auto& LOD=Mesh->GetRenderData()->LODResources[0];
                 const auto& Positions=LOD.VertexBuffers.PositionVertexBuffer;
                 if(!Positions.GetVertexData() || !Positions.GetNumVertices()) return TEXT("missing shell vertices");
                 for(uint32 I=0;I<Positions.GetNumVertices();++I) Vertex(Transform,FVector(Positions.VertexPosition(I)));
                 if(CheckEdges && !Edge.Measure(LOD.IndexBuffer.GetArrayView(),Pixels.Right)) return TEXT("bad shell indices");
-                if(Action) continue;
+                if(Action || Arm) continue;
                 const auto Pivot=View.TransformWorldToFirstPerson(Transform.GetLocation(),false);
                 FVector2D At;
                 if(!PC.ProjectWorldLocationToScreen(Pivot,At)) return TEXT("unprojectable core");
                 if(Shot()==FReadback::Rest) Pixels.Origin=At;
                 if(Shot()==FReadback::Ready){
                     Pixels.Center=At;
+                    Pixels.Gauge=At;
+                    // Sample each rail's visible charge bars, keeping clearance
+                    // and movement checks centered on the unmodified receiver.
+                    if(Sleeve || Entry.Form==ArenaCatalog::EForm::Beam){
+                        const FVector Bars=Sleeve?FVector(7.85,-8.157,.8):FVector(-14.8,0,3.6);
+                        const auto Gauge=View.TransformWorldToFirstPerson(Transform.TransformPosition(Bars),false);
+                        if(!PC.ProjectWorldLocationToScreen(Gauge,Pixels.Gauge)) return TEXT("unprojectable charge bars");
+                    }
                     if(Motion) Pixels.Shift=(At-Pixels.Origin).Size();
                 }
                 if(Motion && Shot()==FReadback::Recovery && !At.Equals(Pixels.Center,.01)) return TEXT("recovery changed pose");
             }else if(auto* Glove=Cast<UPoseableMeshComponent>(Part)){
                 const auto* Data=Glove->GetSkeletalMeshRenderData();
-                if((!Support && !Glove->ComponentHasTag(TEXT("ArenaGrip"))) || Glove->bHiddenInGame ||
+                if((!Support && !Glove->ComponentHasTag(TEXT("ArenaGrip"))) || bool(Glove->bHiddenInGame)!=HiddenGrip ||
                    !Data || Data->LODRenderData.IsEmpty()) return TEXT("missing grip");
                 if(Support){
                     ++Supports;
                     if(!TwoHands) continue;
-                }else ++Gloves;
+                }else{
+                    ++Gloves;
+                    if(Sleeve) continue;
+                }
                 const auto& LOD=Data->LODRenderData[0];
                 const auto& Points=LOD.StaticVertexBuffers.PositionVertexBuffer;
                 if(!Points.GetVertexData() || !Points.GetNumVertices()) return TEXT("missing glove vertices");
@@ -356,17 +387,18 @@ class FRun final : public IAutomationLatentCommand
                 if(Populated) ++Surfaces;
             }
         }
-        if(Parts!=6+Supports || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
-           Shells!=1 || Actions!=1 || Surfaces!=1 || Fill!=1) return TEXT("incomplete model");
+        if(Parts!=6+Supports+Arms || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
+           Arms!=int32(Sleeve) || Shells!=1 || Actions!=1 || Surfaces!=int32(!Sleeve) || Fill!=1) return TEXT("incomplete model");
         if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
         return nullptr;
     }
 
 public:
     FRun(FAutomationTestBase& InTest,AArenaRunner& P,bool Outdoor,int32 Mask,bool Moving):Test(InTest),Subject(&P),Outside(Outdoor),Motion(Moving){
-        for(uint8 I=0;I<ArenaCatalog::Size;++I) if(Mask&(1<<I)) Slots.Add(I);
+        for(uint8 I=0;I<ModelCount;++I) if(Mask&(1<<I)) Slots.Add(I);
     }
     ~FRun() override{
+        ArenaView::Review={};
         if(Capture.IsValid()) UGameViewportClient::OnScreenshotCaptured().Remove(Capture);
     }
     bool Update() override
@@ -387,12 +419,14 @@ public:
         if(!Pixels.Shot[Shot()].IsEmpty()){
             if(++Phase==(Motion?4:3)){
                 const bool Pass=Pixels.Compare(Motion);
-                const FString Item=Slots.IsEmpty()?FString():FString::Printf(TEXT(" slot=%d item=%s"),Slot()+1,ArenaCatalog::Base[Slot()].Label);
+                const FString Item=Slots.IsEmpty()?FString():FString::Printf(TEXT(" slot=%d item=%s"),Slot()+1,Model().Label);
                 const FString Travel=Motion?FString::Printf(TEXT(" pose=%s shift=%.2f moved=%d right=%.2f"),Activity(),Pixels.Shift,Pixels.Moved,Pixels.Right):FString();
                 UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR site=%s size=%dx%d fov=%d competitive=%d reduced=%d near=%.2f gap=%.2f coverage=%d core=%d charge=%d spread=%d reticle=%d pass=%d%s%s"),
                     Site().Name,Pixels.W,Pixels.H,Fov(),int32(Competitive()),int32(Reduced()),Pixels.Near,Pixels.Gap,
                     Pixels.Coverage,Pixels.Core,Pixels.Charge,Pixels.Spread,Pixels.Reticle,int32(Pass),*Item,*Travel);
                 if(!Pass){
+                    UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR projection item=%s center=%.2f,%.2f gauge=%.2f,%.2f"),
+                        Model().Label,Pixels.Center.X,Pixels.Center.Y,Pixels.Gauge.X,Pixels.Gauge.Y);
                     if(Slots.IsEmpty()) return Fail(TEXT("surface, recharge or reticle comparison"));
                     ++Failures;
                 }
@@ -405,7 +439,10 @@ public:
             }
             Wait=0;
         }
-        if(!Slots.IsEmpty()){
+        if(Slot()>=ArenaCatalog::Size){
+            ArenaView::Review={P,&Model(),false};
+            P->LocalPulsePeriod=Model().DelayMS*.001f;
+        }else if(!Slots.IsEmpty()){
             auto* Gear=P->FindComponentByClass<UArenaGear>();
             if(!Gear || !S->Rules.AllowsSlot(Slot())) return Fail(TEXT("unavailable inventory"));
             if(!Wait && !Phase && Case%CasesPerSlot()==0){
@@ -431,7 +468,7 @@ public:
                 P->GetCharacterMovement()->StopMovementImmediately();
             }
             P->bCleanView=Shot()==FReadback::Clean;
-            P->NextPulse=Shot()==FReadback::Recovery?.67f:0.f;
+            P->NextPulse=Shot()==FReadback::Recovery?(Slot()>=ArenaCatalog::Size?P->LocalPulsePeriod:.67f):0.f;
             if(Motion){
                 if(!Drive(*P,*PC,*S)) return Fail(TEXT("motion changed aim"));
             }else P->UpdateViewModel(S,Phase==0?.5f:0.f);
@@ -469,7 +506,7 @@ bool FArenaGearClearance::RunTest(const FString&)
     }
     int32 Mask=0;
     if(FParse::Value(FCommandLine::Get(),TEXT("ClearanceMask="),Mask) &&
-       (Mask<=0 || Mask>=(1<<ArenaCatalog::Size))){
+       (Mask<=0 || Mask>=(1<<ArenaClearance::ModelCount))){
         AddError(TEXT("Invalid clearance item mask"));
         return false;
     }

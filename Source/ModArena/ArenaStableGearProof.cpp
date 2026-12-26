@@ -2,6 +2,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaMode.h"
+#include "ArenaMechanismProof.h"
 #include "ArenaViewFit.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -71,18 +72,22 @@ struct FMount
     TMap<UPrimitiveComponent*,FTransform> Parts;
     bool Inspect(AArenaRunner& Pawn,bool Shown,bool Remember=false,bool ExpectMotion=false)
     {
-        int32 Count=0,Shells=0,Gloves=0;
+        int32 Count=0,Shells=0,Actions=0,Gloves=0,Supports=0;
         bool Moved=false;
         TInlineComponentArray<UPrimitiveComponent*> All(&Pawn);
         for(auto* Part:All){
             if(!Part->IsAttachedTo(Pawn.Eyes) || Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson) continue;
-            if(Part->IsVisible()!=Shown || !Part->IsRegistered() || !Part->bOnlyOwnerSee ||
+            if(Part->IsVisible()!=Shown || Part->bHiddenInGame || !Part->IsRegistered() || !Part->bOnlyOwnerSee ||
                Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision) return false;
             if(auto* Shell=Cast<UStaticMeshComponent>(Part)){
-                if(!Shell->GetStaticMesh() || Shell->GetStaticMesh()->GetName()!=TEXT("SM_Pulse")) return false;
-                ++Shells;
+                if(!ArenaMechanismProof::Complete(Shell->GetAttachParent())) return false;
+                if(Shell->ComponentHasTag(TEXT("ArenaMechanism"))) ++Actions;
+                else if(Shell->ComponentHasTag(TEXT("ArenaCollector")) && Shell->GetStaticMesh() &&
+                        Shell->GetStaticMesh()->GetName()==TEXT("SM_Pulse")) ++Shells;
+                else return false;
             }
-            if(Part->ComponentHasTag(TEXT("ArenaGrip")) && !Part->bHiddenInGame) ++Gloves;
+            if(Part->ComponentHasTag(TEXT("ArenaGrip"))) ++Gloves;
+            if(Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Supports;
             const auto& Current=Part->GetRelativeTransform();
             if(Remember) Parts.Add(Part,Current);
             const auto* Reference=Parts.Find(Part);
@@ -90,7 +95,8 @@ struct FMount
             if(!Current.Equals(*Reference,1.e-5)) Moved=true;
             ++Count;
         }
-        return Count==5 && Shells==1 && Gloves==1 && Moved==ExpectMotion;
+        // Three presentation parents, a receiver and action, and both hands.
+        return Count==7 && Shells==1 && Actions==1 && Gloves==1 && Supports==1 && Moved==ExpectMotion;
     }
 };
 

@@ -1938,7 +1938,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // Tide's broad rubber cheek rest masks the breech at steep angles.
             // Bounce more of its amber charge light onto the matte shoulder.
             const float Spill=Model.Form==EForm::Tide?10.f:5.75f;
-            Fill->SetIntensity((ArenaGun?1.35f+Spill*Energy:3.3f)+5.4f*ChamberPulse);
+            // The integrated cuff masks the old rear fill. Bounce off the
+            // flank of the housing so it remains legible in a dark corner.
+            const bool Sleeve=Model.Form==EForm::Sleeve;
+            Fill->SetRelativeLocation(Sleeve?FVector(-4,-18,15):FVector(-14,-9,14));
+            const float Ambient=Sleeve?7.1f:(ArenaGun?1.35f+Spill*Energy:3.3f);
+            Fill->SetIntensity(Ambient+5.4f*ChamberPulse);
         }
     }
 }

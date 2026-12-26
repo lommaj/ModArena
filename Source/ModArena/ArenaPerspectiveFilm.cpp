@@ -4,6 +4,7 @@
 #include "ArenaAnimInstance.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
+#include "ArenaMechanismProof.h"
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
 #include "ArenaViewModel.h"
@@ -20,6 +21,7 @@
 #include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
 #include "UnrealClient.h"
+#include "UObject/Package.h"
 
 namespace ArenaPerspective
 {
@@ -31,6 +33,7 @@ class FTake final : public IAutomationLatentCommand
     FAutomationTestBase& Test;
     TWeakObjectPtr<AArenaRunner> Runner;
     FString Folder;
+    const bool RailsOnly=FParse::Param(FCommandLine::Get(),TEXT("PerspectiveRailsOnly"));
     int32 Cut=0,Frame=-20;
     FVector CameraSample[90];
     const FVector NearTarget{-1310,-84,0};
@@ -82,8 +85,12 @@ public:
             P->EffectsPreset=1;
             P->Confirm=P->NextPulse=P->Hurt=0;
         }
-        const auto& Item=Cut%3==0?ArenaCatalog::Rows(TEXT("salt"))[1]:Cut%3==1?ArenaCatalog::Circuit[2]:ArenaCatalog::Base[5];
-        ArenaView::Review={P,&Item,Cut<3};
+        const ArenaCatalog::FRow* Items[]={&ArenaCatalog::Rows(TEXT("salt"))[1],&ArenaCatalog::Circuit[2],
+            &ArenaCatalog::Base[5],&ArenaCatalog::Rows(TEXT("beam"))[0],&ArenaCatalog::Rows(TEXT("instafreeze"))[0]};
+        constexpr int32 Total=UE_ARRAY_COUNT(Items);
+        const int32 Count=RailsOnly?2:Total;
+        const auto& Item=*Items[Total-Count+Cut%Count];
+        ArenaView::Review={P,&Item,Cut<Count};
         // Repeat exactly the same 30 Hz lateral pass and 40 cm squat in both
         // takes. The pawn eye offset stays unchanged throughout.
         const double A=FMath::SmoothStep(16.,40.,double(Frame));
@@ -97,6 +104,8 @@ public:
         P->bStableView=Frame==-20;
         const int32 Since=Frame>=75?Frame-75:Frame-27;
         P->Flash=Since<0?0.f:FMath::Max(0.f,.085f-float(Since)/30.f);
+        P->LocalPulsePeriod=Item.DelayMS*.001f;
+        P->NextPulse=Since<0?0.f:FMath::Max(0.f,P->LocalPulsePeriod-float(Since)/30.f);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
         if(Frame>=0){
@@ -106,21 +115,34 @@ public:
             if(!Cut) CameraSample[Frame]=Camera.Location;
             else if(!CameraSample[Frame].Equals(Camera.Location,.05)) return Fail(TEXT("camera path mismatch"));
             if(Frame==0 || Frame==56){
+                int32 Receivers=0,Arms=0;
+                TInlineComponentArray<UStaticMeshComponent*> Parts(P);
+                for(const auto* Part:Parts){
+                    if(!Part->IsAttachedTo(P->Eyes)) continue;
+                    const bool Arm=Part->ComponentHasTag(TEXT("ArenaLanceArm"));
+                    if(!Arm && !Part->ComponentHasTag(TEXT("ArenaCollector"))) continue;
+                    if(!Part->IsVisible() || Part->bHiddenInGame || !Part->bOnlyOwnerSee || !Part->GetStaticMesh() ||
+                       !ArenaMechanismProof::Complete(Part->GetAttachParent()) ||
+                       Part->GetStaticMesh()->GetOutermost()->GetName()!=(Arm?ArenaView::LanceArmPath:Item.Collector))
+                        return Fail(TEXT("incorrect first-person assembly"));
+                    if(Arm) ++Arms; else ++Receivers;
+                }
+                if(Receivers!=1 || Arms!=int32(Item.Form==ArenaCatalog::EForm::Sleeve)) return Fail(TEXT("receiver or private arm"));
                 FVector2D Top,Bottom,FarTop,FarBottom,Edge;
                 if(!PC->ProjectWorldLocationToScreen(NearTarget+FVector(0,0,180),Top) ||
                    !PC->ProjectWorldLocationToScreen(NearTarget,Bottom) ||
                    !PC->ProjectWorldLocationToScreen(FarTarget+FVector(0,0,180),FarTop) ||
                    !PC->ProjectWorldLocationToScreen(FarTarget,FarBottom) ||
                    !PC->ProjectWorldLocationToScreen({-1390,-84,100},Edge)) return Fail(TEXT("target projection"));
-                UE_LOG(LogTemp,Display,TEXT("PERSPECTIVE cut=%d frame=%d eye=%.2f fov=%.1f lens=%.1f nearPx=%.2f farPx=%.2f coverY=%.2f"),
-                    Cut,Frame,Camera.Location.Z,Camera.FOV,Camera.FirstPersonFOV,Bottom.Y-Top.Y,FarBottom.Y-FarTop.Y,Edge.Y);
+                UE_LOG(LogTemp,Display,TEXT("PERSPECTIVE cut=%d frame=%d item=%s legacy=%d eye=%.2f fov=%.1f lens=%.1f nearPx=%.2f farPx=%.2f coverY=%.2f"),
+                    Cut,Frame,Item.Label,int32(Cut<Count),Camera.Location.Z,Camera.FOV,Camera.FirstPersonFOV,Bottom.Y-Top.Y,FarBottom.Y-FarTop.Y,Edge.Y);
             }
             if(FScreenshotRequest::IsScreenshotRequested()) return Fail(TEXT("outstanding image"));
             FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Rig%03d.png"),Cut*90+Frame),false,false);
         }
         if(++Frame==90){
             Frame=-20;
-            if(++Cut==6) return true;
+            if(++Cut==2*Count) return true;
         }
         return false;
     }

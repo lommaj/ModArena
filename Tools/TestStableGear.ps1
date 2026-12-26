@@ -53,7 +53,7 @@ foreach($flag in ($flags+@($url))){if($flag -cnotin $command){throw "Missing $fl
 Select-String -LiteralPath $log -Pattern 'STABLE_GEAR |LogAutomationController: Error:|COLLECTOR procedural fallback' |
     ForEach-Object Line | Select-Object -Last 8
 if(!$text.Contains('LogD3D12RHI: InitD3DDevice:') -or !$text.Contains('t.MaxFPS = "60"') -or
-   !$text.Contains('LOCATION PumpHouse practice=1') -or !$text.Contains('COLLECTOR equipped SM_Pulse slots=6') -or
+   !$text.Contains('LOCATION PumpHouse practice=1') -or $text -cnotmatch 'COLLECTOR equipped SM_Pulse slots=8\b' -or
    $text -match 'LogTemp: Error:|Fatal error|Ensure condition failed|COLLECTOR procedural fallback|MAPFALLBACK|Result=\{Fail'){
     throw "Incomplete rendered practice in $log"
 }
