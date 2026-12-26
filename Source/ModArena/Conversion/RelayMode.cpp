@@ -744,6 +744,10 @@ bool ARelayMode::CheckTeamRules(AArenaRunner* A,AArenaRunner* B)
 #if WITH_EDITOR
     if(FParse::Param(FCommandLine::Get(),TEXT("RelayCrew")) && !CheckCrew(W,C)) return false;
 #endif
+    // The shared CTF fixture kills a 100 HP carrier with a 120 damage hit.
+    // The role reset just restored 25 armor for Engineer or 35 for Warden.
+    if(W->RelayArmor!=W->MaxArmor()) return false;
+    TGuardValue<int32> UnarmoredCarrier(W->RelayArmor,0);
     UE_LOG(LogTemp,Display,TEXT("RELAY roles verified"));
     return Super::CheckTeamRules(A,B);
 }

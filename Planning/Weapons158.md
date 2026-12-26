@@ -4,7 +4,7 @@
 
 ## Handoff
 
-Start immediately after verifying the 1.5.7 work on GitHub. Keep all new weapon assets, animations and fixes in 1.5.8. The planning baseline is `work/v1.5.7-classic-parity` at `0d0a358`. If the pushed tip changes, reconcile the catalog and merge the planning commit onto a fresh 1.5.8 work branch based on that tip. Preserve any intervening fixes. Verify the actual editor version and playtest label before each review. Use **v1.5.8 / Playtest 01** for the first new editor pass, then advance the playtest number whenever the reviewed build changes.
+The 1.5.8 work branch starts from pushed `main` at `8c9a48e`, one documentation commit after the v1.5.7 release commit `42d11ed`. Comparing the original planning baseline `0d0a358` with `8c9a48e` shows no changes under `Source`, `Content` or `Mods`. Keep new weapon work in 1.5.8. Verify the actual editor version and playtest label before each review. Use **v1.5.8 / Playtest 01** for the first new editor pass, then advance the playtest number whenever the reviewed build changes.
 
 First reproduce the Deathmatch spray and capture the current Instagib railgun. Present three Lance concepts for John's style selection. Finish and validate the winner in a live match as the visual standard for the rest of the arsenal. Run independent concept and modeling work in parallel after the pilot, with one owner for each asset and serialized Unreal imports. Keep release builds, public uploads, tags and distribution on hold until explicitly authorized.
 
@@ -12,16 +12,34 @@ First reproduce the Deathmatch spray and capture the current Instagib railgun. P
 
 [Weapon and equipment checklist](Weapons158.csv) · [Backlog](BACKLOG.md) · [Roadmap](ROADMAP.md)
 
-At the planning baseline, 49 catalog rows reference 48 unique meshes. Lance and Glacier share geometry. Two additional Relay loadouts reuse the knife and shotgun. Twelve equipment items need an active-use check. Review all 63 rows. Verify additions from custom catalogs, rule packs, class abilities and new loadouts against the actual playable game. Add any missing weapon or visually distinct variant before declaring coverage complete.
+Review **70 rows**. The [catalog](../Source/ModArena/ArenaCatalog.cpp) has 49 entries using 48 distinct body meshes and 48 matching action meshes. Lance and Glacier currently share a pair. The remaining 21 rows cover two shared Relay weapons, dual Enforcers, the offhand grapple, twelve pieces of ordnance and five interaction checks. These counts describe source coverage. Every visual and playtest stage still requires evidence.
 
 | Batch | Scope | First acceptance check |
 | --- | --- | --- |
-| 1 | Pulse, Lance and Glacier | Clean sustained carbine fire. Approved arm cannon with distinct Instagib and InstaFreeze feedback. |
+| 1 | Pulse, Lance and Glacier | Clean sustained carbine fire. Reserve the integrated forearm mount for Lance. Review Glacier separately in InstaFreeze and InstaFreeze CTF. |
 | 2 | Nine remaining Arena weapons | Industrial silhouettes. Keep the shoulder-fired Prism distinct from Lance. |
-| 3 | Twelve Unreal Shooter / Circuit weapons | Distinct mechanical actions and both triggers, including charge, ricochet, beacon, spin and projectile states. |
+| 3 | Twelve Unreal Shooter / Circuit weapons and one variant | Both triggers, charge, ricochet, beacon, spin and projectile states. Compare single and dual Enforcers after a dropped pistol pickup. |
 | 4 | Eleven Modern Strike weapons | Grounded near-future designs. Maintain sightlines, reload timing, magazine alignment and suppressor behavior. |
 | 5 | Twelve Squad Fortress / Relay catalog entries and two shared uses | Class-specific rigs, melee, tools, role switches and correct owner and observer cues. |
-| 6 | Rime, Surge, explosives and equipment | Verify throw, placement, pickup, idle and activation states where applicable. Check all mod overrides. |
+| 6 | Rime, Surge, grapple, ordnance and interactions | Verify throw, placement, pickup, idle and activation states where applicable. Check all mod overrides. |
+
+### Coverage at the pushed tip
+
+- **Circuit and switches.** [ArenaGear.cpp](../Source/ModArena/ArenaGear.cpp) changes Duet cadence and HUD state on dual pickup. Verify that both pistols actually appear and animate for owner and observer. [ArenaRunner.cpp](../Source/ModArena/ArenaRunner.cpp) builds the offhand grapple cable and anchor from a panel and an engine sphere. Check switch 16 on and off, including previous-weapon selection, concurrent fire and release. On eligible maps compare weapons with Quad Damage, Haste, Mega Health, Regeneration, Invisibility and Battle Suit active or expiring. Check remote visibility and cadence in particular.
+- **Modern Strike.** [SaltGrenades.cpp](../Source/ModArena/Conversion/SaltGrenades.cpp) uses HE, Smoke, Flash and Molotov in that order. Include Molotov quick-buy, cycling, throw and smoke extinguishing fire. [SaltTransfers.cpp](../Source/ModArena/Conversion/SaltTransfers.cpp) shows C4 when dropped, planted or being defused. The defender kit changes defuse time and HUD status. The only direct `SM_Salt_DefuseKit` reference found is in [asset preview](../Source/ModArena/ArenaAssetPreview.cpp). Verify visibility in play. Check M4A1-S suppression, Chime healing and Veil recall separately. Verify the nine detachable `_Open` and `_Mag` pairs, Fold's shell reload and Knot's melee grip.
+- **Relay.** Verify all nine roles and their [support actions](../Source/ModArena/Conversion/RelaySupport.cpp) with their primary weapons. Check the nine crew packs for clearance and the Spy's disguised weapon and grip from both viewpoints. The shared Knot is the Spy's knife. Courier, Warden, Anchor and Weaver use Tide. Injector uses the crew Medic tool and the Mender form. Compare its kit label with the generic form title. [RelayGrenades.cpp](../Source/ModArena/Conversion/RelayGrenades.cpp) routes Frag, Conc, MIRV, EMP and Napalm by class. Check both release and in-hand expiry, MIRV children, Warden's Detpipe and Detpack, Courier disarm and grate breach.
+- **Interaction checks.** The five interaction rows identify the defuse kit and representative [Engineer target meshes](../Source/ModArena/Conversion/RelayWorkshop.cpp). For 1.5.8 review held tools, placement, contact, activation and firing feedback, including all three sentry levels. Keep structure, wearable and world pickup model redesigns in 1.5.10. Record inapplicable stages with a reason after verification.
+- **Projectiles.** Check the five authored [projectile meshes](../Source/ModArena/ArenaProjectileArt.cpp) with their launchers. Comet, alternate Wisp and Bastion use Grenade. Vortex, primary Wisp, Anchor, Incendiary and level-three sentry rockets use Rocket. Crown, Loop and alternate Bloom use Redeemer, Ripper and FlakShell respectively. Include generated bolts, globs, shards, discs, cores and nails. Keep conventional blast debris at detonation and verify normal and reduced effects.
+
+### Mod overrides
+
+| Source | Existing weapon checks |
+| --- | --- |
+| [CrestDuel, GlyphDuel, TempoDuel and CadenceDuel](../Mods/Fixtures/) | All four use `pulse`, `fan` and `burst` in order. Verify Pulse, Tide and Nova with the Beacon, Swell and Flare art where supplied, resource overrides in Tempo and Cadence, and alternate intervals in Cadence. |
+| [Bouncy Rockets](../Mods/Examples/BouncyRockets.weaponpack.json) | Slot 4, Ricochet Comet. Slot 1, Flak Tide. Check projectile and pellet behavior with the stock models. |
+| [Vampire Rails](../Mods/Examples/VampireRails.weaponpack.json) | Slot 7, Crimson Prism. Slot 2, Fang Nova. Check beam and hitscan presentation with the stock models. |
+
+The two example packs declare slot rules. [ArenaCorePlay.cpp](../Source/ModArena/ArenaCorePlay.cpp) has a loader and a firing branch, but no gameplay caller of `LoadWeaponPack` was found at the pushed tip. Confirm activation before claiming in-match coverage. Add any new catalog, loadout or visually distinct variant to the checklist when found.
 
 ### Address the two playtest complaints first
 
@@ -52,6 +70,10 @@ Generate separate matched views where needed. Use the approved design as a visua
 6. **Player review.** Track concept, implementation, automation, visual QA and John's approval separately per row. Include the exact version, playtest, source revision, a verified latest launcher and a short local phone MP4 for each visual batch. Keep the phone copy below 3 MB and expire it after 24 hours. Follow AGENTS.md for temporary evidence, cleanup and shipping approval. Keep references and review media out of Git and public issues.
 
 ## Verification and release decision
+
+From the project root, run `pwsh -NoProfile -File .\Tools\TestWeapons158.ps1`. This read-only check compares the checklist with source declarations and bundled override mappings. It checks Unreal package headers for referenced meshes, reload parts and authored projectiles. Loading assets in Unreal, testing effects and reviewing gameplay remain separate steps.
+
+After an ArmoryFilm reference run, use `pwsh -NoProfile -File .\Tools\TestArmoryReferenceViews.ps1 -Directory <capture-folder>` on Windows with PowerShell 7.4 or later. Keep the original PNGs, their timestamps and Game.log together. The verifier expects project version 1.5.8 unless explicitly given `-ExpectedVersion` for another baseline. Check the playtest label separately. These 48 assembly views include one shared Lance and Glacier model. Test their two modes separately in play.
 
 Start with the project's current art inventory, collector recovery, weapon projection, live firefight, Circuit gear and late-join, Relay crew and roles, Modern Strike transfers and shop, reaction network and wound checks. Verify coverage for each new action and alternate trigger. Read individual automation results and record gaps. Do not relax thresholds to make failures disappear.
 

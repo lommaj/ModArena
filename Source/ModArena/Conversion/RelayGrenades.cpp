@@ -2,6 +2,7 @@
 #include "RelayMode.h"
 #include "RelayBuildables.h"
 #include "../ArenaGear.h"
+#include "../ArenaVFX.h"
 #include "../ArenaBlastContact.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -10,6 +11,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 
@@ -87,20 +89,28 @@ void ARelayState::ShowOrdnance_Implementation(FVector_NetQuantize At,uint8 Kind,
         Pool->EmitShockwave(At,FLinearColor(.3f,.9f,1.f),50.f,.15f,false);
         return;
     }
-    if(Kind==RelayBlast::DetpackBurst){
-        Pool->PlayExplosion(At,1.45f,ArenaTimbre::EBlast::Comet);
-        Pool->EmitShockwave(At,FLinearColor(1.f,.42f,.05f),ARelayDetpack::BlastRadius,.55f,true);
-        Pool->EmitGrenadeDebris(At);
+    const auto Type=ERelayGrenadeKind(Kind);
+    if(Type==ERelayGrenadeKind::Conc || Type==ERelayGrenadeKind::EMP){
+        const auto Tint=Type==ERelayGrenadeKind::Conc?FLinearColor(.12f,.92f,1.f):FLinearColor(.62f,.24f,1.f);
+        Pool->PlayExplosion(At,bChild?.65f:1.f,ArenaTimbre::EBlast::Eclipse);
+        Pool->EmitShockwave(At,Tint,RelayBlast::Radius(Type),.42f,!bChild);
         return;
     }
-    const auto Type=ERelayGrenadeKind(Kind);
-    const FLinearColor Tint=Type==ERelayGrenadeKind::Conc?FLinearColor(.12f,.92f,1.f):
-        Type==ERelayGrenadeKind::EMP?FLinearColor(.62f,.24f,1.f):
+    // Conventional ordnance scatters particles and fragments. SpawnBlast owns
+    // the single explosion sound when rendering is available.
+    const float Scale=Kind==RelayBlast::DetpackBurst?1.45f:bChild?.65f:Kind==RelayBlast::PipeBurst?.95f:1.f;
+    auto* FX=FArenaNiagaraPool::SharedForState(this);
+    if(!FX){
+        Pool->PlayExplosion(At,Scale,ArenaTimbre::EBlast::Comet);
+        return;
+    }
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Reduced=Viewer && (Viewer->bReduced || Viewer->EffectsPreset==0);
+    const auto Tint=Kind==RelayBlast::DetpackBurst?FLinearColor(1.f,.42f,.05f):
         Type==ERelayGrenadeKind::Napalm?FLinearColor(1.f,.38f,.04f):FLinearColor(1.f,.54f,.08f);
-    const bool Energy=Type==ERelayGrenadeKind::Conc || Type==ERelayGrenadeKind::EMP;
-    Pool->PlayExplosion(At,bChild?.65f:Kind==RelayBlast::PipeBurst?.95f:1.f,
-        Energy?ArenaTimbre::EBlast::Eclipse:ArenaTimbre::EBlast::Comet);
-    Pool->EmitShockwave(At,Tint,RelayBlast::Radius(Type),.42f,!bChild);
+    FX->SpawnBlast(this,At,Tint,Scale,Reduced,1.f,ArenaTimbre::EBlast::Comet);
+    if(!Reduced) Pool->EmitGrenadeDebris(At);
 }
 
 ARelayGrenade::ARelayGrenade()
@@ -667,3 +677,87 @@ void ARelayDetpack::Tick(float Dt)
         }
     }
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "ProceduralMeshComponent.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRelayOrdnanceEffectsTest,"ModArena.Fortress.OrdnanceEffects",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FRelayOrdnanceEffectsTest::RunTest(const FString&)
+{
+    using E=ERelayGrenadeKind;
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Relay ordnance world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ARelayState>();
+    auto* Gear=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    if(!TestNotNull(TEXT("Ordnance presenter"),Gear)) return false;
+    ON_SCOPE_EXIT { FArenaNiagaraPool::UpdateSharedForState(State,0,true); };
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    if(!TestTrue(TEXT("Local viewer"),PC && Viewer)) return false;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    Viewer->Volume=0.f;
+    auto Tick=[&](float Dt){ Gear->TickComponent(Dt,LEVELTICK_All,&Gear->PrimaryComponentTick); };
+    auto Rings=[&](){
+        int32 Count=0;
+        TInlineComponentArray<UProceduralMeshComponent*> Meshes(State);
+        for(auto* Mesh:Meshes) if(Mesh->IsVisible() && Mesh->GetNumSections()>0) ++Count;
+        return Count;
+    };
+    const FVector At(0,0,200);
+    auto* FX=FArenaNiagaraPool::SharedForState(State);
+    if(!FX) AddInfo(TEXT("Headless run checks fallback only. Use a renderer for burst, debris and energy cues."));
+    struct FCase { uint8 Kind; bool Child; };
+    const FCase Cases[]={{uint8(E::Frag),false},{uint8(E::MIRV),false},{uint8(E::MIRV),true},
+        {uint8(E::Napalm),false},{RelayBlast::PipeBurst,false},{RelayBlast::DetpackBurst,false}};
+    for(int32 Setting:{0,1,2}){
+        const bool Reduced=Setting!=0;
+        Viewer->EffectsPreset=Setting==1?0:1;
+        Viewer->bReduced=Setting==2;
+        for(const auto& Case:Cases){
+            State->ShowOrdnance(At,Case.Kind,Case.Child);
+            Tick(.08f);
+            TestEqual(TEXT("No conventional torus geometry"),Rings(),0);
+            if(!FX) continue;
+            TestTrue(TEXT("One short particle burst"),FX->Active==1 && FX->Entries.Num()==1 &&
+                FX->Entries[0].Kind==FArenaNiagaraPool::EKind::Blast && FX->Shockwaves.IsEmpty());
+            int32 Fragments=0,Dust=0;
+            TInlineComponentArray<UStaticMeshComponent*> Meshes(State);
+            for(auto* Mesh:Meshes) if(Mesh->IsVisible() && !Mesh->IsCollisionEnabled()){
+                if(Mesh->GetStaticMesh()==State->Block) ++Fragments;
+                else if(Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetName()==TEXT("Plane")) ++Dust;
+            }
+            TestEqual(TEXT("Debris follows effects setting"),Fragments,Reduced?0:24);
+            TestEqual(TEXT("Dust follows effects setting"),Dust,Reduced?0:6);
+            Tick(1.f);
+            TestEqual(TEXT("Particle burst retired"),FX->Active,0);
+        }
+        if(!FX) continue;
+        for(uint8 Cue:{uint8(E::EMP),uint8(E::Conc),RelayBlast::Disarm}){
+            State->ShowOrdnance(At,Cue,false);
+            Tick(.08f);
+            TestEqual(TEXT("Special cues keep their own geometry"),Rings(),Reduced?0:Cue==RelayBlast::Disarm?1:3);
+            TestEqual(TEXT("No conventional burst on special cues"),FX->Active,0);
+            Tick(1.f);
+            TestEqual(TEXT("Cue retired"),Rings(),0);
+        }
+    }
+    if(FX){
+        Viewer->bReduced=false;
+        Viewer->EffectsPreset=1;
+        for(int32 I=0;I<4;++I)
+            State->ShowOrdnance(At+FVector((I&1)*100.,(I>>1)*100.,0.),uint8(E::MIRV),true);
+        Tick(.08f);
+        TestEqual(TEXT("Concurrent MIRV child bursts"),FX->Active,4);
+        TestEqual(TEXT("No rings on overlapping MIRV bursts"),Rings(),0);
+        Tick(1.f);
+        TestEqual(TEXT("Concurrent child bursts retired"),FX->Active,0);
+    }
+    return !HasAnyErrors();
+}
+#endif

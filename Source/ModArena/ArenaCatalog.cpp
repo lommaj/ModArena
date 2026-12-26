@@ -148,7 +148,9 @@ FText FRow::Name() const
     case EForm::Crown: Title=TEXT("REDEEMER"); break;
     case EForm::Courier: Title=TEXT("SCOUT NAILGUN"); break;
     case EForm::Warden: Title=TEXT("PIPEBOMB LAUNCHER"); break;
-    case EForm::Mender: Title=TEXT("MEDIC SUPER-NAIL"); break;
+    case EForm::Mender:
+        Title=FCString::Strcmp(Action,TEXT("injector"))==0?TEXT("INJECTOR"):TEXT("MEDIC SUPER-NAIL");
+        break;
     case EForm::Anchor: Title=TEXT("SOLDIER ROCKETS"); break;
     case EForm::Kite: Title=TEXT("RECON LASER RIFLE"); break;
     case EForm::Weaver: Title=TEXT("ASSAULT CANNON"); break;

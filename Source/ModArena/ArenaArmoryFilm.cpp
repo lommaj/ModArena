@@ -24,7 +24,11 @@ static TArray<const ArenaCatalog::FRow*> Models()
 {
     TArray<const ArenaCatalog::FRow*> Rows;
     auto Add=[&](const ArenaCatalog::FRow& Row){
-        if(!Rows.ContainsByPredicate([&](const auto* Item){return Item->Form==Row.Form;})) Rows.Add(&Row);
+        // The Mender and Injector share a motion profile but mount different
+        // geometry. Exercise both, without repeating the shared Relay guns.
+        if(!Rows.ContainsByPredicate([&](const auto* Item){
+            return Item->Form==Row.Form && FCString::Strcmp(Item->Collector,Row.Collector)==0;
+        })) Rows.Add(&Row);
     };
     for(const TCHAR* Mode:{TEXT("arena"),TEXT("circuit"),TEXT("relay"),TEXT("salt"),TEXT("beam"),TEXT("freeze"),TEXT("surge")})
         for(const auto& Entry:ArenaCatalog::Rows(Mode)) Add(Entry);
@@ -43,6 +47,9 @@ class FTake final : public IAutomationLatentCommand
     int32 Cut=0,Frame=-21;
     bool Moved=false;
     const bool RailReview=FParse::Param(FCommandLine::Get(),TEXT("RailgunReview"));
+    // Capture the pre-redesign view for every distinct rig, including
+    // weapons outside the curated film. This is not a live fire test.
+    const bool ReferenceViews=FParse::Param(FCommandLine::Get(),TEXT("ArmoryReferenceViews"));
     const int32 ClipLength=RailReview?90:36;
     const TArray<EForm> Film=RailReview?TArray<EForm>{EForm::Prism,EForm::Beam}:TArray<EForm>{EForm::Bloom,EForm::Nova,EForm::Spark,EForm::Wave,EForm::Tide,
         EForm::Flux,EForm::ImpactHammer,EForm::Arc,EForm::Translocator,EForm::Wisp};
@@ -102,15 +109,18 @@ public:
                 ++Count;
             }
             if(Count!=1) return Fail(TEXT("stale or missing motion assembly"));
-            if(Clip!=INDEX_NONE)
+            if(ReferenceViews){
+                if(Frame==2)
+                    FScreenshotRequest::RequestScreenshot(Folder/(FPaths::GetCleanFilename(Item.Collector)+TEXT(".png")),false,false);
+            }else if(Clip!=INDEX_NONE)
                 FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("Cycle%03d.png"),Clip*ClipLength+Frame),false,false);
         }
-        if(++Frame==(Clip==INDEX_NONE?19:ClipLength)){
+        if(++Frame==(ReferenceViews || Clip==INDEX_NONE?19:ClipLength)){
             if(!Moved) return Fail(TEXT("no visible cycle after the shot"));
             Frame=-14;
             Moved=false;
             if(++Cut==Rows.Num()){
-                Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview?2:44);
+                Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview?2:int32(EForm::Count)+1);
                 return true;
             }
         }
@@ -124,7 +134,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArmoryMotionTest,"ModArena.Gear.MechanicalActi
 bool FArmoryMotionTest::RunTest(const FString&)
 {
     const auto Models=ArenaArmory::Models();
-    TestEqual(TEXT("Distinct weapons"),Models.Num(),int32(ArenaCatalog::EForm::Count));
+    TSet<ArenaCatalog::EForm> Profiles;
+    for(const auto* Row:Models) Profiles.Add(Row->Form);
+    TestEqual(TEXT("Distinct motion profiles"),Profiles.Num(),int32(ArenaCatalog::EForm::Count));
+    TestEqual(TEXT("Separate injector assembly"),Models.Num(),Profiles.Num()+1);
     for(const auto* Row:Models){
         ArenaView::FMechanism Drive;
         Drive.Tune=ArenaView::FMechanism::Profile(Row->Form);

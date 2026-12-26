@@ -565,7 +565,10 @@ namespace ArenaView
 static float GunFlashScale(EForm Form)
 {
     switch(Form){
-    case EForm::Pulse: return 1.4f;
+    case EForm::Pulse: return .9f;
+    case EForm::Minigun: return .85f;
+    case EForm::M4A1S: return .32f;
+    case EForm::Deagle: return 1.f;
     case EForm::Tide: return 1.55f;
     case EForm::Nova: return 1.2f;
     case EForm::Spark: return .69f;
@@ -944,15 +947,13 @@ void DestroyArenaCore(UProceduralMeshComponent* Part)
     Part->DestroyComponent();
 }
 
-void UArenaGear::BuildHeldFlash()
+void FArenaHeldFlash::Bind(UProceduralMeshComponent* Part,ArenaCatalog::EForm Form)
 {
-    FlashLeft=0.f;
-    FlashSection=INDEX_NONE;
-    auto* Part=Attachment.Get();
+    Remaining=0.f;
+    Section=INDEX_NONE;
     if(!Part || Part->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return;
-    const auto Form=ArenaCatalog::EForm(Worn);
-    FlashSection=ArenaView::AddGunFlash(Part,Form,ArenaView::FlashOrigin(Form,ArenaView::Muzzle(Form)));
-    if(FlashSection!=INDEX_NONE) Part->SetMeshSectionVisible(FlashSection,false);
+    Section=ArenaView::AddGunFlash(Part,Form,ArenaView::FlashOrigin(Form,ArenaView::Muzzle(Form)));
+    if(Section!=INDEX_NONE) Part->SetMeshSectionVisible(Section,false);
 }
 
 namespace ArenaView
@@ -1834,6 +1835,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.ShotFrame=MAX_uint64;
     }
     if(Model.BarrelTip.IsZero()){
+        if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
         Model.Ring->SetRelativeRotation(Pose.Ring);
         Model.Core->SetRelativeTransform(Pose.Core);
     }else if(ArenaView::GunFlashScale(Model.Form)){
@@ -1846,7 +1848,6 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Light->SetMobility(EComponentMobility::Movable);
             Light->SetCastShadows(false);
             Light->SetIntensityUnits(ELightUnits::Candelas);
-            Light->SetAttenuationRadius(360.f);
             Light->SetupAttachment(Model.Core.Get());
             Light->RegisterComponent();
             Model.MuzzleLight=Light;
@@ -1856,7 +1857,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 (Model.Form==EForm::Nexus || Model.Form==EForm::Prism)?Model.LightColor:
                 FLinearColor(1.f,.72f,.28f);
             Light->SetLightColor(FlashCol.ToFColor(true));
-            Light->SetIntensity(Strength*42.f*FMath::Clamp(ArenaView::GunFlashScale(Model.Form),.6f,2.f));
+            const bool Compact=Model.Form==EForm::Pulse || Model.Form==EForm::Minigun || Model.Form==EForm::M4A1S;
+            Light->SetAttenuationRadius(Compact?125.f:360.f);
+            const float Scale=ArenaView::GunFlashScale(Model.Form);
+            Light->SetIntensity(Strength*(Compact?10.f*Scale:42.f*FMath::Clamp(Scale,.6f,2.f)));
         }
     }else{
         if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
@@ -1998,6 +2002,73 @@ bool FArenaThrowMotionTest::RunTest(const FString&)
 #include "Misc/AutomationTest.h"
 #include "StaticMeshCompiler.h"
 #include "StaticMeshResources.h"
+#include "Misc/ScopeExit.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseFlashTest,"ModArena.Gear.PulseFlash",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaPulseFlashTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Flash world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    if(!TestTrue(TEXT("Local camera"),Hero && PC && State && State->Alloy)) return false;
+    State->bFromLobby=State->Ready=true;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    Hero->UpdateViewModel(State,.016f);
+    const auto* Model=Hero->ViewModel.Get();
+    if(!TestTrue(TEXT("Mounted carbine"),Model && Model->Form==ArenaCatalog::EForm::Pulse &&
+        Model->Collector.IsValid() && Model->Collector->GetStaticMesh() && Model->Core.IsValid())) return false;
+    auto* Core=Model->Core.Get();
+    const auto* Section=Core->GetProcMeshSection(0);
+    if(!TestTrue(TEXT("One short noncolliding flash"),Core->GetNumSections()==1 && Section &&
+        !Section->bEnableCollision && Section->SectionLocalBox.Max.X<6. &&
+        Section->SectionLocalBox.Min.X<0. && Section->SectionLocalBox.GetExtent().Y<2. &&
+        Section->SectionLocalBox.GetExtent().Z<2.)) return false;
+
+    // Compare against the imported lip, independently of the authored pivot.
+    UStaticMesh* Mesh=Model->Collector->GetStaticMesh();
+    TArray<UStaticMesh*> Pending{Mesh};
+    FStaticMeshCompilingManager::Get().FinishCompilation(Pending);
+    auto* Data=Mesh->GetRenderData();
+    if(!TestTrue(TEXT("Carbine geometry"),Data && !Data->LODResources.IsEmpty())) return false;
+    const auto& VB=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+    if(!TestNotNull(TEXT("Carbine positions"),VB.GetVertexData())) return false;
+    FBox Rim(ForceInit);
+    const double Lip=Mesh->GetBoundingBox().Max.X;
+    for(uint32 I=0;I<VB.GetNumVertices();++I){
+        const FVector V(VB.VertexPosition(I));
+        if(V.X>=Lip-.1) Rim+=V;
+    }
+    if(!TestTrue(TEXT("Measured muzzle rim"),Rim.IsValid!=0)) return false;
+    Rim.Min.X=Rim.Max.X;
+    for(int32 Setting:{0,1,2,3}){
+        Hero->bReduced=Setting==1;
+        Hero->EffectsPreset=Setting==2?0:1;
+        Hero->bStableView=Setting==3;
+        for(int32 Step=0;Step<24;++Step){
+            const float Age=(Step%6)/60.f;
+            Hero->Flash=FMath::Max(0.f,.085f-Age);
+            Hero->GetCharacterMovement()->Velocity=FVector(0,420,0);
+            PC->SetControlRotation(FRotator(0,Step*2.,0));
+            Hero->UpdateViewModel(State,1.f/60);
+            const auto& Gun=Model->Collector->GetComponentTransform();
+            const auto* Light=Model->MuzzleLight.Get();
+            const bool On=!Setting && Age<.025f;
+            if(!TestTrue(TEXT("One fading flash on the moving bore, off in reduced and stable views"),
+                Core->GetComponentLocation().Equals(Gun.TransformPosition(Rim.GetCenter()),.12) &&
+                Core->GetForwardVector().Equals(Gun.GetUnitAxis(EAxis::X),.001) &&
+                !Core->GetRelativeScale3D().IsNearlyZero()==On && Light && Light->GetAttachParent()==Core &&
+                (Light->Intensity>0.f)==On && Light->Intensity<=10.f && Light->AttenuationRadius<=130.f)) return false;
+        }
+    }
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaWeaponHandlingTest,"ModArena.Gear.WeaponHandling",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

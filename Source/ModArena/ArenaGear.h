@@ -45,6 +45,16 @@ namespace ArenaGear
     bool Spend(FArenaGearState& Bag,bool Circuit=false,bool Alternate=false);
 }
 
+// One section on the held weapon, shared by runner and snapshot presentations.
+struct FArenaHeldFlash
+{
+    static bool IsBullet(ArenaCatalog::EForm Form,bool Alternate);
+    int32 Section=INDEX_NONE;
+    float Remaining=0.f;
+    void Bind(UProceduralMeshComponent* Part,ArenaCatalog::EForm Form);
+    void Advance(UProceduralMeshComponent* Part,float Dt,bool Visible);
+};
+
 // An owner-only inventory. Public equipment presentation is a separate concern.
 UCLASS()
 class UArenaGear : public UActorComponent
@@ -65,7 +75,7 @@ public:
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
     uint32 ShotSequence() const { return PresentedShots; }
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
-    float RemoteFlashTime() const { return FlashLeft; }
+    float RemoteFlashTime() const { return HeldFlash.Remaining; }
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
@@ -74,6 +84,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
     friend class UArenaGearPool;
+    friend class FArenaPulseFireTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;
 #endif
@@ -81,11 +92,9 @@ private:
     UPROPERTY(Replicated) bool bDualWield=false;
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
     uint8 Worn=255;
-    int32 FlashSection=INDEX_NONE;
-    float FlashLeft=0.f;
+    FArenaHeldFlash HeldFlash;
     uint32 PresentedShots=0;
     ArenaView::FMechanism HeldAction;
-    void BuildHeldFlash();
     bool Watching=false;
     void UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt);
     bool Grant(uint8 Slot);
@@ -119,6 +128,9 @@ struct FArenaPulseEvent
 {
     GENERATED_BODY()
     UPROPERTY() FVector_NetQuantize10 From=FVector::ZeroVector;
+    // Usually zero. A rail/beam starts at its barrel, while cosmetic
+    // contact with remains must follow the original hit-test segment.
+    UPROPERTY() FVector_NetQuantize10 SightOffset=FVector::ZeroVector;
     UPROPERTY() FVector_NetQuantize10 End=FVector::ZeroVector;
     UPROPERTY() FVector_NetQuantizeNormal Normal=FVector::ZeroVector;
     UPROPERTY() uint8 Style=0;
@@ -158,6 +170,7 @@ public:
 private:
 #if WITH_DEV_AUTOMATION_TESTS
     friend class FArenaSaltSurfacesTest;
+    friend class FArenaPulseFireTest;
 #endif
     UPROPERTY(Replicated) uint16 Available=0;
     UPROPERTY(Replicated) bool bArmorAvailable=false;
@@ -188,7 +201,7 @@ private:
     int32 FootstepWaveCursor=0;
     class USoundWaveProcedural* AcquirePooledWave(TArray<TObjectPtr<class USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate);
     UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
-    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown);
+    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown,FVector SightOffset=FVector::ZeroVector);
     TArray<FArenaPulseEvent> PendingPulses;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void UpdateRoomSound(const AArenaState& State);
@@ -198,6 +211,7 @@ private:
     TSharedPtr<struct FArenaNiagaraPool> NiagaraFX;
     void UpdateBotGear(AArenaState* State,float Dt);
     TArray<ArenaView::FMechanism> BotActions;
+    TArray<FArenaHeldFlash> BotFlashes;
     TArray<TWeakObjectPtr<UProceduralMeshComponent>> BotItems;
     TArray<uint8> BotStyles;
 #if WITH_EDITOR

@@ -1,0 +1,176 @@
+#Requires -Version 7.0
+# Static coverage only. No editor, asset import, network access or checklist updates.
+[CmdletBinding()]
+param([string]$Checklist = (Join-Path $PSScriptRoot '../Planning/Weapons158.csv'))
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$root = Split-Path $PSScriptRoot
+$source = Join-Path $root 'Source/ModArena'
+$rows = @(Import-Csv -LiteralPath $Checklist)
+$relay = 'Squad Fortress / Relay'
+$salt = 'Modern Strike'
+$modes = @{
+    Base='Arena'; Circuit='Unreal Shooter / Circuit'; Salt=$salt; Relay=$relay; RelaySidearmsArr=$relay
+    Beam='Instagib'; Freeze='Freeze'; InstaFreeze='InstaFreeze'; Surge='Surge'
+}
+$catalogBatches = @{
+    Beam=1; InstaFreeze=1; Base=2; Circuit=3; Salt=4; Relay=5; RelaySidearmsArr=5; Freeze=6; Surge=6
+}
+$packages = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$checked = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+
+function Test-WeaponPackage([string]$Package) {
+    if (!$packages.Add($Package)) { return }
+    $file = Join-Path $root ($Package.Replace('/Game/', 'Content/') + '.uasset')
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($file))
+    try {
+        if ($reader.ReadUInt32() -ne 0x9E2A83C1u) { throw "Invalid Unreal package header at $file" }
+    } finally { $reader.Dispose() }
+}
+
+function Test-ReviewRow($Mode, $Design, $Scope, $Mesh, $Action = '', [int]$Batch = 6) {
+    $key = "$Mode / $Design"
+    $match = @($rows | Where-Object { $_.Mode -ceq $Mode -and $_.Design -ceq $Design })
+    if ($match.Count -ne 1 -or !$checked.Add($key)) { throw "Expected exactly one review row for $key" }
+    $row = $match[0]
+    if ($row.Batch -cne [string]$Batch) { throw "Expected batch $Batch for $key, found $($row.Batch)" }
+    if ($row.Scope -cne $Scope -or $row.CurrentMesh -cne $Mesh -or $row.MovingPartMesh -cne $Action) {
+        throw "Check $key against $Scope, $Mesh and '$Action'"
+    }
+    Test-WeaponPackage $Mesh
+    if ($Action) { Test-WeaponPackage $Action }
+}
+
+# Read both ordinary initializers and CircuitRow calls. Keep the release counts as
+# independent expectations so a new array or a parser mismatch requires review.
+$catalog = Get-Content "$source/ArenaCatalog.cpp" -Raw
+$titles = @{}
+foreach ($m in [regex]::Matches($catalog,'case EForm::(\w+):\s*Title=[^;]*TEXT\("([^"]+)"\)\s*;')) {
+    $titles[$m.Groups[1].Value] = $m.Groups[2].Value
+}
+$arrays = [regex]::Matches($catalog,'(?s)const FRow (\w+)\[\w*\]\s*=\s*\{(.*?)\};')
+$entry = 'TEXT\("([A-Z0-9]+)"\),TEXT\("(\w+)"\).*?EForm::(\w+).*?TEXT\("(/Game/[^"]+)"\)'
+$packs = @{}
+foreach ($array in $arrays) {
+    $pack = $array.Groups[1].Value
+    $body = $array.Groups[2].Value
+    $entries = [regex]::Matches($body, $entry)
+    if (!$modes.ContainsKey($pack) -or !$entries.Count -or $entries.Count -ne [regex]::Matches($body,'EForm::').Count) {
+        throw "Review catalog declarations in $pack"
+    }
+    $packs[$pack] = @(foreach ($item in $entries) {
+        $label, $id, $form, $mesh = $item.Groups[1..4].Value
+        $stock = Split-Path $mesh -Leaf
+        $actions = if ($stock.StartsWith('SM_Crew_')) { 'Relay/Crew' } else { 'Armory/Actions' }
+        $action = "/Game/Pickups/$actions/$($stock)_Action"
+        # Injector shares the Mender form. The CSV tracks the tool by its kit label.
+        $title = if ($id -eq 'injector') { $label } else { $titles[$form] }
+        if (!$title) { throw "Review the display name for $form" }
+        $alias = switch ($id) {
+            'injector' { 'Injector' }
+            'glacier' { 'Glacier' }
+            default { $stock -creplace '^SM_(Crew_)?','' }
+        }
+        $design = "$title ($alias)"
+        $batch = if ($pack -ceq 'Base' -and $id -ceq 'pulse') { 1 } else { $catalogBatches[$pack] }
+        Test-ReviewRow $modes[$pack] $design 'Catalog' $mesh $action $batch
+        [pscustomobject]@{Design=$design; Mesh=$mesh; Action=$action; Id=$id}
+    })
+}
+if ($checked.Count -ne 49 -or $packages.Count -ne 96) { throw 'Review expected 49 rows and 48 body/action pairs' }
+
+$shared = [regex]::Matches($catalog,'if\(Sub==\d+\) return (Base|Salt)\[(\d+)\];')
+if ($shared.Count -ne 2) { throw 'Review Relay secondary weapon lookup' }
+foreach ($item in $shared) {
+    $kit = $packs[$item.Groups[1].Value][[int]$item.Groups[2].Value]
+    Test-ReviewRow $relay $kit.Design 'Shared loadout' $kit.Mesh $kit.Action 5
+}
+
+$duet = $packs.Circuit[0]
+Test-ReviewRow $modes.Circuit 'DUAL ENFORCERS (Duet)' 'Loadout variant' $duet.Mesh $duet.Action 3
+Test-ReviewRow 'Gameplay switch' 'Offhand grapple' 'Special' '/Game/Foundry/SM_Panel'
+
+# Check grenade models in payload order and the other deployed items.
+$saltSource = Get-Content "$source/Conversion/SaltGrenades.cpp" -Raw
+$relaySource = Get-Content "$source/Conversion/RelayGrenades.cpp" -Raw
+$saltKinds = [regex]::Matches($saltSource,'/SM_Salt_(\w+)\.SM_Salt_').Groups |
+    Where-Object Name -eq 1 | ForEach-Object Value
+$keys = [regex]::Match($relaySource,'Keys\[\]=\{([^}]+)\}').Groups[1].Value
+$relayKinds = [regex]::Matches($keys,'TEXT\("(\w+)"\)').Groups |
+    Where-Object Name -eq 1 | ForEach-Object Value
+if (($saltKinds -join ',') -cne 'HE,Smoke,Flash,Molotov' -or ($relayKinds -join ',') -cne 'Frag,Conc,MIRV,EMP,Napalm') {
+    throw 'Review Salt and Relay grenade selection and asset order'
+}
+foreach ($name in $saltKinds + 'C4') {
+    Test-ReviewRow $salt $name 'Equipment' "/Game/Pickups/Salt/Props/SM_Salt_$name"
+}
+foreach ($name in $relayKinds + 'Detpack' + 'Detpipe') {
+    Test-ReviewRow $relay $name 'Equipment' "/Game/Pickups/Relay/Crew/SM_Crew_$name"
+}
+Test-ReviewRow $salt 'DefuseKit' 'Interaction check' '/Game/Pickups/Salt/Props/SM_Salt_DefuseKit'
+$targets = @{Sentry='Receiver'; Dispenser='Station'; TeleEntrance='Inbound'; TeleExit='Outbound'}
+foreach ($name in $targets.Keys) {
+    Test-ReviewRow $relay $name 'Interaction check' "/Game/Pickups/Relay/Workshop/SM_Rig_$($targets[$name])"
+}
+if ($checked.Count -ne $rows.Count) { throw 'Review unexpected checklist rows' }
+$batches = $rows | Group-Object Batch | Sort-Object Name
+if (($batches.Name -join ',') -ne '1,2,3,4,5,6' -or ($batches.Count -ne 6) -or
+    (($batches | ForEach-Object Count) -join ',') -ne '3,9,13,11,14,20') { throw 'Review batch assignments' }
+
+$reload = Get-Content "$source/ArenaReloadMotion.cpp" -Raw
+$parts = [regex]::Matches($reload,'case EForm::(\w+): return \{\{')
+if ($parts.Count -ne 9) { throw 'Review detachable magazine forms' }
+foreach ($part in $parts) {
+    foreach ($suffix in 'Open','Mag') {
+        Test-WeaponPackage "/Game/Pickups/Armory/Reloads/SM_$($part.Groups[1].Value)_$suffix"
+    }
+}
+$art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw
+$projectiles = [regex]::Matches($art,'/Game/Projectiles/SM_Proj_\w+')
+if ($projectiles.Count -ne 5) { throw 'Review authored projectile models' }
+foreach ($projectile in $projectiles) { Test-WeaponPackage $projectile.Value }
+if ($packages.Count -ne 137) { throw 'Review expected 137 distinct Unreal packages' }
+
+# Check the bundled overrides against the release slot order. These fixtures do
+# not add new weapon meshes. Changes require a review of the plan's mappings.
+$overrides = @()
+foreach ($file in Get-ChildItem "$root/Mods" -Recurse -Filter '*.weaponpack.json') {
+    $pack = Get-Content $file.FullName -Raw | ConvertFrom-Json
+    foreach ($weapon in $pack.weapons) {
+        $overrides += "$($pack.id)/$($weapon.name)/$($weapon.slot)/$($packs.Base[$weapon.slot].Id)/$($weapon.fireMode)/$($weapon.vfxPreset)"
+    }
+}
+$expected = 'bouncy_rockets/Ricochet Comet/4/bounce/projectile/blast','bouncy_rockets/Flak Tide/1/fan/pellets/spark',
+    'vampire_rails/Crimson Prism/7/focus/beam/rail','vampire_rails/Fang Nova/2/burst/hitscan/beam'
+if (Compare-Object $expected $overrides -CaseSensitive) { throw 'Review weapon pack overrides' }
+$profiles = @(foreach ($file in Get-ChildItem "$root/Mods" -Recurse -Filter '*.profile.json') {
+    $profile = Get-Content $file.FullName -Raw | ConvertFrom-Json
+    if ($profile.PSObject.Properties['catalog']) {
+        $catalog = $profile.catalog
+        if ($catalog.version -cne 'arena@1' -or ($catalog.actions -join ',') -cne 'pulse,fan,burst') {
+            throw "Review actions in $file"
+        }
+        $art = if ($catalog.PSObject.Properties['art']) {
+            ($catalog.art | ForEach-Object { "$($_.name)/$($_.rgb)/$($_.icon)" }) -join ','
+        }
+        $resources = if ($catalog.PSObject.Properties['resources']) {
+            ($catalog.resources | ForEach-Object { "$($_.charges)/$($_.seconds)" }) -join ','
+        }
+        $intervals = if ($catalog.PSObject.Properties['intervals']) {
+            ($catalog.intervals | ForEach-Object { "$($_.primaryMs)/$($_.alternateMs)" }) -join ','
+        }
+        $expectedArt = if ($profile.id -cne 'CrestDuel') {
+            'Beacon/59D9DA/183C7E1818183C00,Swell/89ACFF/000E1F393163FE7C,Flare/FFB862/18245A3C3C5A2418'
+        }
+        $expectedResources = if ($profile.id -cin 'TempoDuel','CadenceDuel') { '0/0,4/5,16/8' }
+        $expectedIntervals = if ($profile.id -ceq 'CadenceDuel') { '700/920,850/1200,125/240' }
+        if ($art -cne $expectedArt -or $resources -cne $expectedResources -or $intervals -cne $expectedIntervals) {
+            throw "Review art, resources and alternate fire timing in $file"
+        }
+        $profile.id
+    }
+})
+if (Compare-Object @('CadenceDuel','CrestDuel','GlyphDuel','TempoDuel') $profiles -CaseSensitive) {
+    throw 'Review community profile catalogs'
+}
+"PASS $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 48 body/action pairs, $($packages.Count) package headers including reloads and projectiles."

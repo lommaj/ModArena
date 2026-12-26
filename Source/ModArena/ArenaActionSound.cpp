@@ -11,6 +11,7 @@
 #include "ArenaTimbre.h"
 #include "Conversion/SaltRun.h"
 #include "Components/AudioComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
@@ -189,27 +190,9 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const auto* Row=ResolveActionRow(Pack,Slot);
     if(!Row) return;
     const bool Local=SourceId==Me->Scorecard()->GetPlayerId();
-    // Reuse the accepted shot's owner and kit. Muting audio must not mute
-    // the remote gun, and the first-person shooter already predicted it.
-    // A confirmed cue is also the remote mechanical cycle. Never depend
-    // on muzzle flash availability (suppressed fire, melee, alternate actions).
-    if(!Local && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0){
-        const int32 Bot=SourceId<0?INDEX_NONE:AArenaState::BotId(0)-SourceId;
-        if(BotActions.IsValidIndex(Bot)){
-            if(BotStyles[Bot]==Slot) BotActions[Bot].Fire();
-        }else{
-            for(const auto& PS:S->PlayerArray){
-                if(!PS || PS->GetPlayerId()!=SourceId) continue;
-                auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
-                auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
-                if(Gear && Gear->Worn==uint8(Row->Form)){
-                    Gear->HeldAction.Fire();
-                    ++Gear->PresentedShots;
-                }
-                break;
-            }
-        }
-    }
+    // The confirmed action drives one mounted flash and one mechanical cycle,
+    // even when muted. The owner already predicted the first-person shot.
+    const bool Animate=!Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0;
     const bool Blade=Row->Form==ArenaCatalog::EForm::Knot;
     const bool Melee=(Blade || Row->Form==ArenaCatalog::EForm::Wrench ||
                       Row->Form==ArenaCatalog::EForm::ImpactHammer ||
@@ -217,19 +200,34 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool RelayGun=Pack==TEXT("relay") && Slot!=Relay::Count+4 &&
         Row->Form!=ArenaCatalog::EForm::Flamethrower && !Melee;
     const bool Mounted=RelayGun || S->Playlist=="SALTRUN" || Pack==TEXT("arena") || ArenaCatalog::IsCircuit(S);
-    if(!Local && (!Alternate || (RelayGun && Row->Form==ArenaCatalog::EForm::Warden)) && Mounted && (Blade || (!Melee && !Me->bReduced && !Me->bStableView && Me->EffectsPreset!=0))){
+    const bool Carbine=Row->Form==ArenaCatalog::EForm::Pulse;
+    // Alternate also represents aimed bullets (e.g. a zoomed Needle).
+    const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) ||
+        (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
+    auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash){
+        Action.Fire();
+        if(Mounted && !Melee && (!Alternate || FireAlt) && Flash.Section!=INDEX_NONE)
+            Flash.Remaining=Carbine || S->Playlist=="SALTRUN"?.025f:.038f;
+    };
+    const int32 Bot=SourceId<0?INDEX_NONE:AArenaState::BotId(0)-SourceId;
+    if(!Local && BotActions.IsValidIndex(Bot)){
+        if(Animate && BotStyles[Bot]==Slot) Fire(BotActions[Bot],BotFlashes[Bot]);
+    }else if(!Local && (Animate || (Blade && !Alternate && Mounted))){
         for(const auto& PS:S->PlayerArray){
             if(!PS || PS->GetPlayerId()!=SourceId) continue;
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
-            if(Blade){
+            auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+            const auto* Held=Gear?Gear->HeldFor(uint8(Row->Form)):nullptr;
+            if(Animate && Held && (Row->Form!=ArenaCatalog::EForm::Mender ||
+                Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
+                Fire(Gear->HeldAction,Gear->HeldFlash);
+                ++Gear->PresentedShots;
+            }
+            if(Blade && !Alternate && Mounted){
                 auto* Salt=Cast<ASaltRunner>(Shooter);
                 if(Salt && Salt->Health>0 && Salt->Kit==SaltShop::Knot)
                     Salt->StartBladeThrust();
-                break;
             }
-            auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
-            if(Gear && Gear->FlashSection!=INDEX_NONE && Gear->Worn==uint8(Row->Form))
-                Gear->FlashLeft=S->Playlist=="SALTRUN"?.025f:.038f;
             break;
         }
     }

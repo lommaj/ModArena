@@ -69,7 +69,13 @@ bool FRelayKitTest::RunTest(const FString&)
             TestTrue(Key+TEXT("switch cancels reload"),P->RelayWeaponSlot && !P->ReloadEnd && P->Magazine==0);
             const int32 Before=P->Backup;
             TestTrue(Key+TEXT("independent backup"),P->SpendRound(false) && P->Backup==FMath::Max(0,Before-1));
-            if(I==Relay::Mender) TestEqual(TEXT("injector kit"),ArenaCatalog::Kit(P),int32(Relay::Count+4));
+            if(I==Relay::Mender){
+                TestEqual(TEXT("injector kit"),ArenaCatalog::Kit(P),int32(Relay::Count+4));
+                const auto& Tool=ArenaCatalog::View(S,0,ArenaCatalog::Kit(P));
+                TestEqual(TEXT("Injector HUD name"),Tool.Name().ToString(),FString(TEXT("INJECTOR")));
+                TestNotEqual(TEXT("Distinct primary and tool names"),Tool.Name().ToString(),
+                    ArenaCatalog::View(S,0,Relay::Mender).Name().ToString());
+            }
         }
     }
     return !HasAnyErrors();

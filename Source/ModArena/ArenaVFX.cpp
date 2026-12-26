@@ -312,7 +312,7 @@ void FArenaNiagaraPool::SpawnAbilityPulse(AArenaState* State, const FVector& At,
 }
 
 void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint,
-                                   float Scale, bool Reduced, float SoundScale)
+                                   float Scale, bool Reduced, float SoundScale, ArenaTimbre::EBlast SoundKind)
 {
     const float S = Scale * (Reduced ? 0.50f : 1.0f);
     Emit(State, EKind::Blast, At, FRotator::ZeroRotator, Tint, S * 1.02f, Reduced ? 0.22f : 0.42f);
@@ -320,7 +320,7 @@ void FArenaNiagaraPool::SpawnBlast(AArenaState* State, const FVector& At, const 
     {
         if (auto* Pool = State->FindComponentByClass<UArenaGearPool>())
         {
-            Pool->PlayExplosion(At, Scale * SoundScale);
+            Pool->PlayExplosion(At, Scale * SoundScale, SoundKind);
         }
     }
     // Conventional blasts use the particle system above. Only explicit

@@ -34,7 +34,7 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
         return EPath::Field; // Flight is drawn from authoritative snapshots.
     case F::Chime: case F::Veil:
         return Alternate?EPath::Utility:EPath::Trace;
-    case F::Pulse: case F::Nova:
+    case F::Pulse: case F::Nova: case F::Minigun:
     case F::Tide: case F::Spark: case F::Wave: case F::M4A1S: case F::Deagle: case F::SaltPrism: case F::Skip:
     case F::Reach: case F::Fold: case F::Needle: case F::Duet:
     case F::Kite: case F::Weaver:
@@ -134,6 +134,11 @@ static const ArenaCatalog::FRow* Resolve(const FString& Pack,uint8 Style)
     }
     return Items.IsValidIndex(Index)?&Items[Index]:nullptr;
 }
+}
+
+bool FArenaHeldFlash::IsBullet(ArenaCatalog::EForm Form,bool Alternate)
+{
+    return ArenaPulseArt::Path(Form,Alternate)==ArenaPulseArt::EPath::Trace;
 }
 
 // A bounded pool of short-lived, non-colliding marks. Clients animate a visual
@@ -449,6 +454,9 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
         const FVector Tip=Gear->Attachment->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Row->Form));
         if(FVector::DistSquared(Tip,From)<150.*150. && FVector::DotProduct(End-Tip,End-From)>0) From=Tip;
     }
+    // A close hit may be nearer than the fallback muzzle. Never render
+    // a beam backwards or extend a zero-length entry mark into a shot.
+    if(From!=Sight && (FVector::DistSquared(End,From)<1. || FVector::DotProduct(End-From,End-Sight)<=0.)) From=Sight;
     if(PendingPulses.Num()>=48){
 #if WITH_EDITOR
         if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_DROP full=48"));
@@ -465,7 +473,8 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface);
     if(S->HasAuthority() && S->GetNetMode()!=NM_Standalone){
         auto& Event=PendingPulses.AddDefaulted_GetRef();
-        Event.From=ArenaPulseArt::Direct(Type)?Sight:From;
+        Event.From=From;
+        Event.SightOffset=Sight-From;
         Event.End=End;
         Event.Normal=Normal;
         Event.Style=Style;
@@ -478,7 +487,7 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
 void UArenaGearPool::ShowPulses_Implementation(const TArray<FArenaPulseEvent>& Events)
 {
     if(GetOwner()->GetNetMode()!=NM_Client) return;
-    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface);
+    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface,E.SightOffset);
 }
 
 void UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
@@ -534,7 +543,7 @@ void UArenaGearPool::ClearTransientFX()
 }
 #endif
 
-void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface)
+void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface,FVector SightOffset)
 {
     auto* State=Cast<AArenaState>(GetOwner());
     if(!State || State->GetNetMode()==NM_DedicatedServer || !State->Sphere || !State->Alloy || State->bLobbyOpen || State->Winner>=0) return;
@@ -555,8 +564,10 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     // from penetration are zero length, utility pulses have Burst set.
     if(!OverridePack && !Burst && Distance>=1.f && Type==EPath::Trace && State->Layout==TEXT("DustII"))
         if(auto* Market=State->FindComponentByClass<UStreetMarket>()) Market->Strike(From,End);
-    if(!OverridePack && State->GetNetMode()==NM_Client && Distance>=1.f && ArenaPulseArt::Direct(Type))
-        State->TraceRemains(From,End);
+    if(!OverridePack && State->GetNetMode()==NM_Client && ArenaPulseArt::Direct(Type)){
+        const FVector Sight=From+SightOffset;
+        if(FVector::DistSquared(Sight,End)>=1.) State->TraceRemains(Sight,End);
+    }
     if(!Pulses) Pulses=MakeShared<FArenaPulseCloud>();
     if(!NiagaraFX) NiagaraFX=MakeShared<FArenaNiagaraPool>();
     const bool bCanRenderFX=FApp::CanEverRender() && !GUsingNullRHI;
@@ -598,11 +609,11 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,From,End,Normal,Surface,Reduced);
         return;
     }
-    const bool bFirstFan=!Fan || Pulses->LastFoldFrame!=GFrameCounter || !Pulses->LastFoldOrigin.Equals(From,2.);
-    if(!OverridePack && !Bounce && !bMeleeWeapon && !Suppressed && Type!=EPath::Contact && Type!=EPath::Utility && bFirstFan && bCanRenderFX && Distance>=1.f){
-        const float MuzzleScale=Sniper?0.78f:Type==EPath::Trace?0.52f:0.64f;
-        NiagaraFX->SpawnMuzzle(State,From,Forward.Rotation(),Tint,MuzzleScale,Reduced);
-    }
+    // Direct bullet events start on the sight line, not the moving barrel.
+    // The camera and held model already own their flashes. NS_WeaponMuzzle
+    // is a directional particle burst and NS_WeaponTracer is a fountain.
+    if(!Ordinary && !OverridePack && !Bounce && !bMeleeWeapon && Type!=EPath::Contact && Type!=EPath::Utility && bCanRenderFX && Distance>=1.f)
+        NiagaraFX->SpawnMuzzle(State,From,Forward.Rotation(),Tint,.64f,Reduced);
     auto Ribbon=[&](FVector X,FVector Y,FLinearColor Color,float Width,float Glow,float Seconds){
         Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
     };
@@ -658,16 +669,14 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             Previous=Next;
         }
     }else if(Ordinary){
-        // The first-person mesh and the world use different projections.
-        // Leave the first two metres to the attached flash.
+        // Keep only the aligned ribbon or short glint downrange. The glint
+        // also fades near any viewer, including the target of incoming fire.
         const float Clear=Tactical?200.f:72.f;
         const FVector Start=From+Forward*Clear;
         if(Distance>Clear && Sniper){
             const float Life=Item->Form==EForm::SaltPrism?.45f:Item->Form==EForm::Reach?.19f:.38f;
             Ribbon(Start,End,Tint,Item->Form==EForm::Reach?.69f:1.15f,3.8f,Life);
             if(!Reduced) Ribbon(Start,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,Life*.7f);
-            if(!OverridePack && !bMeleeWeapon && !Suppressed && bCanRenderFX)
-                NiagaraFX->SpawnTracer(State,Start,End,Tint,1.10f,Reduced);
         }else if(Distance>Clear){
             Travel=FMath::Clamp(.018f+Distance*.000014f,.024f,.062f);
             const float Length=FMath::Min(.22f*(Distance-Clear),Fan?4.f:Suppressed?5.f:9.f);
@@ -676,8 +685,6 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             const FVector Inset=Forward*(Length*.5f);
             Pulses->Add(State,Tint,Start+Inset,End-Inset,FVector::ZeroVector,Length,Width,
                         Glow*Gain,Travel,0,false,false,true,FVector::ZeroVector,true);
-            if(!OverridePack && !bMeleeWeapon && !Suppressed && bCanRenderFX)
-                NiagaraFX->SpawnTracer(State,Start,End,Tint,Fan?0.48f:0.72f,Reduced);
         }
     }else if(Type==EPath::Contact){
         const float Reach=FMath::Min(Distance,135.f);
@@ -750,7 +757,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         // Incandescent molten spark shower on metal/wall bounce.
         if(!Reduced){
             N.FindBestAxisVectors(A,B);
-            const int32 SparkCount=Item->Form==EForm::Bloom?12:5;
+            // Nine flak shards can strike together. Keep an even spread of
+            // both colors at every contact and leave room for other impacts.
+            const int32 SparkCount=Item->Form==EForm::Bloom?8:5;
             for(int32 I=0;I<SparkCount;++I){
                 const double Ang=UE_TWO_PI*(I+FMath::FRand()*.6)/SparkCount;
                 const double Reach=Item->Form==EForm::Bloom?FMath::FRandRange(28.,72.):FMath::FRandRange(18.,44.);
@@ -835,6 +844,9 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Conversion/CircuitMode.h"
+#include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaSaltSurfacesTest,"ModArena.Salt.SurfaceImpacts",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
 bool FArenaSaltSurfacesTest::RunTest(const FString&)
@@ -928,6 +940,143 @@ bool FArenaSaltSurfacesTest::RunTest(const FString&)
     TestTrue(TEXT("Tracer restores original shape"),Cloud.Marks[0].Shape->GetStaticMesh()==State->Sphere);
     Cloud.Update(0,true);
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseFireTest,"ModArena.Gear.PulseFire",
+    EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaPulseFireTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Pulse world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    auto* Pool=State?State->FindComponentByClass<UArenaGearPool>():nullptr;
+    if(!TestTrue(TEXT("Live DM presentation"),Pool && PC && Hero && Card && State->Block)) return false;
+    if(FApp::CanEverRender() && !GUsingNullRHI){
+        Pool->NiagaraFX=MakeShared<FArenaNiagaraPool>();
+        Pool->NiagaraFX->EnsureAssets();
+        TestTrue(TEXT("Legacy launch systems available for regression test"),
+            Pool->NiagaraFX->HasAsset(FArenaNiagaraPool::EKind::Muzzle) &&
+            Pool->NiagaraFX->HasAsset(FArenaNiagaraPool::EKind::Tracer));
+    }
+    PC->Possess(Hero);
+    Card->SetPlayerId(1);
+    Hero->SetPlayerState(Card);
+    Hero->Volume=0.f;
+    State->bFromLobby=true;
+    State->Ready=true;
+    auto* Held=NewObject<UProceduralMeshComponent>(Hero);
+    Pool->BotActions.SetNum(1);
+    Pool->BotStyles.Add(0);
+    auto& Flash=Pool->BotFlashes.AddDefaulted_GetRef();
+    Flash.Bind(Held,ArenaCatalog::EForm::Pulse);
+    if(!TestTrue(TEXT("Mounted bot flash"),Flash.Section!=INDEX_NONE)) return false;
+    // Use the same call as ResolveCore. PreviewPulse supplies a catalog override
+    // which bypasses live emitters and masked the original regression.
+    const FVector Start(0,0,160),End(1100,270,195);
+    const FVector Axis=(End-Start).GetSafeNormal();
+    FHitResult Miss;
+    for(int32 Setting:{0,1,2}){
+        Hero->bReduced=Setting==1;
+        Hero->EffectsPreset=Setting==2?0:1;
+        Pool->PresentAction(Start,1,0,false);
+        Pool->PresentAction(Start,AArenaState::BotId(0),1,false);
+        TestEqual(TEXT("No replay for owner or switched slot"),Flash.Remaining,0.f);
+        for(int32 Shot=0;Shot<8;++Shot){
+            Pool->PresentAction(Start,AArenaState::BotId(0),0,Shot==7);
+            Flash.Advance(Held,.025f,true);
+            TestEqual(TEXT("Muted observer sees only full FX"),Held->IsMeshSectionVisible(Flash.Section),Setting==0);
+            Flash.Advance(Held,.075f,true);
+            TestFalse(TEXT("Held flash ends after 25 ms"),Held->IsMeshSectionVisible(Flash.Section));
+            Pool->PresentPulse(Hero,Start,End,FVector::ZeroVector,Shot==7,0,false,&Miss);
+            if(!TestTrue(TEXT("Only one glint per shot, no world emitters"),Pool->Pulses &&
+                Pool->Pulses->Active==1 && Pool->NiagaraFX && Pool->NiagaraFX->Entries.IsEmpty())) return false;
+            const auto& Mark=Pool->Pulses->Marks[0];
+            TestTrue(TEXT("Glint stays on the resolved ray and ends at the hit"),
+                Mark.Bullet && !Mark.Span && !Mark.Puff && !Mark.Shape->IsCollisionEnabled() &&
+                Mark.Begin.Equals(Start+Axis*(72.+Mark.Length*.5),.01) &&
+                Mark.End.Equals(End-Axis*(Mark.Length*.5),.01) && Mark.Duration<.1f &&
+                FMath::IsNearlyEqual(Mark.Glow,.68f*(Setting?.35f:1.f)));
+            for(int32 Frame=0;Frame<6;++Frame) Pool->UpdatePulseArt(1.f/60,false);
+            TestEqual(TEXT("Retired before next carbine shot"),Pool->Pulses->Active,0);
+        }
+        Pool->ShowPulse(Start,End,-Axis,0,false,nullptr,false,EArenaImpactSurface::Metal);
+        TestEqual(TEXT("Only full effects add two metal chips"),Pool->Pulses->Active,Setting?1:3);
+        for(const auto& Mark:Pool->Pulses->Marks)
+            if(Mark.Age<Mark.Duration && !Mark.Bullet)
+                TestTrue(TEXT("Sparks originate at metal contact"),Mark.Glow>1.f && Mark.Begin.Equals(End-Axis*2.,.01));
+        Pool->UpdatePulseArt(0,true);
+    }
+    Hero->EffectsPreset=1;
+    Hero->bReduced=false;
+    auto* Remote=World->SpawnActor<ARelayRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* RemoteCard=World->SpawnActor<AArenaPlayer>();
+    auto* Gear=Remote?Remote->FindComponentByClass<UArenaGear>():nullptr;
+    if(!TestTrue(TEXT("Remote loadout"),RemoteCard && Gear)) return false;
+    RemoteCard->SetPlayerId(2);
+    Remote->SetPlayerState(RemoteCard);
+    State->AddPlayerState(RemoteCard);
+    World->SetGameState(State);
+    Remote->Health=100;
+    auto CheckShot=[&](uint8 Slot){
+        Gear->Equipped=Slot;
+        Gear->UpdatePresentation(Remote,State,.1f);
+        const uint32 Before=Gear->ShotSequence();
+        Pool->PresentAction(Start,2,Slot,true);
+        TestEqual(TEXT("One accepted remote alternate"),Gear->ShotSequence(),Before+1);
+        TestTrue(TEXT("Alternate bullet fires at the mounted muzzle"),Gear->RemoteFlashTime()>0.f);
+    };
+    CheckShot(0); // Pulse
+    Hero->bReduced=true;
+    Gear->UpdatePresentation(Remote,State,.1f);
+    const uint32 ReducedBefore=Gear->ShotSequence();
+    Pool->PresentAction(Start,2,0,false);
+    TestEqual(TEXT("Reduced observer skips remote cycle"),Gear->ShotSequence(),ReducedBefore);
+    TestEqual(TEXT("Reduced observer skips remote flash"),Gear->RemoteFlashTime(),0.f);
+    Hero->bReduced=false;
+    CheckShot(1); // Tide
+    CheckShot(2); // Nova
+    State->GameModeClass=ACircuitMode::StaticClass();
+    CheckShot(CircuitPlay::Needle);
+    // The Circuit network exercise delivers all nine flak contacts and a
+    // Nexus orb in the same frame. Count the fallback marks with NullRHI too.
+    for(bool Reduced:{false,true}){
+        Hero->bReduced=Reduced;
+        for(int32 Lane=0;Lane<CircuitPlay::Rule(CircuitPlay::Bloom).Count;++Lane){
+            const FVector At=End+FVector(0.,Lane*48.,0.);
+            const int32 Previous=Pool->Pulses->Active;
+            Pool->ShowPulse(At-Axis*10.,At,-Axis,CircuitPlay::Bloom,false,nullptr,true);
+            TestTrue(TEXT("Each ricochet retains its own full-FX spray"),
+                Reduced?Pool->Pulses->Active==Previous:Pool->Pulses->Active>Previous);
+        }
+        Pool->ShowPulse(End-Axis*10.,End,-Axis,CircuitPlay::Nexus,true);
+        TestTrue(TEXT("Combined Circuit impacts stay within the delivery budget"),Pool->Pulses->Marks.Num()<=96);
+        Pool->UpdatePulseArt(0,true);
+    }
+    Hero->bReduced=false;
+    State->GameModeClass=ARelayMode::StaticClass();
+    Remote->RelayRole=Relay::Mender;
+    Remote->RelayWeaponSlot=1;
+    Gear->UpdatePresentation(Remote,State,.1f);
+    const auto* Tool=Gear->HeldFor(uint8(ArenaCatalog::EForm::Mender));
+    if(!TestTrue(TEXT("Mounted injector"),Tool && Tool->ComponentHasTag(TEXT("ArenaForm.injector")))) return false;
+    const uint32 Before=Gear->ShotSequence();
+    Pool->PresentAction(Start,2,Relay::Mender,false);
+    TestEqual(TEXT("Stale primary cue cannot cycle injector"),Gear->ShotSequence(),Before);
+    Pool->PresentAction(Start,2,Relay::Count+4,false);
+    TestEqual(TEXT("Injector uses its own cue"),Gear->ShotSequence(),Before+1);
+    TestEqual(TEXT("Injector has no flash"),Gear->RemoteFlashTime(),0.f);
+    Remote->RelayWeaponSlot=0;
+    Gear->UpdatePresentation(Remote,State,.1f);
+    Pool->PresentAction(Start,2,Relay::Count+4,false);
+    TestEqual(TEXT("Stale injector cue cannot cycle primary"),Gear->ShotSequence(),Before+1);
+    Pool->PresentAction(Start,2,Relay::Mender,false);
+    TestEqual(TEXT("Restored primary uses its own cue"),Gear->ShotSequence(),Before+2);
+    return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaPulseArtTest,"ModArena.Gear.PulseArt",

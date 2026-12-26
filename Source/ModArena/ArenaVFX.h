@@ -118,7 +118,8 @@ struct MODARENA_API FArenaNiagaraPool
     void SpawnAbilityPulse(AArenaState* State, const FVector& At, const FVector& TargetOrDir, const FLinearColor& Tint, float Scale, FName KindTag, bool Reduced);
     void StampScorch(AArenaState* State, FVector At, FVector Normal, float Radius=62.f);
     void SpawnAmmoBurst(AArenaState* State, FVector At, FVector Normal, ArenaTimbre::EBlast Kind, bool Reduced);
-    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced, float SoundScale=1.f);
+    void SpawnBlast(AArenaState* State, const FVector& At, const FLinearColor& Tint, float Scale, bool Reduced,
+                    float SoundScale=1.f, ArenaTimbre::EBlast SoundKind=ArenaTimbre::EBlast::Standard);
     void SpawnShockwave(AArenaState* State, const FVector& At, const FLinearColor& Tint, float MaxRadiusCm, float Duration, bool bDoubleRing, bool Reduced, FVector SurfaceNormal = FVector::ZeroVector);
     void SpawnBlastDust(AArenaState* State,FVector At,FVector Normal,bool Rocket);
     void SpawnSmokePuff(AArenaState* State, const FVector& At, const FVector& DriftDir, const FLinearColor& Tint, float Scale, bool Reduced, bool BlastDust=false);

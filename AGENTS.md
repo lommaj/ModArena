@@ -1,5 +1,11 @@
 # ModArena reviews
 
+## Visual direction
+
+For new or visually redesigned assets, follow [ModArena visual direction](Docs/VisualDirection.md) and use the shared `game-art-direction` skill when available. Generate the design from actual references before modeling. Use Codex image generation or Nano Banana 3 in the Antigravity console when available. Review the chosen matched views independently before construction. Reserve the integrated forearm mount for Instagib Lance. Preserve the approved space backgrounds. Keep reference images and review media outside Git.
+
+## Gameplay previews
+
 For substantial visual milestones, use `$modarena-preview` and link one local MP4. For the lab, run `.\Tools\PreviewLab.ps1` on the tested build. Show the changed behavior. Skip GIFs, uploads and frame-by-frame inspection. For nonvisual changes report the relevant test result.
 
 For phone playback, share the compact MP4 by default. Run `./Tools/ExportPhonePreview.ps1 -Source <finished.mp4>` with PowerShell 7.4 or later. It writes a verified copy under `Phone` next to the original, targeting under 3 MB per clip.

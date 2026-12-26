@@ -24,6 +24,15 @@ bool Visible(const AArenaState* S)
 }
 }
 
+void FArenaHeldFlash::Advance(UProceduralMeshComponent* Part,float Dt,bool Visible)
+{
+    if(!Part || Section==INDEX_NONE) return;
+    const bool Show=Remaining>0.f && Visible;
+    if(Part->IsMeshSectionVisible(Section)!=Show)
+        Part->SetMeshSectionVisible(Section,Show);
+    Remaining=FMath::Max(0.f,Remaining-Dt);
+}
+
 void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt)
 {
     if(!State || (!State->bFromLobby && !Attachment.IsValid() && !Watching)) return;
@@ -36,7 +45,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if((Field && Field->bFeigning) || !ArenaWear::Visible(State) || !Hero->Scorecard() || (!Hero->Frozen && Hero->Health<=0) ||
        !Rig || !Rig->GetSkeletalMeshAsset() || Rig->IsSimulatingPhysics()){
         ArenaWear::Remove(Attachment);
-        FlashLeft=0.f;
+        HeldFlash={};
         return;
     }
     const bool Mask=Field && Field->RelayRole==Relay::Spy && Field->DisguiseTeam>=0 && Field->DisguiseRole<Relay::Count;
@@ -50,7 +59,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         Attachment=AttachArenaCore(State,Rig,Equipped,Kit);
         Worn=Visual;
         HeldAction.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
-        BuildHeldFlash();
+        HeldFlash.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
     }
     float Progress=0;
     if(auto* Salt=Cast<ASaltRunner>(Hero); Salt && Attachment.IsValid()){
@@ -62,12 +71,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     HeldAction.Advance(Dt,Progress);
     if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))
         HeldAction.Spin(Dt,Field->SpinFraction());
-    if(Attachment.IsValid() && FlashSection!=INDEX_NONE){
-        const bool Show=FlashLeft>0.f && !Viewed;
-        if(Attachment->IsMeshSectionVisible(FlashSection)!=Show)
-            Attachment->SetMeshSectionVisible(FlashSection,Show);
-        FlashLeft=FMath::Max(0.f,FlashLeft-Dt);
-    }
+    HeldFlash.Advance(Attachment.Get(),Dt,!Viewed);
 }
 
 void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
@@ -79,6 +83,7 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
     for(int32 I=Num;I<BotItems.Num();++I) ArenaWear::Remove(BotItems[I]);
     BotItems.SetNum(Num);
     BotActions.SetNum(Num);
+    BotFlashes.SetNum(Num);
     BotStyles.SetNumZeroed(Num);
     for(int32 I=0;I<Num;++I){
         auto* Bot=Rigs[I].Get();
@@ -95,8 +100,11 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
         if(!Part.IsValid()){
             Part=AttachArenaCore(State,Rig,Style,0);
             BotStyles[I]=Style;
-            BotActions[I].Bind(Part.Get(),ArenaCatalog::View(State,Style,0).Form);
+            const auto Form=ArenaCatalog::View(State,Style,0).Form;
+            BotActions[I].Bind(Part.Get(),Form);
+            BotFlashes[I].Bind(Part.Get(),Form);
         }
         BotActions[I].Advance(Dt);
+        BotFlashes[I].Advance(Part.Get(),Dt,true);
     }
 }
