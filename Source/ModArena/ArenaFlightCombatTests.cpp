@@ -136,6 +136,8 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
     Check(TEXT("Wisp"),Wisp,false,95,1);
     Check(TEXT("Crown"),Crown,false,250,1);
     Check(TEXT("Crown guided"),Crown,true,250,1);
+    Check(TEXT("Translocator intercepted"),Translocator,false,1,1);
+    TestFalse(TEXT("Direct pawn contact retires the beacon"),State->HasDeployedBeacon(1));
     for(uint8 Slot:{uint8(Bloom),uint8(Wisp)}){
         Reset();
         Target->SetActorLocation(Start+Aim*160.);
@@ -163,6 +165,14 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
     Box->SetCollisionResponseToAllChannels(ECR_Block);
     Wall->SetRootComponent(Box);
     Box->RegisterComponent();
+#if WITH_EDITOR
+    Wall->SetActorLocation(Start+Aim*145.);
+    Target->SetActorLocation(Start+Aim*400.);
+    HammerArt->ClearTransientFX();
+    Fire(ImpactHammer);
+    TestEqual(TEXT("One mark for a wall jump"),HammerArt->ActivePulseMarksForTest(),1);
+    HammerArt->ClearTransientFX();
+#endif
     Wall->SetActorLocation(Start+Aim*200.);
     Target->SetActorLocation(Start+Aim*270.);
     Fire(Vault);

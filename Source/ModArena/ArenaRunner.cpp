@@ -964,7 +964,18 @@ void AArenaRunner::Tick(float Dt)
     // Menus, frozen rounds, respawns, shopping and spectators must all
     // leave the camera at the player's saved field of view.
     bool AcceptedLook=false;
+    const int32 PreviousBio=CircuitTrigger.BioChargeCount;
+    bool HoldingBio=false;
     ON_SCOPE_EXIT {
+        // A menu, loss of control or switch (including directly to Wisp)
+        // cancels the held glob. Never discharge it upon resuming play.
+        if(!HoldingBio && CircuitTrigger.BioChargeCount){
+            CircuitTrigger.BioChargeCount=0;
+            CircuitTrigger.BioChargeSec=0.f;
+        }
+        if(PreviousBio!=CircuitTrigger.BioChargeCount)
+            if(auto* BioGear=FindComponentByClass<UArenaGear>())
+                BioGear->PublishVaultHold(uint8(CircuitTrigger.BioChargeCount));
         if(!AcceptedLook) WeaponFocus.Reset();
         if(State->bFromLobby && !bPractice && !bSessionTest) UpdateViewModel(State,Dt);
     };
@@ -1170,7 +1181,7 @@ void AArenaRunner::Tick(float Dt)
     const bool Right=Input.bSecondaryHeld;
     // Needle still sends the alternate firing command. Only its local lens
     // uses the same hold-to-zoom camera as the base arena.
-    const auto* CircuitGear=bCircuit?FindComponentByClass<UArenaGear>():nullptr;
+    auto* CircuitGear=bCircuit?FindComponentByClass<UArenaGear>():nullptr;
     const bool NeedleZoom=CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Needle;
     auto* RolePawn=Cast<ARelayRunner>(this);
     const bool Rifle=RolePawn && RolePawn->RelayRole==Relay::Kite;
@@ -1396,11 +1407,13 @@ void AArenaRunner::Tick(float Dt)
                 if(!bStableView && !bReduced && EffectsPreset!=0) RecoilPitchVel+=FMath::Min(18.f,9.f+FireBio*1.8f);
                 LocalPulsePeriod=UArenaGear::Delay(this,true);
                 NextPulse=LocalPulsePeriod;
+                if(GetNetMode()==NM_Client){
+                    CircuitGear->ShowVaultRelease(FireBio);
+                    if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,true);
+                }
                 ServerCircuitVolley(CircuitPlay::Vault,true,FireBio);
-            }
+            }else HoldingBio=CircuitTrigger.BioChargeCount>0;
             return;
-        }else if(CircuitTrigger.BioChargeCount>0 && ActiveSlot!=CircuitPlay::Vault){
-            CircuitTrigger.Reset(ActiveSlot);
         }
     }
     const bool Secondary=Rifle?PC->IsInputKeyDown(EKeys::Z):(!NeedleZoom && ((Use==ArenaAim::EMode::Alternate && Right) || Utility));
@@ -1435,6 +1448,10 @@ void AArenaRunner::Tick(float Dt)
             float KickDeg=Tactical?0.75f*Handling.Kick:0.65f;
             if(bCircuit && CircuitGear){
                 switch(CircuitGear->DisplaySlot()){
+                case CircuitPlay::Chorus:
+                    if(Heavy) ChorusBeamFrame=GFrameCounter;
+                    KickTrauma=0.22f; KickDeg=0.8f;
+                    break;
                 case CircuitPlay::Bloom: KickTrauma=Heavy?0.60f:0.55f; KickDeg=Heavy?3.1f:2.8f; break;
                 case CircuitPlay::Crown: KickTrauma=0.68f; KickDeg=3.4f; break;
                 case CircuitPlay::Wisp:  KickTrauma=0.48f; KickDeg=2.2f; break;
@@ -1456,8 +1473,11 @@ void AArenaRunner::Tick(float Dt)
         }
         LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
-        if(GetNetMode()==NM_Client)
+        if(GetNetMode()==NM_Client){
+            if(CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Vault && CircuitGear->Charges(CircuitPlay::Vault)>0)
+                CircuitGear->ShowVaultRelease(1);
             if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()) Pool->PredictLocalAction(this,Heavy);
+        }
         if(Salt && !Blade && !Heavy && !HasAuthority())
             Salt->Spray.Fire(View.Vector(),GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
         ServerPulse(Heavy);

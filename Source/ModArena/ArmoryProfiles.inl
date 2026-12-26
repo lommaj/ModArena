@@ -15,7 +15,7 @@ case EForm::Surge: return {1, 45.0, 0.29, FVector(0, 0, -1.18), FLinearColor(1.0
 case EForm::Duet: return {0, 3.0, 0.18, FVector(0, 0, 0), FLinearColor(0.13287f, 1.00000f, 0.79130f), false};
 case EForm::Loop: return {1, 60.0, 0.345, FVector(0, 0, -0.28), FLinearColor(0.91310f, 0.03190f, 0.18447f), false};
 case EForm::Vault: return {1, 60.0, 0.43, FVector(0, 0, -1.62), FLinearColor(0.46208f, 0.98225f, 0.06301f), false};
-case EForm::Chorus: return {1, 90.0, 0.185, FVector(0, 0, -2.22), FLinearColor(1.00000f, 0.31855f, 0.08650f), false};
+case EForm::Chorus: return {1, 90.0, 0.185, FVector(29, 0, -2.22), FLinearColor(.086f,1.f,.47f), false};
 case EForm::Needle: return {0, 5.8, 0.62, FVector(0, 0, 0), FLinearColor(0.46778f, 0.29614f, 1.00000f), true};
 case EForm::Nexus: return {0, 3.6, 0.42, FVector(0, 0, 0), FLinearColor(0.09759f, 0.41789f, 1.00000f), false};
 case EForm::Bloom: return {0, 4.6, 0.47, FVector(0, 0, 0), FLinearColor(1.00000f, 0.43966f, 0.01938f), false};

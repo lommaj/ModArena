@@ -345,6 +345,7 @@ void UArenaGear::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     DOREPLIFETIME_CONDITION(UArenaGear,Inventory,COND_OwnerOnly);
     DOREPLIFETIME(UArenaGear,Equipped);
     DOREPLIFETIME(UArenaGear,bDualWield);
+    DOREPLIFETIME_CONDITION(UArenaGear,VaultState,COND_SkipOwner);
 }
 
 bool UArenaGear::GrantDualDuet()
@@ -388,7 +389,11 @@ void UArenaGear::ReceiveInventory()
 {
     if(Local.Life!=Inventory.Life){
         RequestId=Inventory.Ack;
+        VaultState=0;
+        VaultExpiry=NextVaultHold=0.;
         if(auto* P=Cast<AArenaRunner>(GetOwner())){
+            P->CircuitTrigger.BioChargeCount=0;
+            P->CircuitTrigger.BioChargeSec=0.f;
             P->NextPulse=0;
             P->Flash=0;
         }
@@ -628,6 +633,70 @@ bool UArenaGear::Grant(uint8 Slot)
     return true;
 }
 
+uint8 UArenaGear::VaultReadout() const
+{
+    const auto* Hero=Cast<AArenaRunner>(GetOwner());
+    if(!Hero || Hero->Health<=0 || Hero->Frozen) return 0;
+    const bool Own=Hero->IsLocallyControlled() && Hero->IsPlayerControlled();
+    if((Own?DisplaySlot():Equipped)!=CircuitPlay::Vault) return 0;
+    if(Own){
+        if(Hero->CircuitTrigger.BioChargeCount>0) return uint8(Hero->CircuitTrigger.BioChargeCount);
+        if(VaultState<VaultReleased) return 0;
+    }
+    return VaultState>=VaultReleased?VaultState-VaultReleased:VaultState;
+}
+
+void UArenaGear::PublishVaultHold(uint8 Count)
+{
+    // One reliable transition per change, including cancellation. The owner
+    // already reads the local trigger and needs no round trip.
+    if(Local.Life && GetOwner()->GetNetMode()!=NM_Standalone) ServerVaultHold(Count,Local.Life);
+}
+
+void UArenaGear::ServerVaultHold_Implementation(uint8 Count,uint32 Life)
+{
+    constexpr uint8 Slot=CircuitPlay::Vault;
+    if(!Life || Life!=Inventory.Life || Equipped!=Slot || Inventory.Selected!=Slot ||
+       Count>=CircuitPlay::FTriggerState::MaxBioCharge || VaultState>=VaultReleased || Count==VaultState) return;
+    auto* Hero=Cast<AArenaRunner>(GetOwner());
+    const auto* State=GetWorld()->GetGameState<AArenaState>();
+    const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
+    if(!Hero || !Hero->HasAuthority() || !Hero->IsPlayerControlled() || !ArenaCatalog::IsCircuit(State) ||
+       !ArenaGear::Eligible(Hero,State) || !ArenaGear::SlotAllowed(State,Slot) ||
+       (Mode && (Mode->Match!=State || !Mode->Players.Contains(Hero) || !Mode->AllowContact(Hero)))) return;
+    const double Now=GetWorld()->GetTimeSeconds();
+    if(Count){
+        // Cap levels auto-fire and must come from an accepted volley.
+        if(Count>=2*Charges(Slot) || Count<VaultState || Now<NextVaultHold) return;
+        NextVaultHold=Now+.5*CircuitPlay::FTriggerState::BioChargeIntervalSec;
+        VaultExpiry=Now+2.*CircuitPlay::FTriggerState::BioChargeIntervalSec;
+    }
+    VaultState=Count;
+    Hero->ForceNetUpdate();
+}
+
+void UArenaGear::ShowVaultRelease(uint8 Count)
+{
+    const bool Authority=GetOwner()->HasAuthority();
+    if(!Count || Count>CircuitPlay::FTriggerState::MaxBioCharge ||
+       (Authority?Equipped:DisplaySlot())!=CircuitPlay::Vault) return;
+    // Cap and manual release clear the input counter in the same tick.
+    // Remember that exact level briefly, even on the last unit of ammo.
+    VaultState=VaultReleased+Count;
+    VaultExpiry=GetWorld()->GetTimeSeconds()+.18;
+    if(Authority) GetOwner()->ForceNetUpdate();
+}
+
+void UArenaGear::ExpireVault(const AArenaRunner* Hero,const AArenaState* State)
+{
+    const bool Authority=Hero->HasAuthority();
+    if((Authority?Equipped:DisplaySlot())==CircuitPlay::Vault && ArenaCatalog::IsCircuit(State) &&
+       Hero->Health>0 && !Hero->Frozen && State->Winner<0 && !State->bLobbyOpen && State->Warmup<=0 &&
+       GetWorld()->GetTimeSeconds()<VaultExpiry) return;
+    VaultState=0;
+    if(Authority) GetOwner()->ForceNetUpdate();
+}
+
 void UArenaGear::ServerSelect_Implementation(uint8 Slot,uint32 Life,uint32 Request)
 {
     if(Life!=Inventory.Life || Request<=Inventory.Ack) return;
@@ -637,6 +706,7 @@ void UArenaGear::ServerSelect_Implementation(uint8 Slot,uint32 Life,uint32 Reque
         ArenaGear::Choose(Inventory,Slot);
     Inventory.Ack=Request;
     Equipped=Inventory.Selected;
+    if(Equipped!=CircuitPlay::Vault) VaultState=0;
     if(Hero && Hero->IsLocallyControlled()) ReceiveInventory();
     GetOwner()->ForceNetUpdate();
 }
@@ -645,6 +715,8 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
 {
     Super::TickComponent(Dt,Type,Fn);
     auto* Hero=Cast<AArenaRunner>(GetOwner());
+    if(Hero && VaultState && (Hero->HasAuthority() || Hero->IsLocallyControlled()))
+        ExpireVault(Hero,GetWorld()->GetGameState<AArenaState>());
     if(Hero && Hero->GetNetMode()!=NM_DedicatedServer)
         UpdatePresentation(Hero,GetWorld()->GetGameState<AArenaState>(),Dt);
     if(!Hero || !Hero->IsLocallyControlled()) return;

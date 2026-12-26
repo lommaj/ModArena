@@ -103,6 +103,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Crown:
     case EForm::Warden:
     case EForm::ImpactHammer:
+    case EForm::Vault:
     case EForm::Minigun:
     case EForm::Flamethrower:
     case EForm::Incendiary:
@@ -123,7 +124,6 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Chime:
     case EForm::SaltPrism:
     case EForm::Loop:
-    case EForm::Vault:
     case EForm::Chorus:
     case EForm::Needle:
     case EForm::Nexus:
@@ -242,7 +242,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Comet) return FVector(3.3,-.1,3.46);
     if (Form==ArenaCatalog::EForm::Vortex) return FVector(6.,-1.4,2.8);
     if (Form==ArenaCatalog::EForm::Translocator) return FVector(-1.34,-1.48,4.875);
-    if (Form==ArenaCatalog::EForm::ImpactHammer) return FVector(.85,-1.35,3.3);
+    if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
+    if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
     // with index_03 trigger tip at (+5.62, +0.78, -12.52).

@@ -174,8 +174,16 @@ FFraming Framing(EForm Form,double Aspect)
         // Dedicated 1P two-handed SK_Glove_L forend support for all UT99 rifles/heavy cannons (Duet/Translocator stay 1H).
         switch(Form){
         case EForm::Loop:         Out.Support={23.,-2.6,-4.2}; break;
-        case EForm::Vault:        Out.Support={23.,-2.4,-4.4}; break;
-        case EForm::Chorus:       Out.Support={24.,-2.2,-4.0}; break;
+        case EForm::Vault:
+            Out.Support={18.6,-.77,-10.65};
+            Out.Offset={6.8,3.7+4.5*Wide,-.97+.5*Wide};
+            Out.Tilt={-3.4,-12.5,13.};
+            break;
+        case EForm::Chorus:
+            Out.Support={28.35,-.745,-15.397};
+            Out.Offset={7.,.9+4.4*Wide,-1.35+1.5*Wide};
+            Out.Tilt={-1.8,-14.5,1.};
+            break;
         case EForm::Needle:       Out.Support={28.,-1.8,-3.2}; break;
         case EForm::Nexus:        Out.Support={25.,-2.0,-3.6}; break;
         case EForm::Bloom:        Out.Support={22.,-3.4,-4.8}; break;
@@ -1282,8 +1290,9 @@ struct FArenaViewModel
         Inputs.Air=Air;
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
-        // Keep the Flux hand rigidly on the moving housing during jumps.
-        if(Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator){
+        // Keep the fitted wrist on the housing through jumps and equip motion.
+        if(Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
+           Form==ArenaCatalog::EForm::Chorus){
             Inputs.Run=Inputs.Air=0.f;
             Inputs.Reveal=1.f;
         }
@@ -1416,7 +1425,7 @@ struct FArenaViewModel
             PalmRef={-0.7,0.5,-12.4};
             BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
             break;
-        case EForm::Vortex: case EForm::ImpactHammer:
+        case EForm::Vortex: case EForm::ImpactHammer: case EForm::Vault:
             PalmRef={-.8,.5,-12.6};
             BaseWrist={5.74-1.4*Handling.Pressure,11.55+.03*Handling.Pressure,-33.29-.4*Handling.Pressure};
             break;
@@ -1425,14 +1434,18 @@ struct FArenaViewModel
             BaseWrist={-5.-1.2*Handling.Pressure,31.,-80.+2.4*Handling.Pressure};
             break;
         case EForm::Beam:
-        case EForm::Vault: case EForm::Bloom: case EForm::Wisp:
+        case EForm::Bloom: case EForm::Wisp:
         case EForm::Crown: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
         case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
             break;
+        case EForm::Chorus:
+            PalmRef={0.,0.,-12.6};
+            BaseWrist={-17.24-1.4*Handling.Pressure,18.65,-77.2+2.4*Handling.Pressure};
+            break;
         case EForm::Needle: case EForm::Nexus:
-        case EForm::Chorus: case EForm::Pulse: case EForm::Tide:
+        case EForm::Pulse: case EForm::Tide:
         case EForm::Nova: case EForm::Loop: case EForm::Frost:
         case EForm::Surge: case EForm::Courier: case EForm::Mender: case EForm::Kite:
             PalmRef={-0.8,0.5,-12.6};
@@ -1448,7 +1461,10 @@ struct FArenaViewModel
             break;
         default: break;
         }
-        const FQuat Wrist=Parent.GetRotation().Inverse()*BaseWrist.Quaternion();
+        // The Chorus support pad sits immediately below the turning collar.
+        // Lock its fitted wrist to the stock, including during recoil.
+        const FQuat Reference=Form==EForm::Chorus?FRotator(.2,-20.,-14.).Quaternion():Parent.GetRotation();
+        const FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
         const FVector HandScale=bSupportIsLeft?FVector::OneVector:FVector(1,-1,1);
         const FVector Mirror(1,-1,1);
@@ -1927,8 +1943,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // With Haste, two consecutive frames can each carry a fresh Pulse
     // discharge. Testing only the rising edge would lose the second stroke.
     const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):
-        Entry.Form==EForm::Flux?Trigger:
-        ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc) && Trigger) || Flash>Model.PreviousFlash+.0001f);
+        (Entry.Form==EForm::Flux || Entry.Form==EForm::Vault)?Trigger:
+        ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc || Entry.Form==EForm::Chorus) && Trigger) ||
+        Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
         GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
@@ -1939,7 +1956,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Interval=FMath::Min(Interval,NextPulse);
         const bool HeavyTurn=Entry.Form==EForm::Flux &&
             (Watched?(Gear && Gear->RemoteFluxHeavy()):FluxHeavyFrame==GFrameCounter);
-        Model.Mechanism.Fire(Interval,true,HeavyTurn);
+        const bool BothBanks=Entry.Form==EForm::Chorus &&
+            (Watched?(Gear && Gear->RemoteChorusBeam()):ChorusBeamFrame==GFrameCounter);
+        Model.Mechanism.Fire(Interval,true,HeavyTurn || BothBanks);
         Model.CycleFrame=GFrameCounter;
     }
     const float ChamberPulse=Model.Mechanism.Advance(Dt,ReloadPhase,FullMotion);
@@ -2048,7 +2067,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             Level=ArenaView::FMechanism::ChargeLevel(ReadyLevel);
         }
-        Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
+        if(Model.Form!=EForm::Chorus) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Model.Form==EForm::Vault?
+            ArenaView::FMechanism::VaultSignal(Gear?Gear->VaultReadout():0):Accent*Level);
         // Channel two only lights the local weapon and hands. Reuse the fill
         // instead of spawning a world light for every discharge.
         if(auto* Fill=Model.PrivateFill.Get()){
@@ -2279,6 +2299,127 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
 
 #include "Conversion/CircuitMode.h"
 #include "Conversion/CircuitPlay.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaVaultCueTest,"ModArena.Gear.VaultCue",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaVaultCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Shooter=World->SpawnActor<AArenaRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Own=Viewer?Viewer->FindComponentByClass<UArenaGear>():nullptr;
+    auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+    if(!State || !PC || !Local || !Other || !Own || !Gear || !State->Alloy) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ACircuitMode::StaticClass();
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Playlist=TEXT("DM");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Other->SetPlayerId(2);
+    Shooter->SetPlayerState(Other);
+    State->AddPlayerState(Other);
+    Shooter->Health=Viewer->Health=100;
+    State->Layout=TEXT("PumpHouse");
+    State->Warmup=0;
+    Viewer->Volume=0.f;
+    Viewer->bReduced=Viewer->bStableView=false;
+    Viewer->EffectsPreset=1;
+    auto* Pool=State->FindComponentByClass<UArenaGearPool>();
+    constexpr uint8 Slot=CircuitPlay::Vault;
+    Own->Inventory.Life=3;
+    Own->Inventory.Selected=Own->Equipped=Gear->Equipped=Slot;
+    Own->Inventory.Owned|=1<<Slot;
+    Own->Inventory.Charge[Slot]=3;
+    Own->ReceiveInventory();
+    auto Reads=[](UMaterialInstanceDynamic* Meter,int32 Count){
+        return Meter && Meter->K2_GetVectorParameterValue(TEXT("Signal")).Equals(FLinearColor(float(Count),0,0));
+    };
+    Viewer->UpdateViewModel(State,.01f);
+    auto* First=Viewer->ViewModel.Get();
+    if(!TestTrue(TEXT("Idle Vault meter"),Pool && First && First->Mechanism.VaultMeter &&
+        First->Mechanism.Part.IsValid() && Reads(First->Trim.Get(),0))) return false;
+    Own->ServerVaultHold_Implementation(1,2);
+    Own->ServerVaultHold_Implementation(5,3);
+    TestTrue(TEXT("Old life and manufactured release rejected"),Own->VaultState==0);
+    Own->ServerVaultHold_Implementation(1,3);
+    Own->ServerVaultHold_Implementation(2,3);
+    TestTrue(TEXT("Rapid transition ignored"),Own->VaultState==1);
+    Own->ServerVaultHold_Implementation(0,3);
+    TestTrue(TEXT("Cancellation clears immediately"),Own->VaultState==0);
+    for(int32 Ammo:{1,2,3}){
+        const int32 Cap=FMath::Min(2*Ammo,5);
+        Own->Inventory.Charge[Slot]=uint8(Ammo);
+        for(int32 N=1;N<Cap;++N){
+            Own->NextVaultHold=0.;
+            Own->ServerVaultHold_Implementation(uint8(N),3);
+            Viewer->CircuitTrigger.BioChargeCount=N;
+            Viewer->UpdateViewModel(State,.01f);
+            TestTrue(TEXT("Local count and accepted hold match"),Own->VaultState==N && Reads(First->Trim.Get(),N));
+        }
+        Own->NextVaultHold=0.;
+        Own->ServerVaultHold_Implementation(uint8(Cap),3);
+        TestTrue(TEXT("Ammo cap cannot be sent as hold"),Own->VaultState==Cap-1);
+        Viewer->CircuitTrigger.BioChargeCount=0;
+        Own->Inventory.Charge[Slot]=0;
+        Own->ShowVaultRelease(uint8(Cap));
+        Own->ServerVaultHold_Implementation(0,3);
+        Viewer->UpdateViewModel(State,.01f);
+        TestTrue(TEXT("Release survives counter reset and final ammo spend"),Reads(First->Trim.Get(),Cap));
+        Own->VaultExpiry=0.;
+        Own->ExpireVault(Viewer,State);
+        TestTrue(TEXT("Release clears on timeout"),Own->VaultState==0);
+    }
+    Own->Equipped=CircuitPlay::Duet;
+    Own->Inventory.Charge[Slot]=3;
+    Own->ServerVaultHold_Implementation(1,3);
+    TestTrue(TEXT("Inactive slot rejected"),Own->VaultState==0);
+    Viewer->Health=0;
+    Viewer->RespawnFocus=Shooter;
+    PC->SetViewTarget(Shooter);
+    Gear->VaultState=3; // replicated state, no private inventory or local input
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto* Watched=Shooter->ViewModel.Get();
+    if(!TestTrue(TEXT("Join during hold"),Watched && Gear->HeldAction.Part.IsValid() && Watched->Mechanism.Part.IsValid() &&
+        Reads(Watched->Trim.Get(),3) && Reads(Gear->HeldAction.Emitter.Get(),3))) return false;
+    for(bool Alt:{false,true}){
+        Gear->VaultState=0;
+        const uint32 Before=Gear->ShotSequence();
+        Watched->CycleFrame=MAX_uint64;
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,Alt);
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        TestTrue(TEXT("Both Vault triggers index once without fabricating a charge"),Gear->ShotSequence()==Before+1 &&
+            Gear->HeldAction.Active && Watched->Mechanism.Active && Reads(Gear->HeldAction.Emitter.Get(),0) &&
+            Reads(Watched->Trim.Get(),0) && Gear->HeldAction.Part->GetRelativeTransform().Equals(
+                Watched->Mechanism.Part->GetRelativeTransform(),.001));
+        Gear->ShowVaultRelease(Alt?4:1);
+        Gear->UpdatePresentation(Shooter,State,.02f);
+        TestTrue(TEXT("Accepted release in both views"),Reads(Watched->Trim.Get(),Alt?4:1) &&
+            Reads(Gear->HeldAction.Emitter.Get(),Alt?4:1));
+        Gear->UpdatePresentation(Shooter,State,Alt?.4f:.25f);
+        TestTrue(TEXT("Completes full 60 degree turn"),!Gear->HeldAction.Active && !Watched->Mechanism.Active &&
+            FMath::IsNearlyEqual(Gear->HeldAction.TurnDegrees(),Alt?120.:60.,.001));
+    }
+    Viewer->bStableView=true;
+    Gear->VaultState=2;
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    TestTrue(TEXT("Stable follow retains meter"),Reads(Watched->Trim.Get(),2) && Reads(Gear->HeldAction.Emitter.Get(),2));
+    Shooter->Frozen=true;
+    Gear->ExpireVault(Shooter,State);
+    TestTrue(TEXT("Freeze interrupts meter"),Gear->VaultState==0);
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaTranslocatorCueTest,"ModArena.Gear.TranslocatorCue",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

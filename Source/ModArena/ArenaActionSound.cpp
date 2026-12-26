@@ -1,6 +1,7 @@
 #include "ArenaGear.h"
 #include "ArenaMode.h"
 #include "Conversion/RelayMode.h"
+#include "Conversion/CircuitPlay.h"
 #include "Conversion/SaltShop.h"
 #include "ArenaCatalog.h"
 #include "ArenaIntervals.h"
@@ -218,6 +219,8 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             Period=ArenaIntervals::Period(S->Rules.IntervalsMS,Slot,Alternate,Stock);
             if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
         }
+        if(Row->Form==ArenaCatalog::EForm::Vault)
+            Period=CircuitPlay::Rule(CircuitPlay::Vault,Alternate).DelayMS*.001f*(Shooter && Shooter->HasteTime>0.f?.74f:1.f);
         Action.Fire(Period,Animate,Alternate);
         if(!Animate) return;
         if(Mounted && !Melee && (!Alternate || FireAlt) && Flash.Section!=INDEX_NONE)

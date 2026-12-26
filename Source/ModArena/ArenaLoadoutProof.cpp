@@ -33,7 +33,7 @@ const TCHAR* const Meshes[Count]={
 
 const TCHAR* Model(const AArenaState* State,int32 Slot)
 {
-    static const TCHAR* const CircuitMeshes[Count]={TEXT("SM_Duet"),TEXT("SM_Loop"),TEXT("SM_Vault"),TEXT("SM_Chorus"),TEXT("SM_Needle"),TEXT("SM_Nexus"),TEXT("SM_Bloom"),TEXT("SM_Wisp"),TEXT("SM_Crown")};
+    static const TCHAR* const CircuitMeshes[Count]={TEXT("SM_Duet"),TEXT("SM_Loop"),TEXT("SM_Vault158"),TEXT("SM_Chorus158"),TEXT("SM_Needle"),TEXT("SM_Nexus"),TEXT("SM_Bloom"),TEXT("SM_Wisp"),TEXT("SM_Crown")};
     return ArenaCatalog::IsCircuit(State)?CircuitMeshes[Slot]:Meshes[Slot];
 }
 

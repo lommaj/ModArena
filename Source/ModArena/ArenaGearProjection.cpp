@@ -290,7 +290,10 @@ bool FArenaGearProjection::RunTest(const FString&)
     for(int32 K=0;K<Items.Num();++K){
         const bool Glacier=Items[K]->Form==ArenaCatalog::EForm::Beam;
         const bool Pulse=Items[K]->Form==ArenaCatalog::EForm::Pulse;
-        if(!Pulse && !Glacier && Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
+        const bool Vault=Items[K]->Form==ArenaCatalog::EForm::Vault;
+        const bool Wisp=Items[K]->Form==ArenaCatalog::EForm::Wisp && Meshes[K]->GetName()==TEXT("SM_Wisp158");
+        const int32 Sectors=Vault?5:Wisp?6:0;
+        if(!Pulse && !Glacier && !Sectors && Items[K]->Form!=ArenaCatalog::EForm::Sleeve) continue;
         const auto& LOD=Meshes[K]->GetRenderData()->LODResources[0];
         const auto Indices=LOD.IndexBuffer.GetArrayView();
         const int32 Ion=Meshes[K]->GetMaterialIndex(TEXT("Ion"));
@@ -298,6 +301,12 @@ bool FArenaGearProjection::RunTest(const FString&)
         if(Pulse && (Meshes[K]->GetName()!=TEXT("SM_Pulse158") || !Vertices.GetTexCoordData() ||
            Vertices.GetNumTexCoords()<2 || Vertices.GetNumVertices()!=LOD.VertexBuffers.PositionVertexBuffer.GetNumVertices())){
             AddError(TEXT("Missing Pulse cassette or UV1 data"));return false;
+        }
+        if(Sectors && ((Vault && Meshes[K]->GetName()!=TEXT("SM_Vault158")) ||
+           !Vertices.GetTexCoordData() || Vertices.GetNumTexCoords()<2 ||
+           Vertices.GetNumVertices()!=LOD.VertexBuffers.PositionVertexBuffer.GetNumVertices() ||
+           Actions[K]->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE)){
+            AddError(FString::Printf(TEXT("Missing fixed charge display or UV1 on %s"),Items[K]->Label));return false;
         }
         bool Occupied[9][7]={};
         int32 Cells=0;
@@ -311,6 +320,24 @@ bool FArenaGearProjection::RunTest(const FString&)
                 const uint32 J=Indices[Section.FirstIndex+I];
                 if(J>=LOD.VertexBuffers.PositionVertexBuffer.GetNumVertices()){AddError(TEXT("Invalid gauge index"));return false;}
                 const FVector V(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(J));
+                if(Sectors){
+                    // Clockwise from twelve, after FBX mirrors Blender Y into UE.
+                    const auto UV=Vertices.GetVertexUV(J,1);
+                    if(V.ContainsNaN() || UV.ContainsNaN()){AddError(TEXT("Nonfinite charge sector"));return false;}
+                    const double Z=V.Z-(Vault?.55:-.59);
+                    const double Position=FMath::Atan2(V.Y,Z)*Sectors/UE_TWO_PI;
+                    const int32 Nearest=FMath::RoundToInt32(Position);
+                    const int32 Cell=(Nearest+Sectors)%Sectors;
+                    if(V.X>=0. || V.Y*V.Y+Z*Z<1. || FMath::Abs(Position-Nearest)>.40 ||
+                       FMath::Abs(UV.X-(Cell+.5)/Sectors)>.001 || FMath::Abs(UV.Y-.5)>.001){
+                        AddError(FString::Printf(TEXT("Bad %s charge sector %d UV1 %.4f,%.4f"),
+                            Items[K]->Label,Cell,UV.X,UV.Y));return false;
+                    }
+                    if(I%3==0) TriangleCell=Cell;
+                    else if(TriangleCell!=Cell){AddError(TEXT("Face bridges two charge sectors"));return false;}
+                    if(!Occupied[0][Cell]){Occupied[0][Cell]=true;++Cells;}
+                    continue;
+                }
                 if(Pulse){
                     // Match Pulse158.py's sheared cassette in UE space. Every
                     // corner must tag its own physical row, including bevels.
@@ -340,6 +367,8 @@ bool FArenaGearProjection::RunTest(const FString&)
             }
         }
         if(Pulse && !TestEqual(TEXT("Pulse cassette cells with UV1 row tags"),Cells,28)) return false;
+        if(Sectors && !TestEqual(*FString::Printf(TEXT("%s independently tagged charge sectors"),Items[K]->Label),
+                                Cells,Sectors)) return false;
     }
     if(!TestTrue(TEXT("Both Lance displays have visible Ion faces"),ReceiverBars && CuffBars)) return false;
     if(!TestTrue(TEXT("Glacier has a rear charge slit"),!GlacierSlit.IsEmpty())) return false;
@@ -393,17 +422,19 @@ bool FArenaGearProjection::RunTest(const FString&)
                 if(Child!=Glove && Child->IsA<UPoseableMeshComponent>() && Child->IsVisible()){
                     // Inspect calibrated glove points on the fitted palms. The
                     // imported left glove mirrors the authored Y coordinate.
+                    const bool Chorus=Entry->Form==ArenaCatalog::EForm::Chorus;
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
                     const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
-                        Entry->Form==ArenaCatalog::EForm::ImpactHammer;
+                        Entry->Form==ArenaCatalog::EForm::ImpactHammer || Entry->Form==ArenaCatalog::EForm::Vault;
                     const bool Drum=Entry->Form==ArenaCatalog::EForm::Comet;
                     const bool Diamond=Entry->Form==ArenaCatalog::EForm::Prism;
-                    const FVector Palm=Plasma?FVector(.74,1.32,-8.08):
+                    const FVector Palm=Chorus?FVector(0.,0.,-12.6):
+                        Plasma?FVector(.74,1.32,-8.08):
                         Drum?FVector(-2.6773,-1.8451,-14.4203):
                         Diamond?FVector(-2.95,-.35,-13.92):
                         Fork?FVector(-.8,-.5,-12.6):FVector(-1,0,-14.8);
                     const FVector ContactPoint=Child->GetRelativeTransform().TransformPosition(Palm);
-                    Contact=ContactPoint.Equals(Frame.Support,(Plasma || Fork || Diamond || Drum)?.05:3.2);
+                    Contact=ContactPoint.Equals(Frame.Support,(Chorus || Plasma || Fork || Diamond || Drum)?.05:3.2);
                 }
             }
             if(!Contact){AddError(FString::Printf(TEXT("Missing support contact %s"),Entry->Label));return false;}
@@ -519,7 +550,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                 // below frame. A sight is separate from the effect socket.
                 using ArenaCatalog::EForm;
                 const auto Form=Entry->Form;
-                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault || Form==EForm::Sleeve)){
+                if(Size.X==1920 && Fov==106.f && (Form==EForm::Wave || Form==EForm::Vortex || Form==EForm::Vault || Form==EForm::Chorus || Form==EForm::Sleeve)){
                     const auto Ref=ArenaView::FViewMotion{}.Advance(0,Fit,0,0,0,true,true,false,0,0,0,0);
                     const auto& Vertices=Meshes[Lenses.Num()-1]->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
                     for(bool Old:{true,false}){

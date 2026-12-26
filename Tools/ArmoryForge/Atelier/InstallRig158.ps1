@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Translocator158','ImpactHammer158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Translocator158','ImpactHammer158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Translocator158','ImpactHammer158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Translocator158','ImpactHammer158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -45,6 +45,12 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=26,0,0.5}
 }elseif($Id -ceq 'ImpactHammer158'){
     @{grip_r=2,0,-9;grip_l=18,0,-6.5;muzzle=42,0,0}
+}elseif($Id -ceq 'Vault158'){
+    @{grip_r=2,0,-9;grip_l=17,0,-7;muzzle=40.5,0,-1.62}
+}elseif($Id -ceq 'Wisp158'){
+    @{grip_r=3,0,-9.5;grip_l=19,0,-7.5;muzzle=41,0,-.59}
+}elseif($Id -ceq 'Chorus158'){
+    @{grip_r=2,0,-9;grip_l=19,0,-6.5;muzzle=46.5,0,-2.22}
 }elseif($Id -ceq 'Arc158'){
     @{grip_r=0,0,-9.5;grip_l=14,0,-10;muzzle=54.5,0,-1.41}
 }elseif($Id -ceq 'Eclipse158'){
@@ -91,7 +97,7 @@ $packages=@(
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
-    if($Id -ceq 'Pulse158'){"$surfaces/M_AF_Pulse158_Meter.uasset"}
+    if($Id -cin 'Pulse158','Vault158','Wisp158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
 
@@ -175,6 +181,20 @@ if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -o
    $results.meter.uv_channel -ne 1 -or $results.meter.rows -ne 7 -or $results.meter.pickup_signal -ne 3.75 -or
    $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
     throw 'Incomplete Pulse meter audit'
+}
+if($Id -cin 'Vault158','Wisp158'){
+    $sectors=if($Id -ceq 'Vault158'){5}else{6}
+    if($results.meter.parent -cne "M_AF_${Id}_Meter" -or $results.meter.uv_channel -ne 1 -or
+       $results.meter.rows -ne $sectors -or $results.meter.pickup_signal -ne 3 -or
+       $results.meshes[$stock].lods[0].uv_channels -lt 2 -or
+       $results.meshes[$stock].slots -cnotcontains 'Ion' -or
+       $results.meshes[$action].slots.Count -ne 1 -or $results.meshes[$action].slots[0] -cne "Chassis_$Id"){
+        throw "Incomplete $Id sector or action audit"
+    }
+}
+if($Id -ceq 'Chorus158' -and ($results.meshes[$stock].slots.Count -ne 3 -or
+   $results.meshes[$stock].slots -cnotcontains 'IonLower' -or $results.meshes[$stock].slots -cnotcontains 'Ion')){
+    throw 'Chorus needs both emitter slots'
 }
 if($Id -ceq 'Flux158'){
     $sockets=$results.meshes[$stock].sockets

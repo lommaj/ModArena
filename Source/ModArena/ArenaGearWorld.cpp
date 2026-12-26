@@ -70,6 +70,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     }
     if(Field && !Mask) Progress=Field->LoadProgress();
     HeldAction.Advance(Dt,Progress);
+    if(HeldAction.VaultMeter) HeldAction.SyncVault(VaultReadout());
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
     if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))

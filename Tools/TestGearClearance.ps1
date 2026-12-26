@@ -10,7 +10,7 @@ param(
     [ValidateRange(30,1200)][int]$WallSeconds=180,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
-    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier')][string[]]$Items,
+    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator')][string[]]$Items,
     [switch]$Motion,
     [switch]$LegacyPulse
 )
@@ -20,9 +20,9 @@ if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun f
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier'
+$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator'
 $pulseMesh=if($LegacyPulse){'Pulse'}else{'Pulse158'}
-$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158'}
+$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';ImpactHammer='ImpactHammer158';Translocator='Translocator158'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
@@ -144,7 +144,8 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
             $slot=[int]$g[13].Value
             if($slot -gt $catalog.Count){throw "Unexpected slot $slot in $Log"}
             $name=$catalog[$slot-1]
-            if($name -cnotin $selected -or $g[14].Value -cne $name.ToUpperInvariant() -or $key -cnotin $poses){
+            $label=if($name -ceq 'ImpactHammer'){'HAMMER'}else{$name.ToUpperInvariant()}
+            if($name -cnotin $selected -or $g[14].Value -cne $label -or $key -cnotin $poses){
                 throw "Unexpected slot $slot, label $($g[14].Value) or pose $key in $Log"
             }
             Add-Member -InputObject $row -NotePropertyMembers @{Item=$name; Slot=$slot}

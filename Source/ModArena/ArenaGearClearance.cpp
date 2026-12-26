@@ -31,7 +31,9 @@ namespace ArenaClearance
 {
 // The last two mask bits are presentation-only references. They are not DM
 // inventory indices and must never go through pickup or input selection.
-constexpr int32 ModelCount=ArenaCatalog::Size+2;
+constexpr int32 CircuitStart=ArenaCatalog::Size+2;
+constexpr int32 ModelCount=CircuitStart+ArenaCatalog::CircuitSize;
+static_assert(ModelCount<31);
 
 // Each eye is 36 cm from a real blocking surface (34 cm capsule radius).
 // At the corner the right-hand side is also 36 cm from a second wall.
@@ -172,6 +174,7 @@ class FRun final : public IAutomationLatentCommand
     uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/CasesPerSlot()];}
     const ArenaCatalog::FRow& Model() const {
         if(Slot()<ArenaCatalog::Size) return ArenaCatalog::Base[Slot()];
+        if(Slot()>=CircuitStart) return ArenaCatalog::Circuit[Slot()-CircuitStart];
         return ArenaCatalog::Rows(Slot()==ArenaCatalog::Size?TEXT("beam"):TEXT("instafreeze"))[0];
     }
     const FSite& Site() const {return Sites[(Outside?2:0)+(Pose()/6)%2];}
@@ -283,7 +286,8 @@ class FRun final : public IAutomationLatentCommand
         const bool CheckMeter=Entry.Form==ArenaCatalog::EForm::Pulse && Shot()==FReadback::Ready;
         if((CheckEdges || CheckMeter) && !Edge.Open(PC)) return TEXT("viewport projection");
         const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
-        const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux;
+        const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&
+            Entry.Form!=ArenaCatalog::EForm::Translocator && Entry.Form!=ArenaCatalog::EForm::Duet;
         int32 Shells=0,Actions=0,Arms=0,Surfaces=0,Fill=0,Parts=0,Gloves=0,Supports=0;
         auto Vertex=[&](const FTransform& Transform,const FVector& V){
             const FVector Q=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false)-Origin;
@@ -438,7 +442,9 @@ class FRun final : public IAutomationLatentCommand
         }
         if(Parts!=5+Actions+Supports+Arms || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
            Arms!=int32(Sleeve) || Shells!=1 || Actions!=ArenaActionCount(Entry.Collector) ||
-           Surfaces!=int32(!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux) || Fill!=1) return TEXT("incomplete model");
+           Surfaces!=int32(!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&
+               Entry.Form!=ArenaCatalog::EForm::ImpactHammer && Entry.Form!=ArenaCatalog::EForm::Translocator) ||
+           Fill!=1) return TEXT("incomplete model");
         if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
         return nullptr;
     }

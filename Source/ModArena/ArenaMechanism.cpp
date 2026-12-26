@@ -90,6 +90,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     *this={};
     Tune=Profile(Form);
     FluxWheel=Form==EForm::Flux;
+    VaultMeter=Form==EForm::Vault;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
     if(!Parent) return;
     for(USceneComponent* Child:Parent->GetAttachChildren()){
@@ -101,11 +102,31 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
         if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))){
             const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
             if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
+            if(Form==EForm::Chorus && Emitter.IsValid()){
+                const int32 Lower=Mesh->GetMaterialIndex(TEXT("IonLower"));
+                if(Lower!=INDEX_NONE) LowerBank=Mesh->CreateDynamicMaterialInstance(Lower);
+            }
         }
     }
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
-    if(Tune.MatchCadence && Emitter.IsValid())
+    if(LowerBank.IsValid()) SyncBanks(0.f);
+    else if(VaultMeter) SyncVault(0);
+    else if(Tune.MatchCadence && Emitter.IsValid())
         Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*PulseIdle);
+}
+
+void FMechanism::SyncBanks(float Pulse)
+{
+    const float Peak=2.7f*FMath::Clamp(Pulse,0.f,1.f);
+    if(auto* Top=Emitter.Get())
+        Top->SetVectorParameterValue(TEXT("Signal"),Tune.Light*(.42f+(!LastLower || BeamShot?Peak:0.f)));
+    if(auto* Bottom=LowerBank.Get())
+        Bottom->SetVectorParameterValue(TEXT("Signal"),Tune.Light*(.42f+(LastLower || BeamShot?Peak:0.f)));
+}
+
+void FMechanism::SyncVault(int32 Count)
+{
+    if(VaultMeter && Emitter.IsValid()) Emitter->SetVectorParameterValue(TEXT("Signal"),VaultSignal(Count));
 }
 
 void FMechanism::SyncCradle(bool Deployed)
@@ -144,6 +165,12 @@ void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
     if(Tune.Axis==5){
         ArcSignal=1.f;
         ArcHold=Animate?.11:0.;
+    }
+    if(VaultMeter) ShotPeriod=Cooldown>0.f?Cooldown:float(Tune.Period);
+    if(LowerBank.IsValid()){
+        BeamShot=Heavy;
+        LastLower=NextLower;
+        if(!Heavy) NextLower=!NextLower;
     }
     if(Tune.MatchCadence){
         ShotPeriod=Cooldown>0.f?Cooldown:.100f;
@@ -240,14 +267,19 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
                 // elapsed time. Seat on the nearest frame before the next shot.
                 Age=First?FMath::Min(.30,CycleElapsed/Duration):
                     (CycleElapsed+.5*FMath::Max(0.f,Dt)>=Duration?1.:CycleElapsed/Duration);
-            }else Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/Tune.Period);
+            }else{
+                // Finish the full index before a fast primary (including Haste).
+                const double StrokeTime=VaultMeter?FMath::Min(Tune.Period,.95*ShotPeriod):Tune.Period;
+                Age=FMath::Min(1.,Age+FMath::Max(0.f,Dt)/StrokeTime);
+            }
             Active=Age<1.;
         }
         Part->SetRelativeTransform(Pose(Reload));
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     SampledPulse=Pulse;
-    if(auto* Led=Emitter.Get()){
+    if(LowerBank.IsValid()) SyncBanks(Pulse);
+    else if(auto* Led=Emitter.Get(); Led && !VaultMeter){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);

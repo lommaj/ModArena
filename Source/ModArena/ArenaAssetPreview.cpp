@@ -673,8 +673,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         // Unreal Shooter / Circuit (UT99 inspired)
         {TEXT("SM_Duet"),         TEXT("ut99_duet"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Loop"),         TEXT("ut99_loop"),       nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Vault"),        TEXT("ut99_vault"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Chorus"),       TEXT("ut99_chorus"),     nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Vault158"),        TEXT("ut99_vault"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Chorus158"),       TEXT("ut99_chorus"),     nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Needle"),       TEXT("ut99_needle"),     nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Nexus"),        TEXT("ut99_nexus"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Bloom"),        TEXT("ut99_bloom"),      nullptr, nullptr, 74.0, 10.0},

@@ -41,8 +41,8 @@ static_assert(int32(CircuitPlay::Count)==CircuitSize);
 const FRow Circuit[CircuitSize]={
     CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Armory/SM_Duet")),
     CircuitRow(CircuitPlay::Loop,TEXT("LOOP"),TEXT("loop"),{1.f,.072f,.31f},EForm::Loop,TEXT("return"),2,TEXT("/Game/Pickups/Armory/SM_Loop")),
-    CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Armory/SM_Vault")),
-    CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Armory/SM_Chorus")),
+    CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Armory/SM_Vault158")),
+    CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Armory/SM_Chorus158")),
     CircuitRow(CircuitPlay::Needle,TEXT("NEEDLE"),TEXT("needle"),{.61f,.18f,1.f},EForm::Needle,TEXT("lens"),6,TEXT("/Game/Pickups/Armory/SM_Needle")),
     CircuitRow(CircuitPlay::Nexus,TEXT("NEXUS"),TEXT("nexus"),{.028f,.76f,1.f},EForm::Nexus,TEXT("resonance"),5,TEXT("/Game/Pickups/Armory/SM_Nexus")),
     CircuitRow(CircuitPlay::Bloom,TEXT("BLOOM"),TEXT("bloom"),{.41f,1.f,.042f},EForm::Bloom,TEXT("split"),4,TEXT("/Game/Pickups/Armory/SM_Bloom")),

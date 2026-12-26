@@ -493,7 +493,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
 #endif
         if(Core==CircuitPlay::ImpactHammer){
             const FVector Center=Who->GetActorLocation();
-            bool First=true;
+            bool First=true,SurfaceDrawn=false;
             Around(*this,Who,Center,R.Range,R.Value,nullptr,
                 [&](FVector Dir,const FHitResult& Hit,int32 Value){
                     ResolveCore(Who,Heavy,Center,Dir,Hit,Value,First,Core,false,First,true,EArenaFatalSource::Ordinary);
@@ -508,9 +508,10 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 if(Hero && GetWorld()->LineTraceSingleByChannel(Surface,Start,Start+Aim*160.,ECC_Visibility,Q)){
                     Hero->LaunchCharacter(-Aim*760.+FVector(0,0,260.),false,true);
                     if(First){
-                        if(auto* Art=Match->FindComponentByClass<UArenaGearPool>())
+                        if(auto* Art=Match->FindComponentByClass<UArenaGearPool>()){
                             Art->PresentPulse(Who,Start,Surface.ImpactPoint,Surface.ImpactNormal,Heavy,Core,false,&Surface);
-                        First=false;
+                            SurfaceDrawn=true;
+                        }
                     }
                 }
             }else if(CoreSim){
@@ -526,7 +527,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     }
                 }
             }
-            if(First) ResolveCore(Who,Heavy,Start,Aim*(R.Range/4000.),FHitResult(),1,true,Core);
+            if(First) ResolveCore(Who,Heavy,Start,Aim*(R.Range/4000.),FHitResult(),1,true,Core,false,!SurfaceDrawn);
             if(Hero) Hero->Feedback(Heavy?4:5);
             return true;
         }
@@ -625,6 +626,7 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     Hero->GuidedMissileId=Orb.NetId;
                     Hero->ForceNetUpdate();
                 }
+                if(Core==CircuitPlay::Vault && CircuitGear) CircuitGear->ShowVaultRelease(Heavy?Orb.Path.ChargeCount:1);
                 CoreSim->Circuit.Add(MoveTemp(Orb));
             }
             if(Hero) Hero->Feedback(Heavy?5:4);
@@ -960,6 +962,7 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
         Orb.Life=Gear->InventoryLife();
         Orb.NetId=++NextOrbId;
         CoreSim->Circuit.Add(MoveTemp(Orb));
+        Gear->ShowVaultRelease(BioCount);
         Who->Feedback(BioCount>=4?5:4);
         return true;
     }

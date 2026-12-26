@@ -29,7 +29,15 @@ struct FMechanism
     void Fire(float Cooldown=0.f,bool Animate=true,bool Heavy=false);
     double TurnDegrees() const;
     bool FluxWheel=false, HeavyTurn=false;
+    // The two Chorus banks share a base material but have separate impulses.
+    TWeakObjectPtr<UMaterialInstanceDynamic> LowerBank;
+    bool NextLower=false, LastLower=false, BeamShot=false;
+    void SyncBanks(float Pulse);
     void SyncCradle(bool Deployed);
+    // The Vault's UV1 masks decode an integer cell count from red.
+    static FLinearColor VaultSignal(int32 Count){ return FLinearColor(float(FMath::Clamp(Count,0,5)),0.f,0.f); }
+    void SyncVault(int32 Count);
+    bool VaultMeter=false;
     void Spin(float Dt,float Fraction);
     static FTransform ArcPose(int32 Piece,double Load);
     static float DialLevel(float Load){ return .24f+1.21f*Load; }

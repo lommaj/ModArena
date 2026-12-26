@@ -244,6 +244,7 @@ public:
     float Flash=0, Confirm=0, Hurt=0, NextPulse=0, LastAccepted=-1;
     float LocalPulsePeriod=.67f;
     uint64 FluxHeavyFrame=MAX_uint64; // Cosmetic prediction only, consumed by the same frame's camera.
+    uint64 ChorusBeamFrame=MAX_uint64;
     float LastWarmupSeen=0.f;
     bool bSettingsLoaded=false;
     float EffectScale(float Default) const;

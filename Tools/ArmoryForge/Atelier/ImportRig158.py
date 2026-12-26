@@ -22,6 +22,9 @@ CONTACTS = {
     'Flux158': ((-2, 0, -6), None, (28, 0, -3.84)),
     'Translocator158': ((0, 0, -6.5), (4, -1.5, -7.5), (26, 0, .5)),
     'ImpactHammer158': ((2, 0, -9), (18, 0, -6.5), (42, 0, 0)),
+    'Vault158': ((2, 0, -9), (17, 0, -7), (40.5, 0, -1.62)),
+    'Wisp158': ((3, 0, -9.5), (19, 0, -7.5), (41, 0, -.59)),
+    'Chorus158': ((2, 0, -9), (19, 0, -6.5), (46.5, 0, -2.22)),
 }
 
 
@@ -59,6 +62,8 @@ def read_rig(path, expected_id):
     require(min(rig['ion']) >= 0 and max(rig['ion']) > 0, 'Ion needs a nonzero linear RGB color')
     if name == 'Pulse158':
         require(rig['ion'][0] == 1, 'Pulse uses Signal.r as the meter level')
+    if name == 'Wisp158':
+        require(tuple(rig['ion']) == (1, .27, .035), 'Wisp needs an amber load meter')
     names = {f'SM_{name}', f'SM_{name}_Action'}
     if name == 'Arc158':
         names.add('SM_Arc158_Needle')
@@ -76,6 +81,9 @@ def read_rig(path, expected_id):
 
 
 def check_tip(label, front, muzzle):
+    if label == 'SM_Wisp158_Action':
+        require(front < muzzle, f'Wisp carousel must stay behind the fixed nose at X={muzzle} cm')
+        return
     if label in ('SM_Translocator158_Action', 'SM_ImpactHammer158_Action'):
         require(abs(front - muzzle) <= .05, f'{label} moving tip at X={front} cm')
         return
@@ -170,11 +178,12 @@ def texture(name, compression, srgb):
     return tex
 
 
-def pulse_meter():
-    """Drive the 28 cassette cells from the existing Signal parameter, without a time oscillator."""
-    name = 'M_AF_Pulse158_Meter'
+def charge_meter(sectors):
+    """UV1 selects a cassette row on Pulse or a charge sector on Vault and Wisp."""
+    name = f'M_AF_{rig_id}_Meter'
     package = surfaces + '/' + name
-    # UV1.x = (row + .5) / 7, bottom first. Each face has a constant row.
+    # Tail gauges use (i+.5)/N clockwise and Signal.r = 0..N occupied sectors.
+    # Pulse uses UV1.x = (row + .5) / 7, bottom first.
     # Fade the next row over .625 signal units. At 2.0 two rows are on,
     # the pickup at 3.75 shows five, and a 5.5 shot lights all seven.
     red = dict(r=True, g=False, b=False, a=False)
@@ -186,15 +195,16 @@ def pulse_meter():
         ('rough', 'ScalarParameter', -300, -170, {}, dict(parameter_name='Rough', default_value=.25)),
         ('signal', 'VectorParameter', -1660, 10, {}, dict(parameter_name='Signal', default_value=u.LinearColor(*rgb, 1))),
         ('level', 'ComponentMask', -1390, 180, {'': 'signal'}, red),
-        ('height', 'Multiply', -1020, 180, {'A': 'level'}, dict(const_b=1.6)),
+        ('height', 'Multiply', -1020, 180, {'A': 'level'}, dict(const_b=1. if sectors else 1.6)),
         ('uv', 'TextureCoordinate', -1660, 410, {}, dict(coordinate_index=1)),
         ('row', 'ComponentMask', -1390, 410, {'': 'uv'}, red),
-        ('index', 'Multiply', -1210, 410, {'A': 'row'}, dict(const_b=7.)),
-        ('threshold', 'Add', -1020, 410, {'A': 'index'}, dict(const_b=.75)),
+        ('index', 'Multiply', -1210, 410, {'A': 'row'}, dict(const_b=float(sectors or 7))),
+        ('threshold', 'Add', -1020, 410, {'A': 'index'}, dict(const_b=-.5 if sectors else .75)),
         ('delta', 'Subtract', -810, 240, {'A': 'height', 'B': 'threshold'}, {}),
         ('fade', 'Saturate', -620, 240, {'': 'delta'}, {}),
-        ('gain', 'LinearInterpolate', -440, 240, {'Alpha': 'fade'}, dict(const_a=.018, const_b=1.)),
-        ('light', 'Multiply', -210, 60, {'A': 'signal', 'B': 'gain'}, {}),
+        ('gain', 'LinearInterpolate', -440, 240, {'Alpha': 'fade'},
+         dict(const_a=.05, const_b=2.8) if sectors else dict(const_a=.018, const_b=1.)),
+        ('light', 'Multiply', -210, 60, {'A': 'tint' if sectors else 'signal', 'B': 'gain'}, {}),
     ]
     outputs = dict(BASE_COLOR='base', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='light')
     if not verify:
@@ -326,8 +336,8 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
-    if label == 'SM_Pulse158':
-        require(lods[0]['uv_channels'] >= 2, 'Pulse cassette requires UV1 on the receiver')
+    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158'):
+        require(lods[0]['uv_channels'] >= 2, 'Meter requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
     found = {}
@@ -348,17 +358,22 @@ maps = dict(BaseColor=texture('BaseColor', tc.TC_DEFAULT, True),
             Emissive=texture('Emissive', tc.TC_DEFAULT, True))
 hero = instance(f'MI_AF_Hero_{rig_id}', asset(atelier + '/M_AF_HeroPBR', u.Material), maps, dict(EmissiveScale=3.0), {})
 rgb = rig['ion']
-meter = rig_id == 'Pulse158'
-parent = pulse_meter() if meter else asset(atelier + '/M_AF_Light', u.Material)
-pickup = 3.75 if meter else 2.6
+sectors = {'Vault158': 5, 'Wisp158': 6}.get(rig_id, 0)
+meter = sectors > 0 or rig_id == 'Pulse158'
+parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Material)
+pickup = 3. if sectors else 3.75 if meter else 2.6
+signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
 ion = instance(f'MI_AF_{rig_id}_Ion', parent, {}, dict(Metal=0.65, Rough=0.25),
-               dict(Tint=(*rgb, 1), Signal=(*(v * pickup for v in rgb), 1)))
+               dict(Tint=(*rgb, 1), Signal=signal))
 action_slots = {chassis: hero}
 if rig_id == 'Translocator158':
     beacon = rig['action_ion']
     action_slots['Ion'] = instance(f'MI_AF_{rig_id}_Beacon', parent, {}, dict(Metal=0.65, Rough=0.25),
                                    dict(Tint=(*beacon, 1), Signal=(*(v * pickup for v in beacon), 1)))
-meshes = {f'SM_{rig_id}': part('', {chassis: hero, 'Ion': ion}),
+body_slots = {chassis: hero, 'Ion': ion}
+if rig_id == 'Chorus158':
+    body_slots['IonLower'] = ion
+meshes = {f'SM_{rig_id}': part('', body_slots),
           f'SM_{rig_id}_Action': part('_Action', action_slots)}
 if rig_id == 'Arc158':
     meshes['SM_Arc158_Needle'] = part('_Needle', {chassis: hero})
@@ -366,6 +381,6 @@ report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]
 if rig_id == 'Translocator158':
     report['action_ion'] = rig['action_ion']
 if meter:
-    report['meter'] = dict(parent=parent.get_name(), uv_channel=1, rows=7, pickup_signal=pickup)
+    report['meter'] = dict(parent=parent.get_name(), uv_channel=1, rows=sectors or 7, pickup_signal=pickup)
 path = ready / ('rig_checked.json' if verify else 'rig_staged.json')
 path.write_text(json.dumps(report, indent=2, sort_keys=True, allow_nan=False), encoding='utf-8')

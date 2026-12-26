@@ -47,10 +47,14 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
         Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve ||
         Row.Form==EForm::Arc || Row.Form==EForm::Eclipse || Row.Form==EForm::Flux ||
         Row.Form==EForm::Comet || Row.Form==EForm::Vortex || Row.Form==EForm::Translocator ||
-        Row.Form==EForm::ImpactHammer;
+        Row.Form==EForm::ImpactHammer || Row.Form==EForm::Vault || Row.Form==EForm::Chorus;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);
-    if(Baked && MatCount!=2) return false;
+    if(Baked && MatCount!=(Row.Form==EForm::Chorus?3:2)) return false;
+    if(Row.Form==EForm::Chorus){
+        const int32 Lower=Part->GetMaterialIndex(TEXT("IonLower"));
+        if(Lower==INDEX_NONE || !Part->GetMaterial(Lower)) return false;
+    }
     if(Slot==INDEX_NONE || Part->GetMaterial(Slot)!=Part->GetStaticMesh()->GetMaterial(Slot)) return false;
     const int32 Ion=Part->GetMaterialIndex(TEXT("Ion"));
     return Ion!=INDEX_NONE && Part->GetMaterial(Ion) && !Part->ComponentHasTag(TEXT("ArenaCollectorFallback"));

@@ -234,7 +234,9 @@ struct FReel
         if(Disc==EDisc::Ready && Frame<30) return false;
         if(Disc==EDisc::Ready){
             if(!DiscView(Hero,State,false)) return false;
-            LaunchAim=FRotator(-13.,PC.GetControlRotation().Yaw,0.);
+            // Aim at a clear patch of nearby floor off the opponent's
+            // approach lane. A direct pawn hit consumes the flying disc.
+            LaunchAim=FRotator(-34.,PC.GetControlRotation().Yaw-48.,0.);
         }
         if(Disc!=EDisc::Recovered) PC.SetControlRotation(LaunchAim);
         if(Disc==EDisc::Ready) return true;
@@ -244,7 +246,12 @@ struct FReel
             UE_LOG(LogTemp,Display,TEXT("REEL beacon f=%d life=%u id=%u phase=deployed"),Frame,DiscLife,DiscId);
         }
         if(Disc==EDisc::Deployed){
-            if(!DiscView(Hero,State,true)){++Stray;return false;}
+            if(!DiscView(Hero,State,true)){
+                UE_LOG(LogTemp,Warning,TEXT("REEL lost beacon f=%d id=%u stillDeployed=%d"),
+                    Frame,DiscId,int32(Hero.Scorecard() && State.HasDeployedBeacon(Hero.Scorecard()->GetPlayerId())));
+                ++Stray;
+                return false;
+            }
             return Frame-DiscFrame>=84;
         }
         if(Disc==EDisc::Returned && Frame-DiscFrame>=30 && DiscView(Hero,State,false)){

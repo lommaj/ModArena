@@ -79,10 +79,14 @@ public:
     float RemoteDial() const { return HeldAction.ArcSignal; }
     float RemoteCharge() const { return HeldAction.Charge; }
     bool RemoteFluxHeavy() const { return HeldAction.HeavyTurn; }
+    bool RemoteChorusBeam() const { return HeldAction.BeamShot; }
     float RemoteShotPeriod() const { return HeldAction.ShotPeriod; }
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
+    uint8 VaultReadout() const;
+    void PublishVaultHold(uint8 Count);
+    void ShowVaultRelease(uint8 Count);
     uint32 InventoryLife() const {return Inventory.Life;}
     virtual void TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunction* Fn) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -92,12 +96,20 @@ private:
     friend class FArenaPulseCycleTest;
     friend class FArenaFluxCueTest;
     friend class FArenaTranslocatorCueTest;
+    friend class FArenaVaultCueTest;
     friend class FArenaRailChargeTest;
 #if WITH_EDITOR
     friend struct ArenaReactionReel::FReel;
 #endif
     UPROPERTY(Replicated) uint8 Equipped=0;
     UPROPERTY(Replicated) bool bDualWield=false;
+    // 0 is idle, 1..4 are held levels, and the release bit latches the
+    // actual discharged count. This byte never authorizes fire or ammo.
+    static constexpr uint8 VaultReleased=8;
+    UPROPERTY(Replicated) uint8 VaultState=0;
+    UFUNCTION(Server,Reliable) void ServerVaultHold(uint8 Count,uint32 Life);
+    double VaultExpiry=0., NextVaultHold=0.;
+    void ExpireVault(const AArenaRunner* Hero,const AArenaState* State);
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
     uint8 Worn=255;
     FArenaHeldFlash HeldFlash;
