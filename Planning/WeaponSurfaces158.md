@@ -1,5 +1,29 @@
 # Weapon surfaces · 1.5.8
 
+## PT79 · 97b12cc · rail charge, panel wear and close impacts
+
+The paired tests now check both rail modes in live play. Their primary input commits as a heavy shot. A second player view or a detached pickup needs its own evidence. Keep the independent fidelity and surface approvals open.
+
+| Weapon | Verified in the owner view | Next visual check |
+| --- | --- | --- |
+| Lance | A single private straight arm, four resident 4096 px body maps and a 53° weapon FOV. The jaws travel 1.4 cm. The two charge indicators darken on discharge as both their glow and reflective backing change. | The small front segments still merge on a phone. Check the cuff at wider aspect ratios and compare the observer and owner timing. |
+| Glacier | Four resident 2048 px body maps, two hands and a 76° weapon FOV. The 6 cm slide returns as the rear indicator brightens. Three ivory top panels have directional wear and deposits at their actual joints. The 12,616 triangles, UV layout and 11.72 px spacing between meshes are unchanged. | The rear light looks diamond-shaped. Bring it closer to the narrow slit in r02. Deepen the contact shadow where the moving plate meets its rails, especially in direct sunlight. |
+| Pulse | The amber meter and the slide respond together. Inspect the rear grip and cream band through the whole burst. | Check contact wear against C3, plus the muzzle and remote cue in reduced effects. |
+| Vortex | A local camera excludes debris that would cut through the first-person model. The physics body continues to move and the target camera can still see fragments. | Look for popping at the boundary during fast strafes. Check incidental spray without a severed part and other rigs. |
+| Eclipse | Shorten the bright light's reach at close range. Keep the flare ahead of a wall and outside the projected grip where space allows. | The 34 cm head-on case has little clearance. Inspect oblique impacts and movement against a wall. |
+
+### Reproduce the PT79 pilot checks
+
+Run each rail mode on Spillway and PumpHouse. Substitute a unique tag per run. The single-cycle fixture records 100 frames at 60 Hz and samples frames 32–99 in one life and one round. It uses the mode's own weapon. It never grants inventory or selects a different slot in the rail tests. Instagib retains the health boost from the reaction fixture. InstaFreeze uses normal health. The normal five-second ArenaDM comparison below still applies to Pulse, Vortex and Eclipse.
+
+```powershell
+./Tools/FilmReactions.ps1 -Modes Instagib -WeaponKey 1 -RailCycle -Sustain -SurfaceArena Spillway -Tag lanceDay
+./Tools/FilmReactions.ps1 -Modes InstaFreeze -WeaponKey 1 -RailCycle -Sustain -SurfaceArena PumpHouse -Tag glacierIndoor
+./Tools/FilmReactions.ps1 -Modes InstaFreeze,Instagib -Seconds 5 -Tag foundryContact
+```
+
+The same-round clips show the draw, one accepted shot at frame 58 and the full recovery. The shots missed. Separate Foundry matches showed two owner freezes and a Lance kill after respawn. Keep the contact evidence separate from the two lighting samples. The standard Foundry fixture can grant inventory and reposition the shooter. Its side camera follows the opponent.
+
 ## PT78 · d593345 · close shots in Arena deathmatch
 
 PT77 exposed three problems once the player fired at a target within arm's reach. Recheck at gameplay speed and against the bright and dim owner captures. The first PT78 round used QA01. QA02 added the stationary grenade exception and its regression test. Use the final QA02 recordings for the checklist.
