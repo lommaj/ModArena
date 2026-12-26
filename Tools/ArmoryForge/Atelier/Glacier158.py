@@ -113,10 +113,14 @@ def scuff(mat, exposed):
     nt.links.new(color, base)
 
 
-def roof_finish(mat):
-    # The cheek, slide and under-rails are separate finishes. The three
-    # fixed scales share one continuous grain in their local centimetres.
-    finish(mat, enamel=True, span=23., seams=(-5.6,19.68,32.26,42.45,52.12))
+VENTS = (1.15, 5.4, 9.65)
+
+
+def ivory_finish(mat, cheek=False):
+    if cheek:
+        finish(mat,enamel=True,span=34.,offset=(.62,.17,.52))
+    else:
+        finish(mat,enamel=True,span=23.,seams=(-5.6,19.68,32.26,42.45,52.12))
     tree = mat.node_tree
     link = tree.links.new
     shader = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
@@ -154,6 +158,44 @@ def roof_finish(mat):
     xyz = node('SeparateXYZ', -2740, -1180)
     link(pos, xyz.inputs[0])
     x,y,z = xyz.outputs
+    # Dust embedded in the finish survives at gameplay distance. Reveal
+    # primer only where clusters of chips break through the painted skin.
+    patina = node('TexNoise', -2690, -2700)
+    patina.inputs['Scale'].default_value = .46
+    patina.inputs['Detail'].default_value = 4.
+    link(pos, patina.inputs['Vector'])
+    grain = patina.outputs['Fac']
+    layer('Base Color', remap(grain,.32,.64,.74,0.,-2400,-2820),
+          (.28,.204,.138), -2100,-2750)
+    layer('Roughness', remap(grain,.32,.58,.81,0.,-2400,-3040),
+          (.69,)*3, -2100,-3070)
+    fleck = node('TexNoise', -2640, -3450)
+    fleck.inputs['Scale'].default_value = 1.85
+    fleck.inputs['Detail'].default_value = 2.
+    link(pos, fleck.inputs['Vector'])
+    damage = op('ADD', fleck.outputs['Fac'], op('MULTIPLY',grain,.38,-2300,-3400),-2080,-3400)
+    chip = remap(damage,.854,.93,0.,1.,-1770,-3370)
+    if cheek:
+        # Distance from the punched slots in the side skin. The dirt at
+        # each vent terminates at its actual angled corners.
+        dz = op('SUBTRACT',z,2.2,-2450,-540)
+        dx = op('ADD',x,op('MULTIPLY',dz,3.3/5.93,-2250,-540),-2030,-540)
+        gap = None
+        for i, start in enumerate(VENTS):
+            row = -280+i*230
+            a = op('SUBTRACT',dx,start+.85,-2430,row)
+            d = op('SUBTRACT',op('ABSOLUTE',a,None,-2220,row),.85,-2010,row)
+            gap = d if gap is None else op('MINIMUM',d,gap,-1780,row)
+        end = op('ABSOLUTE',op('ADD',z,.765,-2040,510),None,-1810,510)
+        edge = op('MAXIMUM',gap,op('SUBTRACT',end,2.965,-1580,510),-1340,120)
+        soot = remap(edge,.02,.53,.94,0.,-1100,120)
+        layer('Base Color',soot,(.095,.067,.048),-850,130)
+        layer('Roughness',soot,(.74,)*3,-850,-220)
+    layer('Base Color',chip,(.085,.076,.066),-1410,-3230)
+    layer('Metallic',chip,(.57,)*3,-1410,-3470)
+    layer('Roughness',chip,(.42,)*3,-1410,-3680)
+    if cheek:
+        return
     # Isolate the tops and chamfers. No shared coordinate crosses a solid
     # cheek or draws a second parting line across the side guides.
     front = op('GREATER_THAN', x, 26., -2480, -1500)
@@ -205,7 +247,7 @@ def roof_finish(mat):
 
 def palette():
     forge.MAT_DEFS.update({
-        'Ivory': ((.89,.795,.68),.18,.32,.52,(.38,.34,.31),2.9,(1,4,3),(0,0,0),0,.06,'paint'),
+        'Ivory': ((.75,.651,.54),.13,.32,.52,(.38,.34,.31),2.9,(1,4,3),(0,0,0),0,.06,'paint'),
         'Porcelain': ((.69,.605,.52),.26,.34,.55,(.32,.29,.25),2.3,(1,4,3),(0,0,0),0,.05,'paint'),
         'Carbon': ((.16,.17,.19),.52,.28,.44,(.49,.51,.55),3,(1,5,3),(0,0,0),0,.07,'cast'),
         'Basalt': ((.22,.25,.29),.74,.23,.42,(.55,.6,.65),2,(1,9,2),(0,0,0),0,.07,'metal'),
@@ -218,8 +260,8 @@ def palette():
     forge.MAT_DEFS['Slide'] = ((.46,.41,.37),.66,.23,.45,(.64,.58,.5),2,(1,10,4),(0,0,0),0,.072,'metal')
     mats = forge.build_procedural_materials(GLOW, 3)
     finish(mats['Slide'],span=16.,amount=.88)
-    finish(mats['IvoryCheek'],enamel=True,span=34.,offset=(.62,.17,.52))
-    roof_finish(mats['Ivory'])
+    ivory_finish(mats['IvoryCheek'],cheek=True)
+    ivory_finish(mats['Ivory'])
     finish(mats['Porcelain'],enamel=True,span=17.,amount=.72)
     for m in ('Basalt','Carbon','CarbonHeel','BrushedEdge'):
         finish(mats[m],span=19.,amount=.93)
@@ -268,7 +310,7 @@ def cheek(b, s):
     # Punched through a single skin. Reversing the inner contours makes
     # holes in both faces. Only exposed edges receive a bevel.
     loops = [[(-4,-6.5),(18,-6.5),(27.4,.7),(26,3.25),(-4,3.25),(-5,2),(-5,-5)]]
-    for x in (1.15, 5.4, 9.65):
+    for x in VENTS:
         loops.append([(x,2.2),(x+1.7,2.2),(x+5,-3.73),(x+3.3,-3.73)])
     bm = bmesh.new()
     contours = [[Vector((x,z,0)) for x,z in loop] for loop in loops]
