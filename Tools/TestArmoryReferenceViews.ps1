@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory, Position=0)][Alias('Folder','Path')][string]$Directory,
     [string]$Checklist = (Join-Path $PSScriptRoot '../Planning/Weapons158.csv'),
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '1.5.8'
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '1.5.8',
+    [switch]$RequireTextureEvidence
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -43,6 +44,50 @@ if (!$versions.Count -or @($versions | Where-Object { $_.Groups[1].Value -cne $E
 $run = $log.Substring($begin, $end - $begin)
 $pattern = '(?m)^\[([\d.:-]+)\].*?Tracing Screenshot "(SM_\w+)" taken with size: (\d+) x (\d+)'
 $captures = [regex]::Matches($run, $pattern)
+if ($RequireTextureEvidence) {
+    # PT75 introduced residency logs. These nine legacy material sets include
+    # 512px maps. Limit the exception to the original mesh names so replacements
+    # inherit the standard 2048px minimum.
+    $legacy = 'SM_Tide','SM_Nova','SM_Loop','SM_Needle','SM_Nexus','SM_Crown','SM_Spark','SM_Wave','SM_SaltPrism'
+    $lines = [regex]::Matches($run, '(?m)^[^\n]*\bARMORY_TEXTURES\b[^\n]*')
+    if ($lines.Count -ne $meshes.Count -or $captures.Count -ne $meshes.Count) {
+        throw "Expected $($meshes.Count) texture records and captures in ArmoryFilm, found $($lines.Count) and $($captures.Count)."
+    }
+    $clock = '\[(\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}:\d{3})\]'
+    $format = '^' + $clock + '\[ *\d+\]LogTemp: Display: ' +
+              'ARMORY_TEXTURES item=(/Game/\S+) maps=(\d+) minWidth=(\d+) incomplete=(\d+)\r*$'
+    $previous = -1
+    $previousStamp = [regex]::Match($preamble, '(?m)^' + $clock + '[^\r\n]*\z').Groups[1].Value
+    if (!$previousStamp) { throw 'Missing ArmoryFilm start timestamp' }
+    for ($i=0; $i -lt $lines.Count; ++$i) {
+        $line = $lines[$i]
+        $photo = $captures[$i]
+        $name = $photo.Groups[2].Value
+        $record = [regex]::Match($line.Value, $format)
+        if (!$record.Success) { throw "Malformed texture record before $name" }
+        $stamp, $mesh, $count, $width, $incomplete = $record.Groups[1..5].Value
+        [void][datetime]::ParseExact($stamp, 'yyyy.MM.dd-HH.mm.ss:fff', [cultureinfo]::InvariantCulture)
+        if ($mesh -cnotin $meshes -or (Split-Path $mesh -Leaf) -cne $name) {
+            throw "Texture record for $mesh does not match the expected $name capture"
+        }
+        # Require exactly one record between the preceding photo and this one,
+        # even if an old line was copied forward with its original timestamp.
+        if ($line.Index -le $previous -or $line.Index -ge $photo.Index -or
+            [string]::CompareOrdinal($stamp, $previousStamp) -lt 0 -or
+            [string]::CompareOrdinal($stamp, $photo.Groups[1].Value) -gt 0) {
+            throw "Out-of-order texture record for $name"
+        }
+        $previous = $photo.Index
+        $previousStamp = $photo.Groups[1].Value
+        $minimum = if ($name -cin $legacy) { 512 } else { 2048 }
+        if ([int]$count -lt 1 -or [int]$incomplete -ne 0 -or [int]$width -lt $minimum) {
+            throw "Incomplete texture evidence for $name (maps=$count minWidth=$width incomplete=$incomplete)"
+        }
+        if ($name -ceq 'SM_LanceSleeve' -and ([int]$count -ne 4 -or [int]$width -ne 4096)) {
+            throw 'Lance requires four resident maps at 4096px'
+        }
+    }
+}
 $files = @(Get-ChildItem -LiteralPath $Directory -File -Filter '*.png' -Force)
 $problems = [Collections.Generic.List[string]]::new()
 $seen = @{}
@@ -145,5 +190,8 @@ foreach ($name in $names) {
     if (!$seen.ContainsKey($name)) { $problems.Add("Missing logged capture $name") }
 }
 if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
+if ($RequireTextureEvidence) {
+    "PASS $($lines.Count) collector texture records paired with captures. Lance reports four 4096px maps."
+}
 "PASS ArmoryFilm v$ExpectedVersion recorded $($images.Count) distinct decoded PNGs for $($assemblies.Count) assemblies in $Directory."
 "Pulse uses $pulse, Lance uses SM_LanceSleeve and Glacier uses SM_Glacier158. This checks reference captures only. Gameplay, mode-specific effects and player approval require separate evidence."
