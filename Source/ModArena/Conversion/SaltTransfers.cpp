@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
 
@@ -60,6 +61,19 @@ void ASaltRunState::OnRep_Drops()
     }
 }
 
+void ASaltRunState::SetCoreMarker(UStaticMeshComponent& Model,bool Armed,bool Pulse,bool Reduced)
+{
+    const int32 Slot=Model.GetMaterialIndex(TEXT("Ion"));
+    if(Slot==INDEX_NONE) return;
+    auto* Display=Cast<UMaterialInstanceDynamic>(Model.GetMaterial(Slot));
+    if(!Display) Display=Model.CreateDynamicMaterialInstance(Slot);
+    if(!Display) return;
+    const FLinearColor Hue=Armed?FLinearColor(1.f,.029f,.014f):FLinearColor(.16f,.19f,.21f);
+    const float Level=!Armed?1.f:Reduced?.7f:Pulse?2.6f:1.25f;
+    Display->SetVectorParameterValue(TEXT("Tint"),Hue);
+    Display->SetVectorParameterValue(TEXT("Signal"),FLinearColor(Hue.R*Level,Hue.G*Level,Hue.B*Level));
+}
+
 void ASaltRunState::OnRep_DefusalNet()
 {
     if(GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender() || GUsingNullRHI) return;
@@ -85,8 +99,6 @@ void ASaltRunState::OnRep_DefusalNet()
         CoreModel->SetCanEverAffectNavigation(false);
         CoreModel->SetCastShadow(true);
         CoreModel->SetWorldScale3D(FVector(1.15f));
-        const int32 Slot=CoreModel->GetMaterialIndex(TEXT("Ion"));
-        if(Slot!=INDEX_NONE) CoreModel->CreateDynamicMaterialInstance(Slot);
         CoreModel->RegisterComponent();
 
         CoreBlink=NewObject<UPointLightComponent>(this);
@@ -105,6 +117,8 @@ void ASaltRunState::OnRep_DefusalNet()
     {
         FHitResult Hit;
         FCollisionQueryParams Params(SCENE_QUERY_STAT(SaltC4Ground),false,this);
+        // A carrier or defuser on the marker must never become its floor.
+        for(TActorIterator<AArenaRunner> It(World);It;++It) Params.AddIgnoredActor(*It);
         if(World->LineTraceSingleByChannel(Hit,FVector(DefusalNet.CoreLocation)+FVector(0,0,10),
            FVector(DefusalNet.CoreLocation)-FVector(0,0,160),ECC_Visibility,Params))
         {
@@ -123,12 +137,7 @@ void ASaltRunState::OnRep_DefusalNet()
         const auto* PC=GetWorld()->GetFirstPlayerController();
         const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
         const bool Reduced=!Viewer || Viewer->bReduced || Viewer->bStableView || Viewer->EffectsPreset==0;
-        const int32 Slot=CoreModel->GetMaterialIndex(TEXT("Ion"));
-        if(auto* Display=Slot==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(CoreModel->GetMaterial(Slot))){
-            const float Level=Reduced?.7f:(bPulse?2.6f:1.25f);
-            const FLinearColor Signal=bPlanted?FLinearColor(Level,.029f*Level,.014f*Level):FLinearColor(.16f,.19f,.21f);
-            Display->SetVectorParameterValue(TEXT("Signal"),Signal);
-        }
+        SetCoreMarker(*CoreModel,bPlanted,bPulse,Reduced);
         CoreBlink->SetIntensity(Reduced?0.f:(bPulse?42.f:0.f));
         CoreBlink->SetVisibility(bPlanted);
     }
@@ -136,6 +145,7 @@ void ASaltRunState::OnRep_DefusalNet()
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
+#include "Components/BoxComponent.h"
 #include "Misc/ScopeExit.h"
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltCoreArtTest,"ModArena.Gear.SignalCore",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
@@ -174,12 +184,27 @@ bool FSaltCoreArtTest::RunTest(const FString&)
     auto* Panel=Slot==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Body->GetMaterial(Slot));
     if(!TestNotNull(TEXT("Objective diamond"),Panel)) return false;
     const auto Tone=[Panel](){ return Panel->K2_GetVectorParameterValue(TEXT("Signal")); };
-    TestTrue(TEXT("Dropped standby"),!Light->IsVisible() && Tone().Equals(FLinearColor(.16f,.19f,.21f)));
+    const auto Tint=[Panel](){ return Panel->K2_GetVectorParameterValue(TEXT("Tint")); };
+    TestTrue(TEXT("Dropped standby"),!Light->IsVisible() && Tone().Equals(FLinearColor(.16f,.19f,.21f)) && Tint().Equals(Tone()));
+    auto* Platform=World->SpawnActor<AActor>();
+    if(!TestNotNull(TEXT("Raised floor actor"),Platform)) return false;
+    auto* Floor=NewObject<UBoxComponent>(Platform);
+    Platform->SetRootComponent(Floor);
+    Floor->SetBoxExtent(FVector(100,100,10));
+    Floor->SetWorldLocation(FVector(340,310,32));
+    Floor->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Floor->SetCollisionResponseToAllChannels(ECR_Block);
+    Floor->RegisterComponent();
+    Viewer->SetActorLocation(FVector(340,310,130));
+    Net.CoreLocation=FVector(340,310,130);
     Net.FuseRemaining=10.4f;
     Phase(E::Planted);
-    TestTrue(TEXT("Armed pulse"),Light->IsVisible() && Light->Intensity>0 && Tone().R>2.f);
+    TestTrue(TEXT("Marker rests on raised platform under carrier"),Body->GetComponentLocation().Equals(FVector(340,310,42),.1));
+    TestTrue(TEXT("Armed pulse"),Light->IsVisible() && Light->Intensity>0 && Tone().R>2.f &&
+        Tint().Equals(FLinearColor(1.f,.029f,.014f)));
     Net.FuseRemaining=10.f;
     Phase(E::Defusing);
+    TestTrue(TEXT("Defuser cannot lift the marker"),FMath::IsNearlyEqual(Body->GetComponentLocation().Z,42.,.1));
     TestTrue(TEXT("Between pulses the defusing marker stays red"),Light->Intensity==0 && Tone().R>1.f && Tone().G<.1f);
     Viewer->bReduced=true;
     Net.FuseRemaining=10.4f;
@@ -187,6 +212,7 @@ bool FSaltCoreArtTest::RunTest(const FString&)
     TestTrue(TEXT("Reduced marker stays red without light flash"),Light->Intensity==0 && FMath::IsNearlyEqual(Tone().R,.7f));
     for(auto P:{E::Defused,E::Detonated,E::Carried,E::Planting}){
         Phase(E::Dropped);
+        TestTrue(TEXT("Disarmed standby clears the red base"),Tint().Equals(FLinearColor(.16f,.19f,.21f)));
         Phase(P);
         TestTrue(TEXT("Hide inactive objective"),!Body->IsVisible() && !Light->IsVisible());
     }

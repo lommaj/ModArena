@@ -102,6 +102,7 @@ public:
     UPROPERTY(Replicated) int32 Site=-1;
     UPROPERTY(ReplicatedUsing=OnRep_DefusalNet) FSaltDefusalNetState DefusalNet;
     UFUNCTION() void OnRep_DefusalNet();
+    static void SetCoreMarker(UStaticMeshComponent& Model,bool Armed,bool Pulse,bool Reduced);
     UPROPERTY(Replicated) FSaltHostageNetState HostageNet;
     UPROPERTY(Replicated) TArray<FSaltRadarBlip> RadarBlips;
     UPROPERTY(Replicated) double LiveStartedAt=0;

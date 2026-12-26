@@ -4,6 +4,8 @@
 #if WITH_EDITOR
 #include "../Fortress.h"
 #include "RelayBuildables.h"
+#include "RelayGrenades.h"
+#include "RHI.h"
 #include "Components/CapsuleComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EngineUtils.h"
@@ -109,6 +111,48 @@ struct FRun
     double KiteTriggerTime=0.,KiteShotTime=0.;
     bool Loaded=false,First=false,Voted=false,Active=false,Finished=false;
     FKey Held;
+    int32 PrimeStep=0;
+    float PrimeClock=-1.f;
+    bool PrimeKey=false;
+    TWeakObjectPtr<ARelayGrenade> PrimeWorld;
+
+    // Each route starts in a clear lane. Step outside the home supply
+    // radius so a real debit remains observable even with packet delay.
+    FVector PrimeSeat(int32 Side) const
+    {
+        return Map.Spawns[Side][0]+FVector(0.,610.,0.);
+    }
+
+    static bool PrimeParts(ARelayRunner* Pawn,int32& Props,int32& Hands,int32& Supports,UStaticMeshComponent*& Prop)
+    {
+        for(auto* Part:TInlineComponentArray<UPrimitiveComponent*>(Pawn)){
+            if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame) continue;
+            if(Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Supports;
+            const bool IsProp=Part->ComponentHasTag(TEXT("ArenaPrimeProp"));
+            if(!IsProp && !Part->ComponentHasTag(TEXT("ArenaPrimeHand"))) continue;
+            if(!Part->bOnlyOwnerSee || Part->bOwnerNoSee || Part->IsCollisionEnabled() ||
+               !Part->IsAttachedTo(Pawn->Eyes) || Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson)
+                return false;
+            if(IsProp){
+                ++Props;
+                Prop=Cast<UStaticMeshComponent>(Part);
+            }else ++Hands;
+        }
+        return true;
+    }
+
+    static bool ConcSignal(UStaticMeshComponent* Mesh,bool Owner,float Elapsed,bool Reduced)
+    {
+        if(!Mesh || !Mesh->IsRegistered() || Mesh->bHiddenInGame || !Mesh->IsVisible() ||
+           Mesh->IsCollisionEnabled() || bool(Mesh->bOnlyOwnerSee)!=Owner || Mesh->bOwnerNoSee ||
+           !Mesh->GetStaticMesh() || Mesh->GetStaticMesh()->GetFName()!=TEXT("SM_CrewConc158")) return false;
+        const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
+        auto* Light=Slot!=INDEX_NONE?Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot)):nullptr;
+        if(!Light) return false;
+        const auto Value=Light->K2_GetVectorParameterValue(TEXT("Signal"));
+        return Value.Equals(RelayBlast::PrimeSignal(ERelayGrenadeKind::Conc,Elapsed,Reduced),.045f);
+    }
+
     int32 ToolStep=0;
     bool SawSignal=false;
     TWeakObjectPtr<ARelayRunner> Patient;
@@ -227,6 +271,100 @@ struct FRun
         if(RedId==BlueId || Red->Scorecard()->GetPlayerId()!=RedId || Blue->Scorecard()->GetPlayerId()!=BlueId)
             return Fail(TEXT("changed roster"));
         const TCHAR* Peer=Mode?TEXT("server"):Me==Red?TEXT("red"):TEXT("blue");
+        if(Step==Done && FParse::Param(FCommandLine::Get(),TEXT("RelayPrimeNet")) && PrimeStep<8){
+            using K=ERelayGrenadeKind;
+            const int32 Phase=PrimeStep%4,Side=PrimeStep/4;
+            auto* Thrower=Side?Blue:Red;
+            auto* Observer=Side?Red:Blue;
+            const bool Owner=Me==Thrower;
+            const bool Reduced=Me && FParse::Param(FCommandLine::Get(),TEXT("RelayPrimeReduced"));
+            const FString Cue=FString::Printf(TEXT("prime-%d"),PrimeStep);
+            if(Mode && !Active){
+                if(!PrimeStep) for(int32 Team=0;Team<2;++Team){
+                    auto* Runner=Team?Blue:Red;
+                    Runner->GetCharacterMovement()->StopMovementImmediately();
+                    Runner->SetActorLocation(PrimeSeat(Team),false,nullptr,ETeleportType::TeleportPhysics);
+                    Runner->ForceNetUpdate();
+                }
+                Red->bProofAck=Blue->bProofAck=false;
+                S.Notice=Cue;
+                S.ForceNetUpdate();
+                Active=true;
+                return;
+            }
+            if(S.Notice!=Cue) return;
+            const float Now=float(S.GetServerWorldTimeSeconds());
+            if(Thrower->RelayRole!=Relay::Courier || Observer->RelayRole!=Relay::Courier ||
+               Thrower->Health<=0 || Observer->Health<=0 || Observer->PrimeStartedAt>=0.f)
+                return Fail(TEXT("prime roles or unexpected hold"));
+            if(Me){
+                if(!GUsingNullRHI || Reduced!=(Me==Blue)) return Fail(TEXT("prime renderer or peer settings"));
+                Me->bStableView=false;
+                Me->bReduced=Reduced;
+                Me->EffectsPreset=Reduced?0:1;
+                if(Owner){
+                    PC->SetControlRotation(FRotator(-9.,90.,0.));
+                    if(Phase==1 && !PrimeKey){ Input(EKeys::G,true); PrimeKey=true; }
+                    if(Phase==2 && PrimeKey){ Input(EKeys::G,false); PrimeKey=false; }
+                }else{
+                    // CTF has no frag camera. Target the actual remote pawn
+                    // from the second client without granting spectator rights.
+                    auto* View=Phase==1?Thrower:Me;
+                    if(PC->GetViewTarget()!=View){ PC->SetViewTarget(View); return; }
+                }
+            }
+            int32 Props=0,Hands=0,Supports=0;
+            UStaticMeshComponent* Prop=nullptr;
+            if(!PrimeParts(Thrower,Props,Hands,Supports,Prop) ||
+               (!Owner && (Props || Hands))) return Fail(TEXT("private prime on wrong peer"));
+            int32 ExtraProps=0,ExtraHands=0,ExtraSupports=0;
+            UStaticMeshComponent* ExtraProp=nullptr;
+            if(!PrimeParts(Observer,ExtraProps,ExtraHands,ExtraSupports,ExtraProp) || ExtraProps || ExtraHands)
+                return Fail(TEXT("duplicate remote prime"));
+            ARelayGrenade* Live=nullptr;
+            for(TActorIterator<ARelayGrenade> It(S.GetWorld());It;++It){
+                if(Live || It->Kind!=K::Conc || It->bSubmunition || (Mode && It->Thrower.Get()!=Thrower))
+                    return Fail(TEXT("unexpected net projectile"));
+                Live=*It;
+            }
+            if(!Phase){
+                if(FVector::Dist(Thrower->GetActorLocation(),PrimeSeat(Side))>20. ||
+                   FVector::Dist(Observer->GetActorLocation(),PrimeSeat(1-Side))>20.) return;
+                if(Live || Hands || Props || Thrower->PrimeStartedAt>=0.f ||
+                   Thrower->GrenadeStock!=4 || (Me && (Me->bLocalPriming || PC->GetViewTarget()!=Me)))
+                    return Fail(TEXT("prime readiness"));
+            }else if(Phase==1){
+                if(Live || Thrower->GrenadeStock!=4) return Fail(TEXT("early release"));
+                if(Thrower->PrimeStartedAt<0.f) return;
+                if(PrimeClock<0.f) PrimeClock=Thrower->PrimeStartedAt;
+                const float HeldFor=Now-PrimeClock;
+                if(PrimeClock!=Thrower->PrimeStartedAt || HeldFor>3.5f) return Fail(TEXT("prime clock"));
+                if(HeldFor<.6f || (Mode && HeldFor<1.8f)) return;
+                if(Me && (Me->bLocalPriming!=Owner || PC->GetViewTarget()!=Thrower)) return;
+                if(Owner && (Props!=1 || Hands!=1 || Supports || !ConcSignal(Prop,true,HeldFor,Reduced))) return;
+            }else if(Phase==2){
+                if(Thrower->PrimeStartedAt>=0.f || Props || Hands || !Live || Thrower->GrenadeStock!=3 ||
+                   (Me && (Me->bLocalPriming || PC->GetViewTarget()!=Me)) || (Owner && Supports!=1)) return;
+                if(FMath::Abs(Live->SignalEnd-PrimeClock-4.f)>.035f) return Fail(TEXT("net fuse discontinuity"));
+                if(Me && !ConcSignal(Live->FindComponentByClass<UStaticMeshComponent>(),false,Now-PrimeClock,Reduced)) return;
+                PrimeWorld=Live;
+            }else{
+                if(Live || PrimeWorld.IsValid() || Now<PrimeClock+4.f) return;
+                if(Props || Hands || Thrower->PrimeStartedAt>=0.f || Thrower->GrenadeStock!=3 ||
+                   (Me && (Me->bLocalPriming || PC->GetViewTarget()!=Me)))
+                    return Fail(TEXT("net prime cleanup"));
+                PrimeClock=-1.f;
+                PrimeWorld.Reset();
+            }
+            if(Mode && (!Red->bProofAck || !Blue->bProofAck)) return;
+            UE_LOG(LogTemp,Display,TEXT("RELAY_PRIME step=%d peer=%s owner=%d reduced=%d stock=%d hand=%d props=%d world=%d"),
+                PrimeStep,Peer,int32(Owner),int32(Reduced),int32(Thrower->GrenadeStock),Hands,Props,int32(Live!=nullptr));
+            if(Me) Me->ServerProofAck();
+            ++PrimeStep;
+            Active=false;
+            Age=0;
+            return;
+        }
         if(Step==Done && FParse::Param(FCommandLine::Get(),TEXT("RelayToolNet")) && ToolStep<6){
             // Swap tools after an untagged call and a bound primary press each.
             // The peers have opposite roles, so crossing responses cannot pass.

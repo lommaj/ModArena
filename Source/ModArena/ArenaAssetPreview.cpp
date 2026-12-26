@@ -635,6 +635,7 @@ void FArenaAssetPreview::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Conversion/SaltRun.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
@@ -977,6 +978,10 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {
             auto* Model=ArenaPreview::Temporary<UStaticMeshComponent>();
             Model->SetStaticMesh(Part.Mesh);
+            if(FCString::Strcmp(Shot.Mesh,TEXT("SM_SaltC4158"))==0){
+                const bool Armed=FCString::Strcmp(Shot.OutName,TEXT("salt_c4_top"))==0;
+                ASaltRunState::SetCoreMarker(*Model,Armed,Armed,false);
+            }
             Model->SetMobility(EComponentMobility::Movable);
             Model->SetCollisionEnabled(ECollisionEnabled::NoCollision);
             Model->SetCastShadow(false);

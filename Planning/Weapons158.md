@@ -64,6 +64,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 51 | `98bd01d` | Incendiary, Rime, Surge and reload recovery. 93 checks passed. Rime passed three-client freeze and thaw. Returned Surge bot meter and reload wrist. |
 | 52 | `582a18c` | Mounted Conc, EMP and Smoke. Added owner prime and server-clock flight feedback, verified Surge step-down and bot status. 94 checks passed with one teardown warning. Reload wrist still under review. |
 | 53 | `b362d65` | Mounted Detpipe and Flash. Verified Courier and Engineer throws, reduced Mender camera privacy, specialist rig clips, and weapon framing via 28,224 projection checks. 94/94 automated checks. Two-client reload matrix passed, but visual review returned the charging grip. CPU and GPU acceptance still pending. |
+| 54 | `2a0b4da` | Installed MIRV, Napalm and Signal Core. Both split runs kept all four fragments alive for 60 ticks and tracked 15 frames with all four visible. 95/95 automation, 2/2 gallery, 28,224 projections, collector, 18 steps on both transfer clients and headless shop passed. Core standby tint and raised floor verification pending. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

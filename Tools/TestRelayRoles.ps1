@@ -7,9 +7,11 @@ param(
     [switch]$Jitter,
     [switch]$Engineer,
     [switch]$ToolProof,
+    [switch]$PrimeProof,
     [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks')
 )
 $ErrorActionPreference='Stop'
+if($PrimeProof -and ($Engineer -or $ToolProof)){throw 'Run the prime proof separately from the engineer and tool checks'}
 if($ToolProof -and $Engineer){throw 'Run the workshop and paired tool proofs separately'}
 $project=Split-Path $PSScriptRoot -Parent
 $editor=(Get-Item -LiteralPath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe").FullName
@@ -35,6 +37,10 @@ function Start-RelayPeer([string]$Role){
     }
     if($Engineer){$options+=@("-WorkshopNet")}
     if($ToolProof){$options+='-RelayToolNet'}
+    if($PrimeProof){
+        $options+='-RelayPrimeNet'
+        if($Role -eq 'second'){$options+='-RelayPrimeReduced'}
+    }
     if($Jitter){$options+=@('-RelayRolesJitter','-PktLag=60','-PktLagVariance=15')}
     foreach($option in @($uproject)+$options+@(
         '-RelayRolesProof','-NoMessaging','-DisablePlugins=ModelContextProtocol',
@@ -87,6 +93,22 @@ function Confirm-RelayTools([string]$Role,[string]$Log){
         }
     })
     if(($actual -join ',') -cne ($expected -join ',')){throw "Wrong tool outcomes on $Role. $actual"}
+    $actual
+}
+
+function Confirm-RelayPrime([string]$Role,[string]$Log){
+    $actual=@([regex]::Matches($Log,'(?m)RELAY_PRIME [^\r\n]*')|ForEach-Object Value)
+    $expected=@(for($i=0;$i -lt 8;++$i){
+        $active=if($i -lt 4){'red'}else{'blue'}
+        $phase=$i%4
+        $owner=[int]($Role -eq $active)
+        $reduced=[int]($Role -eq 'blue')
+        $stock=4-[int]($phase -ge 2)
+        $held=[int]($owner -and $phase -eq 1)
+        $world=[int]($phase -eq 2)
+        "RELAY_PRIME step=$i peer=$Role owner=$owner reduced=$reduced stock=$stock hand=$held props=$held world=$world"
+    })
+    if(($actual -join ',') -cne ($expected -join ',')){throw "Wrong prime acknowledgements on $Role. $actual"}
     $actual
 }
 
@@ -149,7 +171,9 @@ function Confirm-RelayRoles {
             if(($inventory -join ',') -cne ($expectedKits -join ',')){throw "Wrong owner kit or observer role on $name. $inventory"}
         }
         $tools=@(if($ToolProof){Confirm-RelayTools $role $log})
-        [ordered]@{name=$name;peer=$role;steps=$observed;inventory=$inventory;tools=$tools}
+        $result=[ordered]@{name=$name;peer=$role;steps=$observed;inventory=$inventory;tools=$tools}
+        if($PrimeProof){$result.prime=@(Confirm-RelayPrime $role $log)}
+        $result
     }
     if(($roles|Sort-Object) -join ',' -cne 'blue,red,server'){throw "Unexpected peer roles $roles"}
     $streams=@(Get-ChildItem -Path "$run\server\Saved\Stats" -Filter '*.jsonl' -File)
@@ -187,6 +211,7 @@ function Confirm-RelayRoles {
     if((Get-FileHash -LiteralPath "$project\Binaries\Win64\UnrealEditor-ModArena.dll").Hash -ne $hash){throw 'Editor changed during proof'}
     [ordered]@{sha256=$hash;map=$Map;session=$streams[0].BaseName;port=$Port;red=$red;blue=$blue
         jitter=[bool]$Jitter;toolProof=[bool]$ToolProof;peers=$checks;changes=$changes;flags=$flags} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\Report.json"
+    if($PrimeProof){"PASS $Map. Both clients held and released a private Conc. The remote camera stayed clear. Both clients verified the public shell, fuse and cleanup under NullRHI."}
     if($ToolProof){"PASS $Map. Both clients treated and repaired with default and matching IDs. Only matched owner displays lit and both expired."}
     "PASS $Map. Both clients verified 17 stages, all nine roles, owner kits, observer roles, private and public models, Kite tap and hold, four refusals and recovery."
 }
@@ -214,7 +239,7 @@ function Invoke-RelayRoles([string]$Map,[int]$Port){
     }catch{
         foreach($name in $owned.Keys){
             Write-Host "Recent events for $name"
-            (Read-RelayPeer $name) -split '\r?\n' | Where-Object {$_ -match 'RELAY_ROLES|RELAY_TOOLS|ROOM dedicated|Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
+            (Read-RelayPeer $name) -split '\r?\n' | Where-Object {$_ -match 'RELAY_ROLES|RELAY_TOOLS|RELAY_PRIME|ROOM dedicated|Error:|Warning:.*net|LogNet:.*(Join|Close)'} |
                 Select-Object -Last 10 | ForEach-Object {Write-Host $_}
         }
         throw
