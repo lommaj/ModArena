@@ -431,7 +431,7 @@ class FRun final : public IAutomationLatentCommand
                     // Sample each rail's visible charge bars, keeping clearance
                     // and movement checks centered on the unmodified receiver.
                     if(Sleeve || Entry.Form==ArenaCatalog::EForm::Beam){
-                        const FVector Bars=Sleeve?FVector(7.85,-8.157,.8):FVector(-11.01,0,3.34);
+                        const FVector Bars=Sleeve?FVector(7.85,-8.157,.8):FVector(-11.01,0,0);
                         const auto Gauge=View.TransformWorldToFirstPerson(Transform.TransformPosition(Bars),false);
                         if(!PC.ProjectWorldLocationToScreen(Gauge,Pixels.Gauge)) return TEXT("unprojectable charge bars");
                     }

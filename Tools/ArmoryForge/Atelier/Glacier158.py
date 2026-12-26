@@ -185,8 +185,8 @@ def roof_finish(mat):
         row = -900 + i*190
         gap = op('ABSOLUTE', op('SUBTRACT', x, end, -2490, row), None, -2290, row)
         distance = gap if distance is None else op('MINIMUM', gap, distance, -2090, row)
-    joint = remap(distance, .11, 1.24, 1., 0., -1710, -770)
-    dust = op('MULTIPLY', joint, remap(grain,.32,.68,.69,.17,-1510,-1030), -1250, -860)
+    joint = remap(distance, .28, 1.45, 1., 0., -1710, -770)
+    dust = op('MULTIPLY', joint, remap(grain,.32,.68,.86,.33,-1510,-1030), -1250, -860)
     dust = op('MULTIPLY', dust, top, -1040, -860)
     layer('Base Color', dust, (.118,.086,.059), -640, -1700)
     layer('Roughness', dust, (.71,)*3, -640, -2100)
@@ -195,6 +195,12 @@ def roof_finish(mat):
     layer('Base Color', rub, (.29,.26,.23), -360, -1700)
     layer('Roughness', rub, (.26,)*3, -360, -2100)
     layer('Metallic', rub, (.83,)*3, -360, -2500)
+    # Dark elastomer exposed at the ends of each roof panel. Keep this
+    # narrow strip on the real returns, including the sloped end faces.
+    gasket = remap(distance, .22, .42, 1., 0., -1500, -500)
+    layer('Base Color', gasket, (.028,.023,.021), -60,-1700)
+    layer('Roughness', gasket, (.62,)*3, -60,-2100)
+    layer('Metallic', gasket, (.03,)*3, -60,-2500)
 
 
 def palette():
@@ -209,7 +215,9 @@ def palette():
         'Petrol': ((.082,.31,.406),.23,.26,.37,(.34,.61,.72),1,(1,1,1),(0,0,0),0,.005,'glass'),
     })
     forge.MAT_DEFS['IvoryCheek'] = forge.MAT_DEFS['Ivory']
+    forge.MAT_DEFS['Slide'] = ((.46,.41,.37),.66,.23,.45,(.64,.58,.5),2,(1,10,4),(0,0,0),0,.072,'metal')
     mats = forge.build_procedural_materials(GLOW, 3)
+    finish(mats['Slide'],span=16.,amount=.88)
     finish(mats['IvoryCheek'],enamel=True,span=34.,offset=(.62,.17,.52))
     roof_finish(mats['Ivory'])
     finish(mats['Porcelain'],enamel=True,span=17.,amount=.72)
@@ -331,15 +339,14 @@ def chassis(b):
     start = len(b.f)
     shell(b, [(-10.64,4.25,-6.13,5.95,1.26),(-9.52,5.06,-7.18,6.84,1.45),
               (-5.35,5.06,-7.18,6.84,1.45),(-4.38,4.85,-6.9,5.84,1.41)],'Basalt',.2)
-    # Finish the existing aft chamfer in brushed steel. Leave the neck dark
-    # and the silhouette, contacts and center of the cyan slit unchanged.
+    # Finish the existing aft chamfer in brushed steel. Leave the neck dark.
     for i in range(start,len(b.f)):
         if max(b.v[v][0] for v in b.f[i]) < -9.4:
             b.m[i] = 'BrushedEdge'
     shell(b, [(-10.82,4.03,-5.85,5.71,1.1),(-10.55,4.08,-5.9,5.76,1.1)],'CarbonHeel',.084)
     b.box(-10.82,0,0,.08,.18,11.54,'Seal',.026)
-    for x,w,h,mat in [(-10.9,.76,2.19,'Seal'),(-11.01,.52,1.96,'Ion')]:
-        yz = [(0,3.34+h),(w,3.43),(.92*w,3.16),(0,3.34-h),(-.92*w,3.16),(-w,3.43)]
+    for x,w,h,mat in [(-10.9,.43,4.07,'Seal'),(-11.01,.30,3.85,'Ion')]:
+        yz = [(-.05,h),(.05,h),(w,.42),(.92*w,-.38),(.05,-h),(-.05,-h),(-.92*w,-.38),(-w,.42)]
         b.loft_x([(x,yz),(x+.16,yz)],mat,.032,2)
     # Fixed dark forecap and recessed diamond centered on the real Beam lip.
     shell(b, [(55.9,4.4,-6.55,4.8,1.1),(60,4.7,-5.88,4.67,1.3),
@@ -354,23 +361,26 @@ def chassis(b):
 
 
 def scales(b, a):
-    # The aft roof shelters the moving scale. Its whole swept volume
-    # stays above Z 3.76 and below Z 5.21 between the fixed side guides.
+    # The tongue retracts under the aft roof. The raised cap stops .42 cm
+    # short of the roof even at full stroke, exposing the track ahead.
     shell(b, [(-5.6,4.93,5.45,7.14,.72),(18.5,4.93,5.45,7.14,.72),
               (19.68,4.64,5.45,6.56,.33)],'Ivory',.105)
     b.box(1,0,4.34,13.17,9.1,2.12,'Carbon',.24)
     for s in (-1,1):
         b.prism_xz([(-5.48,3.64),(18.94,3.64),(19.62,4.75),(19.4,5.66),(-5.48,5.66)],
                    4.43*s,4.92*s,'Ivory',.15)
-        b.box(24.69,4.68*s,3.92,10.72,.43,1.24,'Porcelain',.13)
+        b.box(24.69,4.68*s,3.92,10.72,.43,1.24,'Carbon',.13)
     b.box(20,0,3.57,24,8.48,.22,'Seal',.07)
     for y in (-2.65,2.65):
         b.box(24.04,y,3.648,16.22,.68,.16,'Gunmetal',.045)
     shell(a, [(16.8,4.08,3.86,5.16,.4),(31.21,4.26,3.86,5.16,.42),
-              (32.14,4.23,3.86,4.83,.32)],'Porcelain',.12)
+              (32.14,4.23,3.86,4.83,.32)],'Slide',.12)
     for y in (-3.7,3.7):
         a.box(23.6,y,3.87,13.26,.54,.14,'DarkSteel',.055)
-    for x, end, height, mat in ((32.39,42.34,5.19,'Ivory'), (42.56,52.12,5.03,'Ivory'),
+    shell(a, [(26.10,4.19,4.95,6.95,.45),(31.27,4.21,4.95,6.89,.45),
+              (31.84,4.19,4.95,6.56,.37)],'Slide',.09)
+    a.box(26.56,0,6.94,.54,7.46,.17,'BrushedEdge',.067)
+    for x, end, height, mat in ((32.39,42.34,6.65,'Ivory'), (42.56,52.12,6.25,'Ivory'),
                                 (52.34,57.82,4.88,'DarkSteel')):
         shell(b, [(x,4.65,2.21,height,.88),(end-.89,4.65,2.21,height,.88),
                   (end,4.48,2.21,height-.43,.78)],mat)
@@ -416,12 +426,22 @@ def measure(objs, exported=False):
     # edges on the exported triangles or drift from changes in the rails.
     lo,hi = bounds(action[0])
     lo[0] -= 6
-    def in_box(tri):
-        return all(min(p[i] for p in tri)<=hi[i] and max(p[i] for p in tri)>=lo[i]
+    # Bound every triangle, including sloped faces, by the swept box of
+    # either the thin tongue or the raised nose. A single box includes
+    # empty space occupied by the fixed roof when the tongue retracts.
+    zones = [[], []]
+    for face in action[1]:
+        points = [action[0][v] for v in face]
+        zones[int(max(p.z for p in points)>5.21)].extend(points)
+    sweep = [bounds(points) for points in zones]
+    for low, high in sweep:
+        low[0] -= 6
+    def in_box(tri, low, high):
+        return all(min(p[i] for p in tri)<=high[i] and max(p[i] for p in tri)>=low[i]
                    for i in range(3))
     for face in body[1]:
         points = [body[0][v] for v in face]
-        assert not in_box(points), ('Fixed face enters swept bounds', points)
+        assert not any(in_box(points,*box) for box in sweep), ('Fixed face enters swept bounds', points)
     for step in range(61):
         shifted = [p-Vector((step*.1,0,0)) for p in action[0]]
         moving = BVHTree.FromPolygons(shifted, action[1], all_triangles=True)
@@ -450,9 +470,9 @@ def measure(objs, exported=False):
     assert ion
     slit_low,slit_high = bounds(ion)
     np.testing.assert_allclose([slit_low[1:],slit_high[1:]],
-                               [[-.52,1.38],[.52,5.30]],rtol=0,atol=.04)
+                               [[-.30,-3.85],[.30,3.85]],rtol=0,atol=.04)
     return dict(meshes=report, shift_cm=[-6,0], samples=61, swept_box=[lo,hi],
-                contacts=grips, ion=bounds(ion), lip=[low,high])
+                sweep_zones=sweep, contacts=grips, ion=bounds(ion), lip=[low,high])
 
 
 def atlas_gap(objs):

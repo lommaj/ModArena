@@ -342,11 +342,12 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         Out.Support={24.7,-.84,-12.71};
         break;
     case EForm::Beam:
-        // Keep each rear display above the wrist and the bore below the reticle.
+        // Leave room for the full-height rear slit and the stepped slide.
+        // Lift the stock as the taller narrow-screen crop gives way to 16:9.
         Out.Lens=76.f;
-        Out.Offset={3.75,-1.2,-1.25};
-        Out.Size=.88;
-        Out.Tilt={-3.2,.25,5.5};
+        Out.Offset={8.65,0.,-1.10+1.35*FMath::Clamp((Aspect*9./16.-.88)/.12,0.,1.)};
+        Out.Size=.80;
+        Out.Tilt={-3.35,.25,9.};
         Out.Support={26.,-2.1,-12.26};
         break;
     case EForm::Pulse: case EForm::Tide: case EForm::Nova: case EForm::Flux:
