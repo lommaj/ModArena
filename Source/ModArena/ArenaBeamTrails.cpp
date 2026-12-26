@@ -224,6 +224,17 @@ void FArenaBeamTrails::Update(float Dt,bool Stop)
                     E.Mesh->GetCollisionEnabled()==ECollisionEnabled::NoCollision &&
                     Core->ProcVertexBuffer.Num()==(E.IsRail()?2:11)*ArenaBeam::FTube::Sides;
                 UE_LOG(LogTemp,Display,TEXT("BEAM_DRAW rail=%d length=%.2f valid=%d"),int(E.IsRail()),E.Length,int(Valid));
+                if(Valid && E.IsRail() && FParse::Param(FCommandLine::Get(),TEXT("RemoteReel"))){
+                    auto Center=[&](int32 Base){
+                        FVector Sum=FVector::ZeroVector;
+                        for(int32 K=0;K<ArenaBeam::FTube::Sides;++K)
+                            Sum+=Core->ProcVertexBuffer[Base+K].Position;
+                        return E.Mesh->GetComponentTransform().TransformPosition(Sum/double(ArenaBeam::FTube::Sides));
+                    };
+                    const FVector Head=Center(0),Tail=Center(ArenaBeam::FTube::Sides);
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE draw span=0 start=%.5f,%.5f,%.5f end=%.5f,%.5f,%.5f engine=%llu"),
+                        Head.X,Head.Y,Head.Z,Tail.X,Tail.Y,Tail.Z,GFrameCounter);
+                }
             }
 #endif
         }

@@ -9,6 +9,7 @@
 #include "ArenaCatalog.h"
 #include "ArenaVFX.h"
 #include "Camera/CameraComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -52,6 +53,53 @@ static EPath Path(ArenaCatalog::EForm Form,bool Alternate,bool Bounce=false)
 static bool Direct(EPath Type)
 {
     return Type==EPath::Trace || Type==EPath::Beam || Type==EPath::Arc || Type==EPath::Pulse;
+}
+
+// Resolve the replicated player's world mesh on the observing machine. A
+// listen host fires from a private model, and a dedicated host has no rig.
+// Neither can supply a reliable muzzle position for a remote pose.
+static TFunction<FVector()> WorldRailOrigin(const AArenaState* State,const APlayerController* PC,
+    int32 SourceId,ArenaCatalog::EForm Form,FVector Wire,FVector Sight,FVector End)
+{
+    if(!PC || SourceId==INDEX_NONE || FVector::DistSquared(Sight,End)<1.) return {};
+    for(const auto& Card:State->PlayerArray){
+        if(!Card || Card->GetPlayerId()!=SourceId) continue;
+        const auto* Shooter=Cast<AArenaRunner>(Card->GetPawn());
+        if(!IsValid(Shooter) || PC->GetPawn()==Shooter || PC->GetViewTarget()==Shooter ||
+           Shooter->Scorecard()!=Card.Get()) return {};
+        const auto* Gear=Shooter->FindComponentByClass<UArenaGear>();
+        const auto* Mount=Gear?Gear->HeldFor(uint8(Form)):nullptr;
+        if(!IsValid(Mount) || Mount->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return {};
+        const bool Sleeve=Form==ArenaCatalog::EForm::Sleeve;
+        const FName Tag(Sleeve?TEXT("ArenaMechanism"):TEXT("ArenaCollector"));
+        const FName Name(Sleeve?TEXT("SM_LanceSleeve_Action"):TEXT("SM_Glacier158"));
+        for(const USceneComponent* Child:Mount->GetAttachChildren()){
+            const auto* Part=Cast<UStaticMeshComponent>(Child);
+            if(!IsValid(Part) || !Part->ComponentHasTag(Tag) || !Part->GetStaticMesh() ||
+               Part->GetStaticMesh()->GetFName()!=Name) continue;
+            // Use the same one-shot rebase as the owner so the world trail
+            // stays at the first pose. Never move the authoritative contact.
+            return [Pawn=TWeakObjectPtr<const AArenaRunner>(Shooter),Life=Shooter->Wounds.Life,
+                    Barrel=TWeakObjectPtr<const UStaticMeshComponent>(Part),Form,SourceId,Wire,Sight,End]{
+                const auto* P=Pawn.Get();
+                const auto* B=Barrel.Get();
+                if(!P || !B || !B->IsRegistered() || !B->IsVisible() || B->bOnlyOwnerSee ||
+                   !B->IsAttachedTo(P->GetMesh()) || P->IsHidden() || P->Health<=0 || P->Frozen ||
+                   P->Wounds.Life!=Life || !P->Scorecard() || P->Scorecard()->GetPlayerId()!=SourceId) return Wire;
+                const FVector Tip=B->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Form));
+                if(Tip.ContainsNaN() || FVector::DistSquared(Tip,Wire)>150.*150. ||
+                   FVector::DistSquared(End,Tip)<1. || FVector::DotProduct(End-Tip,End-Sight)<=0.) return Wire;
+#if WITH_EDITOR
+                if(FParse::Param(FCommandLine::Get(),TEXT("RemoteReel")))
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE origin id=%d life=%u delta=%.3f engine=%llu"),
+                        SourceId,Life,FVector::Distance(Tip,Wire),GFrameCounter);
+#endif
+                return Tip;
+            };
+        }
+        break;
+    }
+    return {};
 }
 
 // Lance carries its lip on moving jaws. Glacier's sliding plate is behind
@@ -437,6 +485,13 @@ struct FArenaPulseCloud
                     M.Shape->GetCollisionEnabled()==ECollisionEnabled::NoCollision &&
                     (!M.Span || (FMath::Abs(Extent-Axis.Size())<.01 && M.Shape->GetComponentLocation().Equals((M.Begin+M.End)*.5,.01)));
                 UE_LOG(LogTemp,Display,TEXT("PULSE_DRAW span=%d length=%.2f path=%.2f valid=%d"),M.Span,Extent,Axis.Size(),Valid);
+                if(M.Span && FParse::Param(FCommandLine::Get(),TEXT("RemoteReel"))){
+                    const auto& Shape=M.Shape->GetComponentTransform();
+                    const auto Head=Shape.TransformPosition(FVector(-50,0,0));
+                    const auto Tail=Shape.TransformPosition(FVector(50,0,0));
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE draw span=1 start=%.5f,%.5f,%.5f end=%.5f,%.5f,%.5f engine=%llu"),
+                        Head.X,Head.Y,Head.Z,Tail.X,Tail.Y,Tail.Z,GFrameCounter);
+                }
             }
 #endif
             M.Shown=true;
@@ -704,6 +759,8 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Form=Item->Form,BeamStart,Sight,End] {
             return ArenaPulseArt::RailOrigin(OwnerPC.Get(),OwnerPawn.Get(),SourcePlayerId,Form,BeamStart,Sight,End);
         };
+    }else if(Rail && !OverridePack && !Bounce && Distance>=1.f){
+        FirstOrigin=ArenaPulseArt::WorldRailOrigin(State,PC,SourcePlayerId,Item->Form,From,Sight,End);
     }
     if(Rail || Item->Form==EForm::Frost || Item->Form==EForm::Surge){
         Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,BeamStart,End,Normal,Surface,Reduced,MoveTemp(FirstOrigin));
