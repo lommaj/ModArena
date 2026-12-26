@@ -31,53 +31,111 @@ AXIS = -1.62
 TAIL = .55
 
 
+def gel_layers():
+    """Wrap a liquid-depth study around the pod, with the join underneath."""
+    rng = np.random.default_rng(1583)
+    size = 1024
+    uv = (np.arange(size)+.5)/size
+    x = uv*36.-4.
+    arc = (uv[:,None]-.5)*tau*5.35
+    # The lit pool follows the sloping rubber sill. Break up the light near
+    # the bottom, leaving a darker core for the floating inclusions.
+    swirl = np.sin(x*2.3+arc*1.7)+.6*np.sin(4.3*x-arc*3.5)+.2*np.sin(13*x+7*arc)
+    depth = 9.18-.035*x-np.abs(arc)+.12*swirl
+    pool = np.exp(-np.maximum(depth,0.)*.78)
+    cloud = .53+.18*np.sin(x*.8+arc*.47)+.11*swirl+.1*rng.normal(size=pool.shape)
+    seal = np.clip((np.abs(x-12.3)-6.2)*.38,0.,1.)
+    body = (.052+.095*cloud+.62*pool)*(1.-.47*seal)
+    light = (.032+.04*cloud+.78*pool)*(1.-.64*seal)
+    color = np.stack((body*(.36+.52*pool),body,.002+.01*body),axis=-1)
+    glow = np.stack((light*(.38+.5*pool),light,.003*light),axis=-1)
+
+    def bubble(cx,cy,r,weight):
+        # A dark refracted centre, lower caustic and a small upper pin of
+        # light. Keep the glass normal continuous above the suspended gel.
+        u = (x-cx)/r
+        v = (np.abs(arc)-cy)/r
+        ix = np.ix_(np.abs(v[:,0])<1.2, np.abs(u)<1.2)
+        u,v = u[ix[1]],v[ix[0],0]
+        d = np.hypot(u,v)
+        core = np.clip((1.-d)*7.,0.,1.)
+        rim = np.exp(-((d-.86)/.13)**2)
+        glint = np.exp(-((u-.29)**2+(v+.49)**2)/.034)
+        lens = .48*core*np.clip(.45+v,0.,1.)
+        shine = weight*(lens+rim*(.38+.63*v*v+.23*v)+glint*1.4)
+        for layer in (color,glow):
+            layer[ix] *= (1.-.77*weight*core)[...,None]
+            layer[ix] += shine[...,None]*(.82,1.,.026)+weight*glint[...,None]*(.23,.18,.65)
+
+    # Vary the apparent distance of the pinpricks. Place the large beads
+    # separately to keep them clear of the two saddles in the held view.
+    for _ in range(390):
+        bubble(rng.uniform(-2,27),rng.uniform(0,9.4),rng.uniform(.045,.149),rng.uniform(.18,.72))
+    for bead in [(1.,4.,.36),(4.88,3.24,.33),(5.9,6.23,.57),(7.6,1.46,.49),
+                 (8.28,4.15,.33),(9.3,7.45,.34),(10.82,5.17,.82),(12.55,2.24,.48),
+                 (13.87,6.81,.47),(15.4,4.44,.57),(16.67,1.61,.32),(17.7,7.32,.64),
+                 (18.62,3.58,.37),(19.78,5.64,.48),(24.87,6.45,.42)]:
+        bubble(*bead,1.)
+    for name,layer in [('Gel depth',color),('Gel light',glow)]:
+        image = bpy.data.images.new(name,width=size,height=size,alpha=False,float_buffer=True)
+        image.colorspace_settings.name = 'Non-Color'
+        rgba = np.ones((size,size,4),dtype=np.float32)
+        rgba[:,:,:3] = np.clip(layer,0.,1.)
+        image.pixels.foreach_set(rgba.ravel())
+        image.pack()
+        yield image
+
+
 def gel_material(mat):
-    # A shallow meniscus and suspended bubbles baked into an opaque surface.
-    # Stable reflections under movement, no additional translucent draw call.
     nt = mat.node_tree
-    nodes = nt.nodes
-    nodes.clear()
-    def link(a,b):
-        nt.links.new(a,b)
-    out = nodes.new('ShaderNodeOutputMaterial')
-    glass = nodes.new('ShaderNodeBsdfPrincipled')
-    glass.inputs['Roughness'].default_value = .147
-    glass.inputs['Metallic'].default_value = .23
-    glass.inputs['Emission Strength'].default_value = .45
-    link(glass.outputs[0],out.inputs[0])
-    coords = nodes.new('ShaderNodeTexCoord')
-    vor = nodes.new('ShaderNodeTexVoronoi')
-    vor.inputs['Scale'].default_value = .5
-    link(coords.outputs['Object'],vor.inputs['Vector'])
-    def ramp(source,colors):
-        node = nodes.new('ShaderNodeValToRGB')
-        link(source,node.inputs[0])
-        stops = node.color_ramp.elements
-        stops.remove(stops[1])
-        for i,(pos,color) in enumerate(colors):
-            entry = stops.new(pos) if i else stops[0]
-            entry.position = pos
-            entry.color = (*color,1)
-        return node.outputs[0]
-    bubbles = ramp(vor.outputs['Distance'],[
-        (0.,(.161,.422,.019)),(.184,(-.071,-.179,-.003)),(.216,(.95,.999,.518)),
-        (.235,(.47,.628,.038)),(.248,(-.145,-.197,-.011)),(.272,(0.,0.,0.))])
-    separate = nodes.new('ShaderNodeSeparateXYZ')
-    link(coords.outputs['Object'],separate.inputs[0])
-    depth = nodes.new('ShaderNodeMath')
-    depth.operation = 'MULTIPLY'
-    link(separate.outputs['Z'],depth.inputs[0])
-    depth.inputs[1].default_value = .1
-    base = ramp(depth.outputs[0],[
-        (0.,(.11,.27,.001)),(.245,(.365,.805,.008)),(.45,(.136,.29,.002)),
-        (.782,(.026,.065,.001)),(.816,(.21,.47,.011)),(.84,(.051,.142,.003))])
-    mix = nodes.new('ShaderNodeMixRGB')
-    mix.blend_type = 'ADD'
-    mix.inputs[0].default_value = 1.
-    link(base,mix.inputs[1])
-    link(bubbles,mix.inputs[2])
-    for key in ('Base Color','Emission Color'):
-        link(mix.outputs[0],glass.inputs[key])
+    nt.nodes.clear()
+    link = nt.links.new
+    def node(kind,x,y):
+        n = nt.nodes.new('ShaderNode'+kind)
+        n.location = (x,y)
+        return n
+    def math(op,a,b,x,y):
+        n = node('Math',x,y)
+        n.operation = op
+        link(a,n.inputs[0])
+        if isinstance(b,float):
+            n.inputs[1].default_value = b
+        else:
+            link(b,n.inputs[1])
+        return n.outputs[0]
+
+    glass = node('BsdfPrincipled',180,230)
+    glass.inputs['Metallic'].default_value = .025
+    glass.inputs['Emission Strength'].default_value = .62
+    link(glass.outputs[0],node('OutputMaterial',510,230).inputs[0])
+    pos = node('TexCoord',-1650,210).outputs['Object']
+    xyz = node('SeparateXYZ',-1440,210)
+    link(pos,xyz.inputs[0])
+    x,y,z = xyz.outputs
+    u = math('ADD',math('DIVIDE',x,36.,-1040,385),4./36.,-840,385)
+    theta = math('ARCTAN2',y,math('SUBTRACT',z,3.84,-1240,20),-1040,20)
+    v = math('ADD',math('DIVIDE',theta,tau,-840,20),.5,-640,20)
+    wrap = node('CombineXYZ',-445,230)
+    link(u,wrap.inputs[0])
+    link(v,wrap.inputs[1])
+    for i,(image,key) in enumerate(zip(gel_layers(),('Base Color','Emission Color'))):
+        tex = node('TexImage',-215,310-i*350)
+        tex.image = image
+        link(wrap.outputs[0],tex.inputs['Vector'])
+        link(tex.outputs[0],glass.inputs[key])
+
+    # A polished dielectric with gentle waviness, independent of the liquid.
+    noise = node('TexNoise',-1160,-300)
+    noise.inputs['Scale'].default_value = .48
+    noise.inputs['Detail'].default_value = 2.3
+    link(pos,noise.inputs['Vector'])
+    rough = math('ADD',math('MULTIPLY',noise.outputs['Fac'],.21,-840,-345),.052,-640,-345)
+    link(rough,glass.inputs['Roughness'])
+    bump = node('Bump',-450,-515)
+    bump.inputs['Distance'].default_value = .017
+    bump.inputs['Strength'].default_value = .65
+    link(noise.outputs['Fac'],bump.inputs['Height'])
+    link(bump.outputs[0],glass.inputs['Normal'])
 
 
 def palette():

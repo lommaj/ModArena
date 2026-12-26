@@ -267,6 +267,27 @@ struct FTake
             Action->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Item.Form)):
             Stock->GetSocketLocation(TEXT("Muzzle"));
         const FVector Center=Stock->Bounds.Origin;
+        if(Item.Form==ArenaCatalog::EForm::Pulse){
+            // Remaining time is decremented after the section is shown.
+            // Probe the rendered card itself, even on a long frame.
+            const int32 Section=Gear.RemoteFlashSection();
+            if(Section<0 || Section>=Mount->GetNumSections()) return Stop(TEXT("no flash section"));
+            const auto* Flash=const_cast<UProceduralMeshComponent*>(Mount)->GetProcMeshSection(Section);
+            if(!Flash || Flash->ProcVertexBuffer.Num()!=12) return Stop(TEXT("no flash geometry"));
+            const auto& Space=Mount->GetComponentTransform();
+            const FVector Axis=Space.GetUnitAxis(EAxis::X);
+            FVector Avg=FVector::ZeroVector;
+            double Near=1.e6,Far=-1.e6;
+            for(const auto& V:Flash->ProcVertexBuffer){
+                const FVector Delta=Space.TransformPosition(V.Position)-Tip;
+                const double Along=Delta|Axis;
+                Avg+=Delta-Axis*Along;
+                Near=FMath::Min(Near,Along);
+                Far=FMath::Max(Far,Along);
+            }
+            UE_LOG(LogTemp,Display,TEXT("REMOTE flash f=%d visible=%d radial=%.4f near=%.4f far=%.4f"),
+                Frame,int32(Flash->bSectionVisible),Avg.Size()/12.,Near,Far);
+        }
         const FCollisionQueryParams Query(SCENE_QUERY_STAT(RemoteCamera),false,&Hero);
         Lens->FOVAngle=48.f;
         const double Focal=Width*.5/FMath::Tan(FMath::DegreesToRadians(24.));

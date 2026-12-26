@@ -8,6 +8,8 @@ param(
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$Stage='D:\MA\Reels',
+    [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
+    [switch]$KeepFrames,
     [string]$CheckOnly
 )
 $ErrorActionPreference='Stop'
@@ -119,6 +121,9 @@ for($i=0;$i -lt $want;++$i){
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 if($rows.Count -ne 120){throw 'Incomplete capture'}
 $seen=@{}
+$low=1000.
+$high=0.
+$lastEngine=-1
 $travel=0.
 $flash=0.
 $first=-1.
@@ -145,8 +150,15 @@ foreach($row in $rows){
     $release=$x
     $flash=[math]::Max($flash,[double]$r.flash)
     $seq=[int]$r.seq
+    $light=($r.signal.Split(',')|Measure-Object -Sum).Sum
+    $low=[math]::Min($low,$light)
+    $high=[math]::Max($high,$light)
+    if($lastEngine -ge 0 -and [long]$r.engine -ne $lastEngine+1){throw 'Skipped a rendered frame'}
+    $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
+if($Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
 if($seq -ne $expected -or $release -gt .05 -or $time -le 0 -or $client -match '(?:BEAM|PULSE)_DRAW .*valid=0'){
@@ -165,12 +177,68 @@ if($Mode -ne 'DM'){
 }elseif([regex]::Matches($client,'PULSE_DRAW span=0 .*valid=1').Count -lt $want){
     throw 'Missing Pulse glints'
 }
+$flashes=0
+if($Mode -eq 'DM'){
+    $cards=[regex]::Matches($client,'REMOTE flash f=(\d+) visible=(\d) radial=([.\d]+) near=([.\d-]+) far=([.\d-]+)')
+    if($cards.Count -ne 120){throw 'Incomplete flash visibility record'}
+    $show=$false
+    for($i=0;$i -lt $cards.Count;++$i){
+        $v=$cards[$i].Groups
+        if([int]$v[1].Value -ne $i -or [double]$v[3].Value -gt .1 -or
+           [Math]::Abs([double]$v[4].Value) -gt 1 -or ([double]$v[5].Value -gt 9 -or [double]$v[5].Value -lt 1)){throw "Flash geometry outside bore at $i"}
+        $lit=$v[2].Value -eq '1'
+        if($lit -and !$show){++$flashes}
+        if($lit -and ($i -lt 30 -or $i -ge 119)){throw 'Flash persisted outside firing window'}
+        $show=$lit
+    }
+    if($flashes -ne $expected){throw "Observed $flashes mounted flashes, expected $expected"}
+}
 if($Reduced){
     if($flash -gt 0 -or $travel -gt .01){throw 'Unexpected motion in reduced FX'}
 }elseif($travel -lt .1){throw 'No visible mechanism motion'}
+$summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
+    muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
+if($CheckOnly){
+    $saved=Get-Content -LiteralPath "$dir/receipt.json" -Raw|ConvertFrom-Json
+    foreach($k in $summary.Keys){
+        if($saved.$k -cne $summary[$k]){throw "Receipt mismatch for $k"}
+    }
+    $phone=Get-Item -LiteralPath "$dir/observer-Phone.mp4"
+    if($phone.Length -ge 3000000 -or (Get-FileHash -LiteralPath $phone.FullName).Hash -cne $saved.phoneHash){
+        throw 'Recheck failed for the recorded observer clip'
+    }
+    if((Test-Path -LiteralPath "$dir/observer.bgra") -and
+       (Get-FileHash -LiteralPath "$dir/observer.bgra").Hash -cne $saved.sha256){throw 'Raw film changed'}
+    & $FFmpeg -v error -xerror -i $phone.FullName -f null -
+    if($LASTEXITCODE){throw 'Peer decode failed'}
+    "PASS rechecked $Mode $setting / $want accepted / $seq observer cycles"
+    return
+}
 $film=Get-Item -LiteralPath "$dir/observer.bgra"
 if($film.Length -ne 1280*720*4*120){throw 'Invalid film length'}
-[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
-    muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;frames=$rows.Count;
-    sha256=(Get-FileHash -LiteralPath $film.FullName).Hash}|ConvertTo-Json|Set-Content "$dir/receipt.json"
+# The peers run in real time. Use each observer timestamp to preserve the
+# duration of a flash when readback stalls. Duplicate only to fill 60 Hz.
+$lastTick=0
+$clock=for($i=1;$i -lt $rows.Count;++$i){
+    $tick=[math]::Round(1000000*([double]([regex]::Match($rows[$i].Value,' t=(\d+\.\d+)').Groups[1].Value)-$first))
+    "$($tick-$lastTick)*gte(N,$i)"
+    $lastTick=$tick
+}
+$filter="settb=1/1000000,setpts='"+($clock -join '+')+"',fps=60"
+$master="$dir/observer.mov"
+if(Test-Path -LiteralPath "$dir/observer-Phone.mp4"){throw 'A preview exists. Use a fresh capture directory.'}
+& $FFmpeg -v error -n -f rawvideo -pixel_format bgra -video_size 1280x720 -framerate 60 -i $film.FullName -vf $filter -c:v png -threads 6 -an $master
+if($LASTEXITCODE){throw 'Peer encode failed'}
+$mobile=& "$PSScriptRoot/ExportPhonePreview.ps1" -Source $master -KeepResolution -Directory $dir -FFmpeg $FFmpeg
+$phone=Get-Item -LiteralPath "$dir/observer-Phone.mp4"
+if($phone.Length -ge 3000000 -or [math]::Abs($mobile.Seconds-$time) -gt .1){throw 'Phone review size or timing'}
+& $FFmpeg -v error -xerror -i $phone.FullName -f null -
+if($LASTEXITCODE){throw 'Peer decode failed'}
+$summary.phoneHash=(Get-FileHash -LiteralPath $phone.FullName).Hash
+$summary.sha256=(Get-FileHash -LiteralPath $film.FullName).Hash
+$summary|ConvertTo-Json|Set-Content "$dir/receipt.json"
 "PASS $Mode $setting / $want accepted / $seq observer cycles / $time seconds / $travel cm / flash $flash"
+if(!$KeepFrames){
+    Remove-Item -LiteralPath $master
+    Remove-Item -LiteralPath $film.FullName
+}

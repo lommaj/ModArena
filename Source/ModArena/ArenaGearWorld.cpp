@@ -100,6 +100,15 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         Worn=Visual;
         HeldAction.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
         HeldFlash.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
+        // Client trails sample a remote muzzle only once. Wait for the
+        // replicated pose and the moving jaw before taking that sample.
+        if(State->GetNetMode()==NM_Client && !Hero->IsLocallyControlled() &&
+           (Row.Form==ArenaCatalog::EForm::Sleeve || Row.Form==ArenaCatalog::EForm::Beam)){
+            if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()){
+                Pool->AddTickPrerequisiteComponent(this);
+                Pool->AddTickPrerequisiteComponent(Rig);
+            }
+        }
     }
     const bool Pair=Row.Form==ArenaCatalog::EForm::Duet && IsDualWielding() && Attachment.IsValid();
     if(DuetLeft.IsValid() && (!Pair || DuetLeft->GetAttachParent()!=Rig)) RemoveDuetLeft();

@@ -84,6 +84,9 @@ public:
     const UProceduralMeshComponent* HeldDuetLeft() const { return DuetLeft.Get(); }
     bool LastDuetLeft() const { return bLastDuetLeft && DuetLeft.IsValid() && IsDualWielding(); }
     float RemoteFlashTime() const { return LastDuetLeft()?DuetFlash.Remaining:HeldFlash.Remaining; }
+#if WITH_EDITOR
+    int32 RemoteFlashSection() const { return HeldFlash.Section; }
+#endif
     float RemoteDial() const { return HeldAction.ArcSignal; }
     float RemoteCharge() const { return HeldAction.Charge; }
     bool RemoteFluxHeavy() const { return HeldAction.HeavyTurn; }
