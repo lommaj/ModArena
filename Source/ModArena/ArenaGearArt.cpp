@@ -926,6 +926,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "ArenaIntervals.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Conversion/CircuitMode.h"
@@ -1213,6 +1214,66 @@ bool FArenaRailChargeTest::RunTest(const FString&)
             Gear->UpdatePresentation(Shooter,State,.026f);
             TestTrue(TEXT("Fully recovered after 670 ms"),Gear->RemoteCharge()==1.f && !Drive.Active);
         }
+    }
+    // Watch a real mounted Prism while muted. Simulated proxies have no
+    // player input clock. Deliberately leave the local slot on the starter.
+    constexpr uint8 PrismSlot=7;
+    State->Playlist=TEXT("DM");
+    PC->SetAsLocalPlayerController();
+    Viewer->Health=0;
+    Viewer->RespawnFocus=Shooter;
+    PC->SetViewTarget(Shooter);
+    Gear->Equipped=PrismSlot;
+    Gear->Local.Selected=0;
+    Shooter->NextPulse=0.f;
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto& Prism=Gear->HeldAction;
+    UMaterialInstanceDynamic* Diamond=nullptr;
+    TInlineComponentArray<UStaticMeshComponent*> Parts(Shooter);
+    for(auto* Part:Parts){
+        if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->IsVisible() || !Part->bOnlyOwnerSee ||
+           !Part->GetStaticMesh() || Part->GetStaticMesh()->GetFName()!=TEXT("SM_Prism158")) continue;
+        const int32 Ion=Part->GetMaterialIndex(TEXT("Ion"));
+        if(Ion!=INDEX_NONE) Diamond=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(Ion));
+    }
+    if(!TestTrue(TEXT("Independent held and watched Prism meters"),Diamond && Prism.Part.IsValid() &&
+        Prism.Tune.Recharge && Prism.Emitter.IsValid() && Diamond!=Prism.Emitter.Get())) return false;
+    auto CheckCharge=[&](float Expected){
+        // HeldAction advances after UpdateViewModel. Read the new value
+        // with no more elapsed time, as a second camera query would.
+        Shooter->UpdateViewModel(State,0.f);
+        const auto Signal=Prism.Tune.Light*ArenaView::FMechanism::ChargeLevel(Expected);
+        TestTrue(TEXT("Prism refill uses the observed interval"),
+            FMath::IsNearlyEqual(Gear->RemoteCharge(),Expected,.0001f));
+        TestTrue(TEXT("Watched diamond and held emitter use that same charge"),
+            Diamond->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Signal,.001f) &&
+            Prism.Emitter->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Signal,.001f));
+    };
+    for(int32 Mode:{0,1,2,3}){
+        Viewer->bReduced=Mode==1;
+        Viewer->bStableView=Mode==2;
+        Viewer->EffectsPreset=Mode==3?0:1;
+        Shooter->HasteTime=Mode==1 || Mode==3?10.f:0.f;
+        State->Rules.IntervalsMS.Reset();
+        if(Mode>=2){
+            State->Rules.IntervalsMS.SetNumZeroed(ArenaIntervals::Count);
+            State->Rules.IntervalsMS[2*PrismSlot]=1100;
+            State->Rules.IntervalsMS[2*PrismSlot+1]=930;
+        }
+        const float Period=Mode==0?1.45f:Mode==1?1.45f*.74f:Mode==2?1.1f:.93f*.74f;
+        const uint32 Before=Gear->ShotSequence();
+        Pool->PresentAction(Shooter->GetActorLocation(),2,PrismSlot,Mode==3);
+        Gear->UpdatePresentation(Shooter,State,0.f);
+        CheckCharge(0.f);
+        TestTrue(TEXT("Only full motion starts a Prism slide"),
+            Gear->ShotSequence()==Before+(Mode==0?1u:0u) && Prism.Active==(Mode==0));
+        Gear->UpdatePresentation(Shooter,State,.5f*Period);
+        CheckCharge(.5f);
+        TestFalse(TEXT("Prism slide seats independently of the longer stock refill"),Prism.Active);
+        Gear->UpdatePresentation(Shooter,State,.49f*Period);
+        CheckCharge(.99f);
+        Gear->UpdatePresentation(Shooter,State,.011f*Period);
+        CheckCharge(1.f);
     }
     return !HasAnyErrors();
 }

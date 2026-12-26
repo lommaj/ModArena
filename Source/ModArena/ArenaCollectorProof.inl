@@ -45,7 +45,8 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
     using ArenaCatalog::EForm;
     const bool Baked=Row.Form==EForm::Pulse || Row.Form==EForm::BFG10K || Row.Form==EForm::Bloom || Row.Form==EForm::Knot ||
         Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve ||
-        Row.Form==EForm::Arc || Row.Form==EForm::Eclipse || Row.Form==EForm::Flux;
+        Row.Form==EForm::Arc || Row.Form==EForm::Eclipse || Row.Form==EForm::Flux ||
+        Row.Form==EForm::Comet || Row.Form==EForm::Vortex;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);
     if(Baked && MatCount!=2) return false;

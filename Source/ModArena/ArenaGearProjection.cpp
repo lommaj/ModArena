@@ -394,13 +394,15 @@ bool FArenaGearProjection::RunTest(const FString&)
                     // Inspect calibrated glove points on the fitted palms. The
                     // imported left glove mirrors the authored Y coordinate.
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
-                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc;
+                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex;
+                    const bool Drum=Entry->Form==ArenaCatalog::EForm::Comet;
                     const bool Diamond=Entry->Form==ArenaCatalog::EForm::Prism;
                     const FVector Palm=Plasma?FVector(.74,1.32,-8.08):
+                        Drum?FVector(-2.6773,-1.8451,-14.4203):
                         Diamond?FVector(-2.95,-.35,-13.92):
                         Fork?FVector(-.8,-.5,-12.6):FVector(-1,0,-14.8);
                     const FVector ContactPoint=Child->GetRelativeTransform().TransformPosition(Palm);
-                    Contact=ContactPoint.Equals(Frame.Support,(Plasma || Fork || Diamond)?.05:3.2);
+                    Contact=ContactPoint.Equals(Frame.Support,(Plasma || Fork || Diamond || Drum)?.05:3.2);
                 }
             }
             if(!Contact){AddError(FString::Printf(TEXT("Missing support contact %s"),Entry->Label));return false;}

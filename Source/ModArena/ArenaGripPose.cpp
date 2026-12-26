@@ -239,6 +239,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Arc) return FVector(0.,-1.4,2.8);
     if (Form==ArenaCatalog::EForm::Prism) return FVector(5.3,-.1,.16);
     if (Form==ArenaCatalog::EForm::Flux) return FVector(-3.47,-1.415,5.55);
+    if (Form==ArenaCatalog::EForm::Comet) return FVector(3.3,-.1,3.46);
+    if (Form==ArenaCatalog::EForm::Vortex) return FVector(6.,-1.4,2.8);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
     // with index_03 trigger tip at (+5.62, +0.78, -12.52).

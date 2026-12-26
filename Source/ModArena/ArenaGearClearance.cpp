@@ -350,6 +350,11 @@ class FRun final : public IAutomationLatentCommand
                 if(Shot()==FReadback::Ready){
                     Pixels.Center=At;
                     Pixels.Gauge=At;
+                    if(Entry.Form==ArenaCatalog::EForm::Vortex || Entry.Form==ArenaCatalog::EForm::Comet){
+                        const FVector Pane=Entry.Form==ArenaCatalog::EForm::Vortex?FVector(-8.326,0.,2.93):FVector(-6.06,0.,-1.46);
+                        const auto Screen=View.TransformWorldToFirstPerson(Transform.TransformPosition(Pane),false);
+                        if(!PC.ProjectWorldLocationToScreen(Screen,Pixels.Gauge)) return TEXT("unprojectable launcher indicator");
+                    }
                     if(Entry.Form==ArenaCatalog::EForm::Prism || Entry.Form==ArenaCatalog::EForm::Flux){
                         const FVector Pane=Entry.Form==ArenaCatalog::EForm::Prism?FVector(-9.9,0.,3.74):FVector(-7.29,0.,-1.983);
                         const auto Screen=View.TransformWorldToFirstPerson(Transform.TransformPosition(Pane),false);

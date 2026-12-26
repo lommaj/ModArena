@@ -229,8 +229,16 @@ FFraming Framing(EForm Form,double Aspect)
             break;
         case EForm::Tide:    Out.Support={24.,-2.0,-2.6}; break;
         case EForm::Nova:    Out.Support={20.,-3.0,-5.4}; break;
-        case EForm::Comet:   Out.Support={22.,-2.8,-5.2}; break;
-        case EForm::Vortex:  Out.Support={25.,-3.2,-5.4}; Out.Offset.Z-=0.6; Out.Offset.X+=0.8; break;
+        case EForm::Comet:
+            Out.Support={24.7,-.84,-14.45};
+            Out.Tilt={-4.,-5.5,5.5};
+            Out.Offset={4.75,1.2+3.*Wide,-1.75+.5*Wide};
+            break;
+        case EForm::Vortex:
+            Out.Support={22.6,-.77,-12.15};
+            Out.Tilt={-3.4,-12.5,13.};
+            Out.Offset={6.8,3.7+4.5*Wide,-1.85+.5*Wide};
+            break;
         case EForm::Arc:
             Out.Support={15.60,-.75,-11.55};
             Out.Tilt={-.8,-6.2,13.};
@@ -1397,13 +1405,17 @@ struct FArenaViewModel
             PalmRef={-0.7,0.5,-12.4};
             BaseWrist={32.-1.4*Handling.Pressure,30.,-88.+2.4*Handling.Pressure};
             break;
-        case EForm::Prism:
-            PalmRef={-2.95,.35,-13.92};
+        case EForm::Vortex:
+            PalmRef={-.8,.5,-12.6};
+            BaseWrist={5.74-1.4*Handling.Pressure,11.55+.03*Handling.Pressure,-33.29-.4*Handling.Pressure};
+            break;
+        case EForm::Comet: case EForm::Prism:
+            PalmRef=Form==EForm::Comet?FVector(-2.6773,1.8451,-14.4203):FVector(-2.95,.35,-13.92);
             BaseWrist={-5.-1.2*Handling.Pressure,31.,-80.+2.4*Handling.Pressure};
             break;
         case EForm::Beam:
-        case EForm::Vault: case EForm::Vortex: case EForm::Bloom: case EForm::Wisp:
-        case EForm::Crown: case EForm::Comet: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
+        case EForm::Vault: case EForm::Bloom: case EForm::Wisp:
+        case EForm::Crown: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
         case EForm::ImpactHammer: case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
@@ -2043,7 +2055,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool Glacier=Model.Form==EForm::Beam;
             const bool Eclipse=Model.Form==EForm::Eclipse;
             FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
-            if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux){
+            if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
+               Model.Form==EForm::Comet || Model.Form==EForm::Vortex){
                 FMinimalViewInfo View;
                 View.Location=FVector::ZeroVector;
                 View.Rotation=FRotator::ZeroRotator;
