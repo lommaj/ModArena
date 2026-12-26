@@ -1,4 +1,5 @@
 #include "RelayGrenades.h"
+#include "ArenaHandRelease.h"
 #include "RelayMode.h"
 #include "RelayBuildables.h"
 #include "../ArenaGear.h"
@@ -147,6 +148,35 @@ void ARelayGrenade::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
     DOREPLIFETIME(ARelayGrenade, Kind);
     DOREPLIFETIME(ARelayGrenade, bSubmunition);
     DOREPLIFETIME_CONDITION(ARelayGrenade, SignalEnd, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(ARelayGrenade, ReleasePlayer, COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(ARelayGrenade, ReleaseLife, COND_InitialOnly);
+    DOREPLIFETIME(ARelayGrenade, ReleasedAt);
+}
+
+void ARelayGrenade::OnRep_ReleasedAt()
+{
+    if(ReleasedAt>=0. || !Release) return;
+    if(Shell) Shell->SetRelativeTransform(FTransform::Identity);
+    Release.Reset();
+}
+
+static FName RelayReleaseProp(ERelayGrenadeKind Kind)
+{
+    using K=ERelayGrenadeKind;
+    switch(Kind){
+    case K::Conc: return TEXT("SM_CrewConc158");
+    case K::MIRV: return TEXT("SM_CrewMIRV158");
+    case K::EMP: return TEXT("SM_CrewEMP158");
+    case K::Napalm: return TEXT("SM_CrewNapalm158");
+    default: return NAME_None;
+    }
+}
+
+void ARelayGrenade::PostNetInit()
+{
+    Super::PostNetInit();
+    if(!bSubmunition && !HasAuthority())
+        Release=FArenaHandRelease::Sample(*this,ReleasePlayer,ReleaseLife,ReleasedAt,RelayReleaseProp(Kind));
 }
 
 ERelayGrenadeKind ARelayGrenade::KindForRole(uint8 RelayRole)
@@ -183,6 +213,14 @@ ARelayGrenade* ARelayGrenade::Launch(UWorld* World, ARelayRunner* Source, ERelay
     Obj->Team = Source->Scorecard()->Team;
     Obj->Velocity = Dir.GetSafeNormal() * (bIsChild ? 420. : 1040.) + FVector(0, 0, bIsChild ? 260. : 220.);
     Obj->FuseRemaining = FuseSec;
+    if(!bIsChild){
+        if(const auto* GS=World->GetGameState<AArenaState>()){
+            Obj->ReleasePlayer=Source->Scorecard()->GetPlayerId();
+            Obj->ReleaseLife=Source->Wounds.Life;
+            Obj->ReleasedAt=GS->GetServerWorldTimeSeconds();
+            Obj->Release=FArenaHandRelease::Sample(*Obj,Obj->ReleasePlayer,Obj->ReleaseLife,Obj->ReleasedAt,RelayReleaseProp(InKind));
+        }
+    }
     if(InKind!=ERelayGrenadeKind::Frag){
         if(const auto* GS=World->GetGameState<AArenaState>())
             Obj->SignalEnd=float(GS->GetServerWorldTimeSeconds())+FuseSec;
@@ -269,6 +307,9 @@ void ARelayGrenade::Tick(float Dt)
     if (HasAuthority())
     {
         if (State->bLobbyOpen || State->Winner >= 0) { Destroy(); return; }
+        if(ReleasePlayer!=INDEX_NONE && State->GetServerWorldTimeSeconds()-ReleasedAt>.10){
+            ReleasePlayer=INDEX_NONE; ReleaseLife=0;
+        }
         FuseRemaining -= Dt;
         if (!Velocity.IsNearlyZero())
         {
@@ -279,6 +320,11 @@ void ARelayGrenade::Tick(float Dt)
             FCollisionQueryParams Q(SCENE_QUERY_STAT(RelayGrenadeMove), false, Thrower.Get());
             if (GetWorld()->SweepSingleByChannel(Hit, At, Next, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(6.f), Q))
             {
+                if(ReleasedAt>=0.){
+                    ReleasePlayer=INDEX_NONE; ReleaseLife=0; ReleasedAt=-1.;
+                    OnRep_ReleasedAt();
+                    ForceNetUpdate();
+                }
                 SetActorLocation(FVector(Hit.Location) + FVector(Hit.ImpactNormal) * 2.);
                 Velocity = Velocity.MirrorByVector(Hit.ImpactNormal) * 0.52;
                 if (Hit.ImpactNormal.Z > 0.65f && Velocity.SizeSquared() < 90. * 90.) Velocity = FVector::ZeroVector;
@@ -295,10 +341,15 @@ void ARelayGrenade::Tick(float Dt)
             : Kind == ERelayGrenadeKind::MIRV ? FLinearColor(.035f,.79f,.88f)
             : Kind == ERelayGrenadeKind::Napalm ? FLinearColor(1.f,.38f,.04f) : FLinearColor(1.f,.64f,.10f);
         Shell=RelayBlast::ShellMesh(this,State,Keys[uint8(Kind)],Col,bSubmunition?.68f:1.f,bSubmunition?.14f:.20f);
+        if(Shell->GetStaticMesh()==State->Sphere.Get()) Release.Reset();
         if(Kind!=ERelayGrenadeKind::Frag){
             const int32 Slot=Shell->GetMaterialIndex(TEXT("Ion"));
             if(Slot!=INDEX_NONE) Band=Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(Slot));
         }
+    }
+    if(Shell && Release){
+        Shell->SetWorldLocation(Release->Draw(*this,*Shell,GetActorLocation(),1.));
+        if(Release->Start<0.) Release.Reset();
     }
     if(auto* Panel=Band.Get()){
         const auto* PC=GetWorld()->GetFirstPlayerController();
@@ -333,6 +384,7 @@ void ARelayDetpipe::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
     DOREPLIFETIME(ARelayDetpipe, Team);
     DOREPLIFETIME(ARelayDetpipe, OwnerPlayerId);
     DOREPLIFETIME(ARelayDetpipe, bStuck);
+    DOREPLIFETIME_CONDITION(ARelayDetpipe, PipeLaunchedAt, COND_InitialOnly);
 }
 
 int32 ARelayDetpipe::CountFor(const ARelayRunner* Runner)
@@ -376,6 +428,7 @@ ARelayDetpipe* ARelayDetpipe::Launch(UWorld* World, ARelayRunner* Source, const 
     if (!Pipe) return nullptr;
     Pipe->Team = Source->Scorecard()->Team;
     Pipe->OwnerPlayerId = Id;
+    if(const auto* State=World->GetGameState<AArenaState>()) Pipe->PipeLaunchedAt=State->GetServerWorldTimeSeconds();
     Pipe->Thrower = Source;
     Pipe->Velocity = Dir.GetSafeNormal() * 1120. + FVector(0, 0, 220.);
     Pipe->ForceNetUpdate();
@@ -470,6 +523,14 @@ void ARelayDetpipe::Tick(float Dt)
         Shell=RelayBlast::ShellMesh(this,State,TEXT("Detpipe"),
             Team==0?FLinearColor(1.f,.18f,.06f):FLinearColor(.12f,.62f,1.f),1.f,.22f);
     }
+    // Never restart an old flight at the current muzzle. An exit already
+    // observed from launch must still reach its normal end or seat on impact.
+    if(!PipeExit.Started && !PipeExit.Finished){
+        const double Age=State->GetServerWorldTimeSeconds()-PipeLaunchedAt;
+        if(PipeLaunchedAt<0. || Age<-.05 || Age>.10 || bStuck) PipeExit.Finished=true;
+    }
+    if(Shell && !bSeated && !PipeExit.Finished && Shell->GetMaterialIndex(TEXT("Ion"))!=INDEX_NONE)
+        ArenaProjectileArt::FrameDetpipe(Shell,*State,PipeExit,OwnerPlayerId,GetActorLocation(),bStuck);
     // The replicated hit center sits 5 cm from the surface. Only close the
     // visual gap at the 4.66 cm rubber rim, leaving the shootable hull alone.
     if(Shell && bStuck && !bSeated){

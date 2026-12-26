@@ -174,6 +174,7 @@ public:
     int32 ResultsRow=0, ResultsPage=0;
     bool bResultsFocus=false;
     bool ResultsInput(APlayerController* PC,const AArenaState* State);
+    const UStaticMeshComponent* FiringCollector(uint8 FormId) const;
     void UpdateViewModel(const AArenaState* State,float Dt);
     TSharedPtr<struct FArenaViewModel> ViewModel;
     void CheckRoomClient(float Dt,AArenaState* S);

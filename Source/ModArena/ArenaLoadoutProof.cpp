@@ -62,18 +62,37 @@ bool FloorModel(AArenaState& S,int32 Slot,bool Available)
 {
     TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
     int32 CountFound=0;
-    const FVector Point=ArenaGear::Point(S.Layout,Slot-1);
+    const FVector Point=ArenaGear::Point(S.Layout,Slot-1,ArenaCatalog::IsCircuit(&S));
+    const auto Form=ArenaCatalog::View(&S,Slot,0).Form;
+    using F=ArenaCatalog::EForm;
     for(auto* Part:Parts){
         if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->GetStaticMesh() ||
            Part->GetStaticMesh()->GetName()!=Model(&S,Slot)) continue;
         auto* Parent=Part->GetAttachParent();
-        if(!Part->IsRegistered() || !Parent || Part->bOwnerNoSee || Part->bOnlyOwnerSee ||
+        // Grant location follows the bobbing root. Handheld pivots on the
+        // recentered Circuit meshes are deliberately behind that point.
+        FVector Anchor=FVector::ZeroVector;
+        if(Form==F::Vault || Form==F::Chorus || Form==F::Wisp){
+            Anchor=Part->GetStaticMesh()->GetBoundingBox().GetCenter();
+            if(Form==F::Vault) Anchor.Z=0.; // Vault retains its authored height.
+        }
+        const FVector Center=Part->GetComponentTransform().TransformPosition(Anchor);
+        const double Hover=Parent?FVector::Dist(Parent->GetComponentLocation(),Point):-1.;
+        const double Offset=Parent?FVector::Dist(Center,Parent->GetComponentLocation()):-1.;
+        if(!Part->IsRegistered() || !Parent || !Parent->IsRegistered() || Part->bOwnerNoSee || Part->bOnlyOwnerSee ||
            Part->IsVisible()!=Available || Parent->IsVisible()!=Available ||
            Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
            Part->GetGenerateOverlapEvents() || Part->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE ||
-           FVector::Dist(Part->GetComponentLocation(),Point)>6.1) return false;
+           !FMath::IsFinite(Hover) || !FMath::IsFinite(Offset) || Hover>6.1 || Offset>.1){
+            UE_LOG(LogTemp,Error,TEXT("LOADOUT pickup map=%s key=%d mesh=%s want=%d visible=%d root=%d hover=%.3f offset=%.3f ion=%d"),
+                *S.Layout,Slot+1,Model(&S,Slot),int32(Available),int32(Part->IsVisible()),int32(Parent && Parent->IsVisible()),
+                Hover,Offset,Part->GetMaterialIndex(TEXT("Ion")));
+            return false;
+        }
         ++CountFound;
     }
+    if(CountFound!=1)
+        UE_LOG(LogTemp,Error,TEXT("LOADOUT pickup map=%s key=%d mesh=%s count=%d"),*S.Layout,Slot+1,Model(&S,Slot),CountFound);
     return CountFound==1;
 }
 
@@ -86,7 +105,7 @@ bool CheckPoints(AArenaState& S,AArenaRunner* P,FVector* Positions)
     bool Clear=true;
     for(int32 I=1;I<Count;++I){
         if(!FloorModel(S,I,true)) return false;
-        const FVector Center=ArenaGear::Point(S.Layout,I-1);
+        const FVector Center=ArenaGear::Point(S.Layout,I-1,ArenaCatalog::IsCircuit(&S));
         FHitResult Floor;
         const bool Walkable=S.GetWorld()->LineTraceSingleByChannel(Floor,Center+FVector(0,0,16),
             Center-FVector(0,0,160),ECC_Pawn,Query) && P->GetCharacterMovement()->IsWalkable(Floor);
@@ -134,17 +153,32 @@ void Check(AArenaState& S,float Dt)
         PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
             Down?IE_Pressed:IE_Released,Down?1.f:0.f,false,FPlatformTime::Cycles64()));
     };
+    const bool Circuit=ArenaCatalog::IsCircuit(&S);
+    const bool Volley=Circuit && ((Slot==CircuitPlay::Vault && Secondary) || (Slot==CircuitPlay::Wisp && !Secondary));
+    // A volley records the accepted shot time, not a normal pulse deadline.
+    constexpr float VolleyGuard=.32f;
+    const float ServerReady=P->LastAccepted+(Volley?VolleyGuard:0.f);
     // Hold the second Needle alternate long enough for the local lens to
     // settle. Its normal cooldown prevents any additional accepted shot.
     const bool CheckScope=Step==EStep::Use && Secondary && Slot==CircuitPlay::Needle && Uses==1;
-    if(Held.IsValid() && !CheckScope && Step!=EStep::Scoped){Key(Held,false); Held=FKey();}
+    // Needle zoom alone never shoots. Release its primary key after one input frame.
+    static bool NeedlePrimary=false;
+    if(NeedlePrimary){Key(EKeys::LeftMouseButton,false); NeedlePrimary=false;}
+    // Vault auto-releases at five cells. Wisp uses a tap for a single rocket.
+    const bool Charging=Step==EStep::Use && Volley && Slot==CircuitPlay::Vault && P->LastAccepted<=Accepted;
+    if(Held.IsValid() && !CheckScope && !Charging && Step!=EStep::Scoped){Key(Held,false); Held=FKey();}
     auto Next=[](EStep To){Step=To; Wait=0;};
     auto Tap=[&](FKey K,EStep To){Key(K,true); Held=K; Next(To);};
+    auto PressTrigger=[&](bool Alt){
+        NeedlePrimary=Circuit && Slot==CircuitPlay::Needle && Alt;
+        if(NeedlePrimary) Key(EKeys::LeftMouseButton,true);
+        Held=Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+        Key(Held,true);
+    };
     auto Visit=[&](int32 Index){
         P->GetCharacterMovement()->StopMovementImmediately();
         P->SetActorLocation(Positions[Index],false,nullptr,ETeleportType::TeleportPhysics);
     };
-    const bool Circuit=ArenaCatalog::IsCircuit(&S);
     static const bool Alternate=FParse::Param(FCommandLine::Get(),TEXT("CircuitAlt"));
     const auto& Entry=ArenaCatalog::View(&S,Slot,0);
     const bool Infinite=Entry.MaxCharge==0;
@@ -254,8 +288,7 @@ void Check(AArenaState& S,float Dt)
             const bool Burst=Complement && (Slot==CircuitPlay::Duet || Slot==CircuitPlay::Chorus);
             if(Beat==9 || (Burst && (Beat==14 || Beat==19)) || (Combo && Beat==27)){
                 const bool Alt=Combo?Beat==9:DefaultAlt!=Complement;
-                Held=Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton;
-                Key(Held,true);
+                PressTrigger(Alt);
             }
             if(Combo && Beat==25) Accepted=P->LastAccepted;
             if(Combo && Beat==35 && P->LastAccepted<=Accepted) return Fail(TEXT("unconfirmed combo beam"));
@@ -323,11 +356,19 @@ void Check(AArenaState& S,float Dt)
             }
             if(Uses==1) Secondary=false;
         }
-        if(Circuit && Before==1 && CircuitPlay::Rule(Slot,true).Cost>1){
+        // Wisp's first rocket after a weapon change must also clear the
+        // server volley guard measured from the previous pulse deadline.
+        if(Circuit && Slot==CircuitPlay::Wisp && !Secondary && Before>0 &&
+           S.GetWorld()->GetTimeSeconds()-Accepted<VolleyGuard) return;
+        // Even one remaining Vault charge supports a short alternate hold.
+        if(Circuit && Slot!=CircuitPlay::Vault && Before==1 && CircuitPlay::Rule(Slot,true).Cost>1){
             Tap(EKeys::RightMouseButton,EStep::LastCharge);
             break;
         }
-        Tap(Secondary?EKeys::RightMouseButton:EKeys::LeftMouseButton,Before==0?EStep::Dry:EStep::Use);
+        // An empty Wisp cannot load a rocket. Use its direct grenade trigger
+        // to exercise the same empty-weapon fallback as the other slots.
+        PressTrigger(Secondary || (Circuit && Slot==CircuitPlay::Wisp && Before==0));
+        Next(Before==0?EStep::Dry:EStep::Use);
         break;
     case EStep::LastCharge:
         if(Wait<3*Dt) return;
@@ -342,7 +383,14 @@ void Check(AArenaState& S,float Dt)
         // retry a rapid weapon can already have reached its server deadline.
         const float Period=(Secondary?Rule.DelayMS:Entry.DelayMS)*.001f;
         const float Now=S.GetWorld()->GetTimeSeconds();
-        const float Deadline=ArenaCadence::Deadline(Now-Dt,Accepted,Period);
+        const float Deadline=Volley?Now-Dt:ArenaCadence::Deadline(Now-Dt,Accepted,Period);
+        if(Volley){
+            const auto Cue=Gear->LoadCue();
+            const int32 Cells=Slot==CircuitPlay::Vault?CircuitPlay::FTriggerState::MaxBioCharge:1;
+            if(!Cue.Released || Cue.Grenades || Cue.Count!=Cells) return Fail(TEXT("incorrect volley release"));
+            if(P->LastAccepted-Accepted<VolleyGuard || !FMath::IsNearlyEqual(P->NextPulse,Period,.0001f))
+                return Fail(TEXT("volley recovery"));
+        }
         if(P->NextPulse<=0 || !FMath::IsNearlyEqual(P->LastAccepted,Deadline,.0001f) ||
            !FMath::IsNearlyEqual(P->LocalPulsePeriod,Period,.0001f)){
             UE_LOG(LogTemp,Error,TEXT("LOADOUT timing key=%d alt=%d period=%.4f next=%.4f server=%.4f expected=%d haste=%.2f"),
@@ -357,13 +405,13 @@ void Check(AArenaState& S,float Dt)
             // The second action must still be on cooldown when the next
             // input frame consumes it. At 30 Hz some short delays cannot fit
             // an extra blank frame between release and the second press.
-            if(P->NextPulse<=Dt || P->LastAccepted<=Now+Dt){
+            if(P->NextPulse<=Dt || ServerReady<=Now+Dt){
                 // At 30 Hz, Arc and the Chorus beam permit another shot by
                 // the next input frame. Challenge the server immediately.
-                if(P->LastAccepted<=Now) return Fail(TEXT("no retry frame"));
+                if(Volley || ServerReady<=Now) return Fail(TEXT("no retry frame"));
                 P->ServerPulse(false);
                 Next(EStep::Cooldown);
-            }else if(P->NextPulse<=2*Dt || P->LastAccepted<=Now+2*Dt){
+            }else if(P->NextPulse<=2*Dt || ServerReady<=Now+2*Dt){
                 Tap(EKeys::LeftMouseButton,EStep::Cooldown);
             }else Next(EStep::Retry);
         }
@@ -380,8 +428,8 @@ void Check(AArenaState& S,float Dt)
         break;
     case EStep::Retry:
         // Leave a released frame, then try again during both local and server cooldowns.
-        if(P->NextPulse<=Dt || P->LastAccepted<=S.GetWorld()->GetTimeSeconds()+Dt) return Fail(TEXT("early ready"));
-        Tap(EKeys::LeftMouseButton,EStep::Cooldown);
+        if(P->NextPulse<=Dt || ServerReady<=S.GetWorld()->GetTimeSeconds()+Dt) return Fail(TEXT("early ready"));
+        Tap(Volley && Secondary?EKeys::RightMouseButton:EKeys::LeftMouseButton,EStep::Cooldown);
         break;
     case EStep::Cooldown:
         if(Wait<3*Dt) return;

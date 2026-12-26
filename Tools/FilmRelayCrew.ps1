@@ -44,7 +44,7 @@ if($EncodeOnly){
         '-DisablePlugins=ModelContextProtocol','-NoTrace','-NoTraceServer','-NoSteam',
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-NoTeamBots','-RelayFilm','-RelayFilmUserDir',
-        '-RelayPass=Crew',"-CrewBatch=$Batch" ,"-RelayTake=$id","-UserDir=$dir","-AbsLog=$log")){
+        '-RelayPass=Crew','-LaunchProof',"-CrewBatch=$Batch" ,"-RelayTake=$id","-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($a)
     }
     $proc=[Diagnostics.Process]::Start($start)
@@ -147,6 +147,11 @@ $hook=@($record -cmatch 'RELAY_HOOK heldChat=0 freshRequests=1 released=1 swap=w
 if($shared -and !$legacyShared -and $hook.Count -ne 1){throw 'Missing Warden hook and wheel input proof'}
 @($complete[0])+$hook+$rows | Set-Content -LiteralPath "$dir\CrewProof.txt"
 Write-Host "Verified $build PT$iteration $Batch owner HUD, trigger, motion and outcomes"
+if($Batch -in 'Launch','Precision','Fire' -and (!$EncodeOnly -or $iteration -ge 95)){
+    $barrels=& "$PSScriptRoot/ConfirmBarrelLaunch.ps1" -Log "$dir/Game.log" -Pack Relay
+    $barrels|ConvertTo-Json -Depth 4|Set-Content "$dir/Barrels.json"
+    Write-Host "Relay launches $($barrels.launches), maximum gap $($barrels.maxGapPx) px"
+}
 $folder=$marker[0].Directory.FullName
 $frames=@(Get-ChildItem -LiteralPath $folder -Filter 'Frame*.png' -File|Sort-Object Name)
 if($frames.Count -ne $count){throw "Expected $count frames. See $folder"}

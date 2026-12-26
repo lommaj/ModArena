@@ -35,12 +35,15 @@ bool Visible(const AArenaState* S)
 }
 }
 
-void FArenaHeldFlash::Advance(UProceduralMeshComponent* Part,float Dt,bool Visible)
+void FArenaHeldFlash::Advance(UProceduralMeshComponent* Part,float Dt,bool Visible,bool Right)
 {
     if(!Part || Section==INDEX_NONE) return;
     const bool Show=Remaining>0.f && Visible;
-    if(Part->IsMeshSectionVisible(Section)!=Show)
-        Part->SetMeshSectionVisible(Section,Show);
+    const bool UseRight=Right && RightSection!=INDEX_NONE;
+    if(Part->IsMeshSectionVisible(Section)!=(Show && !UseRight))
+        Part->SetMeshSectionVisible(Section,Show && !UseRight);
+    if(RightSection!=INDEX_NONE && Part->IsMeshSectionVisible(RightSection)!=(Show && UseRight))
+        Part->SetMeshSectionVisible(RightSection,Show && UseRight);
     Remaining=FMath::Max(0.f,Remaining-Dt);
 }
 
@@ -68,6 +71,11 @@ void UArenaGear::RemoveDuetLeft()
     DuetAction={};
     DuetFlash={};
     bNextDuetLeft=bLastDuetLeft=false;
+}
+
+const UProceduralMeshComponent* UArenaGearPool::BotMount(int32 Index) const
+{
+    return BotItems.IsValidIndex(Index)?BotItems[Index].Get():nullptr;
 }
 
 void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt)
@@ -100,10 +108,8 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         Worn=Visual;
         HeldAction.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
         HeldFlash.Bind(Attachment.Get(),ArenaCatalog::EForm(Visual));
-        // Client trails sample a remote muzzle only once. Wait for the
-        // replicated pose and the moving jaw before taking that sample.
-        if(State->GetNetMode()==NM_Client && !Hero->IsLocallyControlled() &&
-           (Row.Form==ArenaCatalog::EForm::Sleeve || Row.Form==ArenaCatalog::EForm::Beam || Row.Form==ArenaCatalog::EForm::Wisp)){
+        // Sample the launch after the replicated pose and mechanisms settle.
+        if(State->GetNetMode()==NM_Client && !Hero->IsLocallyControlled()){
             if(auto* Pool=State->FindComponentByClass<UArenaGearPool>()){
                 Pool->AddTickPrerequisiteComponent(this);
                 Pool->AddTickPrerequisiteComponent(Rig);
@@ -150,7 +156,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if(Carbine && HeldAction.Emitter.IsValid())
         HeldAction.Emitter->SetVectorParameterValue(TEXT("Signal"),SaltPresentation::Selector(Quiet));
     // Retain the shot clock for the spectator's recoil even without light.
-    HeldFlash.Advance(Attachment.Get(),Dt,!Viewed && !Quiet);
+    HeldFlash.Advance(Attachment.Get(),Dt,!Viewed && !Quiet,LastSwiftRight());
 }
 
 void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)

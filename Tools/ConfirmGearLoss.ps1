@@ -197,7 +197,7 @@ $clients=foreach($peer in 'first','second'){
             continue
         }
         $glints=@($marks|Where-Object {$_.Groups[1].Value -eq '0' -and [double]$_.Groups[2].Value -le $limit -and
-            !$matched.Contains($_.Index) -and [math]::Abs([double]$_.Groups[3].Value+$inset+$limit-$distance) -lt .06} | Select-Object -First 1)
+            !$matched.Contains($_.Index) -and (Test-BallisticGlint $log $trace $_ ([double]$_.Groups[3].Value) $inset $limit)} | Select-Object -First 1)
         if($glints.Count){[void]$matched.Add($glints[0].Index)}
         $travel=[math]::Clamp((.018+$distance*.000014),.024,.062)
         if($distance -le 500 -or $glints.Count -ne 1 -or $chip.Groups[1].Value -cne $trace.Groups[1].Value -or

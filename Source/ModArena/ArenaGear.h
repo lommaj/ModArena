@@ -46,14 +46,14 @@ namespace ArenaGear
     bool Spend(FArenaGearState& Bag,bool Circuit=false,bool Alternate=false);
 }
 
-// One section on the held weapon, shared by runner and snapshot presentations.
+// One section per selectable port, shared by runner and snapshot presentations.
 struct FArenaHeldFlash
 {
     static bool IsBullet(ArenaCatalog::EForm Form,bool Alternate);
-    int32 Section=INDEX_NONE;
+    int32 Section=INDEX_NONE,RightSection=INDEX_NONE;
     float Remaining=0.f;
     void Bind(UProceduralMeshComponent* Part,ArenaCatalog::EForm Form);
-    void Advance(UProceduralMeshComponent* Part,float Dt,bool Visible);
+    void Advance(UProceduralMeshComponent* Part,float Dt,bool Visible,bool Right=false);
 };
 
 // An owner-only inventory. Public equipment presentation is a separate concern.
@@ -196,6 +196,7 @@ class UArenaGearPool : public UActorComponent
     GENERATED_BODY()
 public:
     UArenaGearPool();
+    const UProceduralMeshComponent* BotMount(int32 Index) const;
     bool FacingSniperReady(double Side) const;
 #if WITH_EDITOR
     bool VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame,bool StageRival) const;

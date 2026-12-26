@@ -7,6 +7,7 @@
 class ASaltRunner;
 class AArenaState;
 class UStaticMeshComponent;
+struct FArenaHandRelease;
 
 // Only authority advances collision and applies a payload. Movement and the
 // detonation timestamp let every viewer draw the same active grenade.
@@ -16,6 +17,7 @@ class ASaltGrenade : public AActor
     GENERATED_BODY()
 public:
     ASaltGrenade();
+    virtual void PostNetInit() override;
     virtual void Tick(float Dt) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     static bool Obscures(UWorld* World,FVector Start,FVector End);
@@ -28,6 +30,11 @@ private:
     friend class FSaltGrenadeTest;
     UPROPERTY(Replicated) uint8 Payload=0;
     UPROPERTY(Replicated) double BurstAt=-1;
+    UPROPERTY(Replicated) int32 ReleasePlayer=INDEX_NONE;
+    UPROPERTY(Replicated) uint32 ReleaseLife=0;
+    UPROPERTY(ReplicatedUsing=OnRep_ReleasedAt) double ReleasedAt=-1.;
+    UFUNCTION() void OnRep_ReleasedAt();
+    TSharedPtr<FArenaHandRelease> Release;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
     UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Plumes;
     TWeakObjectPtr<ASaltRunner> Thrower;

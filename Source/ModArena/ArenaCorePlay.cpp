@@ -112,13 +112,14 @@ struct FCircuitOrb
             ArenaProjectileArt::Dress(Shape,Mode.Match,Path.Kind,true,Path.Field,Path.Alternate,Path.Shard,false);
             Visual=Shape;
         }
-        if(Path.Bounces) Exit.Finished=true;
+        if(Path.Bounces || Path.Field || Path.Returning) Exit.Finished=true;
         ArenaProjectileArt::Update(Shape,Mode.Match,Path.At,Path.Velocity,Path.Kind,true,Path.Field,TrailTimer,Dt,Path.Alternate,Path.Shard,false,BeaconNormal(),&Exit);
     }
 };
 
 struct FMoving
 {
+    ArenaProjectileArt::FBarrelExit Exit;
     TWeakObjectPtr<ACharacter> Owner;
     TWeakObjectPtr<UArenaGear> RunnerGear;
     uint32 OwnerLife=0;
@@ -529,6 +530,10 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                     if(Delta.SizeSquared()<=260.*260. && FVector::DotProduct(Delta.GetSafeNormal(),Aim)>0.5){
                         const double Speed=FMath::Max(800.,Orb.Path.Velocity.Size());
                         Orb.Path.Velocity=Aim.GetSafeNormal()*Speed;
+                        // A parry is a change of course, never another muzzle launch.
+                        Orb.Exit.Player=INDEX_NONE;
+                        Orb.Exit.Pose.Reset();
+                        Orb.Exit.Finished=true;
                         Orb.Owner=Who;
                         Orb.Gear=CircuitGear;
                         Orb.Life=Life;
@@ -618,7 +623,8 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
             for(int32 Lane=0;Lane<R.Count;++Lane){
                 FCircuitOrb Orb;
                 if(!Orb.Path.Start(Core,Heavy,Start,Aim,Lane)) continue;
-                if(Core==CircuitPlay::Wisp && Hero && Hero->Scorecard()) Orb.Exit.Player=Hero->Scorecard()->GetPlayerId();
+                if(Hero && Hero->Scorecard()) Orb.Exit.Player=Hero->Scorecard()->GetPlayerId();
+                else if(!Hero) Orb.Exit.Player=AArenaState::BotId(Bot);
                 Orb.LaunchPoint=Start;
                 Orb.Owner=Who;
                 Orb.Gear=CircuitGear;
@@ -743,6 +749,8 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                 if((Hero && !Gear) || (!Hero && !Stats.IsValidIndex(Bot)) || (CoreSim && CoreSim->Moving.Num()>=MaxOrbs)) return true;
                 if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
                 FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
+                if(Hero && Hero->Scorecard()) Orb.Exit.Player=Hero->Scorecard()->GetPlayerId();
+                else if(!Hero) Orb.Exit.Player=AArenaState::BotId(Bot);
                 Orb.Owner=Who;
                 Orb.RunnerGear=Gear;
                 Orb.OwnerLife=Gear?Gear->InventoryLife():uint32(Stats[Bot].Life);
@@ -864,6 +872,8 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         auto* Gear=Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
         if(!CoreSim) CoreSim=MakeShared<FArenaCoreSim>();
         FMoving& Orb=CoreSim->Moving.AddDefaulted_GetRef();
+        if(Hero && Hero->Scorecard()) Orb.Exit.Player=Hero->Scorecard()->GetPlayerId();
+        else if(!Hero) Orb.Exit.Player=AArenaState::BotId(Bot);
         Orb.Owner=Who;
         Orb.RunnerGear=Gear;
         Orb.OwnerLife=Gear?Gear->InventoryLife():uint32(Stats[Bot].Life);
@@ -911,6 +921,8 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
     Orb.Heavy=Heavy;
     Orb.bRelay=true;
     Orb.bSentry=Sentry!=nullptr;
+    if(!Sentry && Who->Scorecard()) Orb.Exit.Player=Who->Scorecard()->GetPlayerId();
+    Orb.Exit.RightPort=(Orb.NetId&1)!=0;
     Orb.SentrySource=Sentry;
     const auto& Weapon=(RoleIndex==Relay::Pyro)?ArenaCatalog::RelaySidearms()[0]:ArenaCatalog::Rows(TEXT("relay"))[RoleIndex];
     Orb.CustomDamage=Heavy?Weapon.Secondary:Weapon.Primary;
@@ -965,6 +977,16 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
     if(Start.ContainsNaN() || Aim.ContainsNaN() || Aim.IsNearlyZero()) return false;
     auto* Gear=Who->FindComponentByClass<UArenaGear>();
     if(!Gear || Gear->ConfirmedSlot()!=Slot) return false;
+    // Charged releases bypass PlayCore. Record one accepted activation, not
+    // one per lane, just as for a normal trigger press.
+    auto RecordVolley=[&](bool Alternate,int32 Lanes,int32 Cells,int32 Cost){
+        if(Match->bFromLobby) Record(TEXT("gear.use"),Who,Slot);
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("CircuitProof")))
+            UE_LOG(LogTemp,Display,TEXT("CIRCUIT cast slot=%d alt=%d lanes=%d steps=%d cells=%d cost=%d"),
+                int32(Slot),int32(Alternate),Lanes,int32(CircuitPlay::Rule(Slot,Alternate).Steps),Cells,Cost);
+#endif
+    };
     if(Slot==CircuitPlay::Vault){
         const uint8 BioCount=FMath::Clamp<uint8>(Count,1,CircuitPlay::FTriggerState::MaxBioCharge);
         const uint8 Cost=uint8(FMath::Clamp<int32>((BioCount+1)/2,1,3));
@@ -974,6 +996,7 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
             Pool->PresentAction(Start,Who->Scorecard()->GetPlayerId(),Slot,true);
         FCircuitOrb Orb;
         if(!Orb.Path.Start(Slot,true,Start,Aim.GetSafeNormal(),0)) return false;
+        if(Who->Scorecard()) Orb.Exit.Player=Who->Scorecard()->GetPlayerId();
         Orb.Path.ChargeCount=BioCount;
         Orb.Owner=Who;
         Orb.Gear=Gear;
@@ -984,6 +1007,7 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
 #endif
         CoreSim->Circuit.Add(MoveTemp(Orb));
         Gear->ShowLoadRelease(Slot,BioCount);
+        RecordVolley(true,1,BioCount,Cost);
         // Every charged Vault volley uses the alternate trigger, even at one cell.
         Who->Feedback(5);
         return true;
@@ -1024,6 +1048,7 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
         CoreSim->Circuit.Add(MoveTemp(Orb));
     }
     Gear->ShowLoadRelease(Slot,SafeCount);
+    RecordVolley(false,SafeCount,SafeCount,SafeCount);
     Who->Feedback(bTight?5:4);
     return true;
 }
@@ -1176,7 +1201,8 @@ void AArenaMode::TickCores(float Dt)
             if(auto* Shape=Orb.Visual.Get()) ArenaProjectileArt::Retire(Shape);
             Sim.Moving.RemoveAtSwap(I);
         }else if(auto* Shape=Orb.Visual.Get()){
-            ArenaProjectileArt::Update(Shape,Match,Orb.PresentationAt(Sim.Carry),Orb.Velocity,Orb.Kind,false,Orb.Field,Orb.TrailTimer,Dt,Orb.Heavy,false,Orb.bRelay);
+            if(Orb.Bounces || Orb.Field) Orb.Exit.Finished=true;
+            ArenaProjectileArt::Update(Shape,Match,Orb.PresentationAt(Sim.Carry),Orb.Velocity,Orb.Kind,false,Orb.Field,Orb.TrailTimer,Dt,Orb.Heavy,false,Orb.bRelay,FVector::UpVector,&Orb.Exit);
         }
     }
     // A Nexus line may have consumed the last orb between fixed ticks.
@@ -1411,8 +1437,11 @@ void AArenaMode::SyncOrbsToState() const
             const float Grav=Orb.Field?0.f:
                 Orb.CustomGravity>=0.f?-Orb.CustomGravity*GravityScale:
                 (((Orb.bRelay && Orb.Kind==1) || (!Orb.bRelay && Orb.Kind==ArenaCorePlay::Comet))?-860.f*GravityScale:0.f);
-            const uint8 Flags=uint8((Orb.Heavy?1:0)|(Orb.bRelay?4:0));
-            Active.Add({Orb.NetId,Orb.PresentationAt(CoreSim->Carry),Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field,Flags});
+            // Workshop can make slot zero a physical bolt. Distinguish it
+            // from legacy bot pulses even when a bounce clears LaunchPlayer.
+            const uint8 Flags=uint8((Orb.Heavy?1:0)|(Orb.bRelay?4:0)|(!Orb.bRelay && Orb.Kind==0?8:0));
+            Active.Add({Orb.NetId,Orb.PresentationAt(CoreSim->Carry),Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field,Flags,
+                INDEX_NONE,FVector::UpVector,Orb.Bounces || Orb.Field?INDEX_NONE:Orb.Exit.Player});
         }
         for(const auto& Orb:CoreSim->Circuit){
             float Grav=0.f;
@@ -1423,7 +1452,8 @@ void AArenaMode::SyncOrbsToState() const
                 else if(Orb.Path.Kind==CircuitPlay::Bloom) Grav=(Orb.Path.Alternate && !Orb.Path.Shard?-920.f:-340.f)*GravityScale;
             }
             const uint8 Flags=uint8((Orb.Path.Alternate?1:0)|(Orb.Path.Shard?2:0));
-            Active.Add({Orb.NetId,Orb.Path.At,Orb.Path.Field?FVector::ZeroVector:Orb.Path.Velocity,Grav,Orb.Path.Kind,Orb.Path.Field,Flags,Orb.BeaconOwner,Orb.BeaconNormal(),Orb.Path.Bounces?INDEX_NONE:Orb.Exit.Player});
+            Active.Add({Orb.NetId,Orb.Path.At,Orb.Path.Field?FVector::ZeroVector:Orb.Path.Velocity,Grav,Orb.Path.Kind,Orb.Path.Field,Flags,Orb.BeaconOwner,Orb.BeaconNormal(),
+                Orb.Path.Bounces || Orb.Path.Field || Orb.Path.Returning?INDEX_NONE:Orb.Exit.Player});
         }
     }
     auto& List=Match->OrbPositions;
@@ -1463,6 +1493,7 @@ void AArenaMode::SyncOrbsToState() const
             Found->Location=D.At;
             const FVector Pred=Found->PredictAt(Now);
             const bool Diverged=Found->Field!=D.Field || Found->Kind!=D.Kind || Found->StyleFlags!=D.StyleFlags ||
+                (Found->LaunchPlayer!=INDEX_NONE && D.LaunchPlayer==INDEX_NONE) ||
                 Found->BeaconOwner!=D.BeaconOwner || !FVector(Found->BeaconNormal).Equals(D.BeaconNormal) ||
                 FMath::Abs(Found->Gravity-D.Gravity)>1.f ||
                 FVector::DistSquared(Pred,D.At)>36.0;

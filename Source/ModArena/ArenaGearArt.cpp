@@ -55,80 +55,91 @@ static bool Direct(EPath Type)
     return Type==EPath::Trace || Type==EPath::Beam || Type==EPath::Arc || Type==EPath::Pulse;
 }
 
-// Resolve the replicated player's world mesh on the observing machine. A
-// listen host fires from a private model, and a dedicated host has no rig.
-// Neither can supply a reliable muzzle position for a remote pose.
-static TFunction<FVector()> WorldRailOrigin(const AArenaState* State,const APlayerController* PC,
-    int32 SourceId,ArenaCatalog::EForm Form,FVector Wire,FVector Sight,FVector End)
+// Prefer exported socket geometry. Legacy collectors use the same calibrated
+// local coordinate as their barrel flash. Weaver fires from the top port.
+static FVector Bore(const UStaticMeshComponent* Part,ArenaCatalog::EForm Form)
+{
+    static const FName Socket(TEXT("Muzzle"));
+    if(Form==ArenaCatalog::EForm::Weaver)
+        return Part->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Form)+FVector(0,0,3.91));
+    return Part->DoesSocketExist(Socket)?Part->GetSocketLocation(Socket):
+        Part->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Form));
+}
+
+static const UStaticMeshComponent* WorldBarrel(const UProceduralMeshComponent* Mount,ArenaCatalog::EForm Form)
+{
+    if(!IsValid(Mount) || Mount->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return nullptr;
+    const FName Tag(Form==ArenaCatalog::EForm::Sleeve?TEXT("ArenaMechanism"):TEXT("ArenaCollector"));
+    for(const USceneComponent* Child:Mount->GetAttachChildren()){
+        const auto* Part=Cast<UStaticMeshComponent>(Child);
+        if(IsValid(Part) && Part->ComponentHasTag(Tag) && Part->GetStaticMesh()) return Part;
+    }
+    return nullptr;
+}
+
+// Sample the viewing machine's posed copy, never the listen host's camera.
+// Snapshot bots use a separate impact rig, keyed by the same ID as their flash.
+static TFunction<FVector()> WorldOrigin(const AArenaState* State,const APlayerController* PC,
+    const UProceduralMeshComponent* BotMount,int32 SourceId,ArenaCatalog::EForm Form,FVector Wire,FVector Sight,FVector End)
 {
     if(!PC || SourceId==INDEX_NONE || FVector::DistSquared(Sight,End)<1.) return {};
-    for(const auto& Card:State->PlayerArray){
-        if(!Card || Card->GetPlayerId()!=SourceId) continue;
-        const auto* Shooter=Cast<AArenaRunner>(Card->GetPawn());
-        if(!IsValid(Shooter) || PC->GetPawn()==Shooter || PC->GetViewTarget()==Shooter ||
-           Shooter->Scorecard()!=Card.Get()) return {};
-        const auto* Gear=Shooter->FindComponentByClass<UArenaGear>();
-        const auto* Mount=Gear?Gear->HeldFor(uint8(Form)):nullptr;
-        if(!IsValid(Mount) || Mount->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return {};
-        const bool Sleeve=Form==ArenaCatalog::EForm::Sleeve;
-        const FName Tag(Sleeve?TEXT("ArenaMechanism"):TEXT("ArenaCollector"));
-        const FName Name(Sleeve?TEXT("SM_LanceSleeve_Action"):TEXT("SM_Glacier158"));
-        for(const USceneComponent* Child:Mount->GetAttachChildren()){
-            const auto* Part=Cast<UStaticMeshComponent>(Child);
-            if(!IsValid(Part) || !Part->ComponentHasTag(Tag) || !Part->GetStaticMesh() ||
-               Part->GetStaticMesh()->GetFName()!=Name) continue;
-            // Use the same one-shot rebase as the owner so the world trail
-            // stays at the first pose. Never move the authoritative contact.
-            return [Pawn=TWeakObjectPtr<const AArenaRunner>(Shooter),Life=Shooter->Wounds.Life,
-                    Barrel=TWeakObjectPtr<const UStaticMeshComponent>(Part),Form,SourceId,Wire,Sight,End]{
-                const auto* P=Pawn.Get();
-                const auto* B=Barrel.Get();
-                if(!P || !B || !B->IsRegistered() || !B->IsVisible() || B->bOnlyOwnerSee ||
-                   !B->IsAttachedTo(P->GetMesh()) || P->IsHidden() || P->Health<=0 || P->Frozen ||
-                   P->Wounds.Life!=Life || !P->Scorecard() || P->Scorecard()->GetPlayerId()!=SourceId) return Wire;
-                const FVector Tip=B->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Form));
-                if(Tip.ContainsNaN() || FVector::DistSquared(Tip,Wire)>150.*150. ||
-                   FVector::DistSquared(End,Tip)<1. || FVector::DotProduct(End-Tip,End-Sight)<=0.) return Wire;
-#if WITH_EDITOR
-                if(FParse::Param(FCommandLine::Get(),TEXT("RemoteReel")))
-                    UE_LOG(LogTemp,Display,TEXT("REMOTE origin id=%d life=%u delta=%.3f engine=%llu"),
-                        SourceId,Life,FVector::Distance(Tip,Wire),GFrameCounter);
-#endif
-                return Tip;
-            };
+    const AArenaRunner* Shooter=nullptr;
+    if(!BotMount){
+        for(const auto& Card:State->PlayerArray){
+            if(!Card || Card->GetPlayerId()!=SourceId) continue;
+            Shooter=Cast<AArenaRunner>(Card->GetPawn());
+            if(!IsValid(Shooter) || PC->GetPawn()==Shooter || PC->GetViewTarget()==Shooter ||
+               Shooter->Scorecard()!=Card.Get()) return {};
+            break;
         }
-        break;
+        if(!Shooter) return {};
     }
-    return {};
+    return [Pawn=TWeakObjectPtr<const AArenaRunner>(Shooter),Life=Shooter?Shooter->Wounds.Life:0,
+            Bot=TWeakObjectPtr<const UProceduralMeshComponent>(BotMount),Form,SourceId,Wire,Sight,End]{
+        const auto* Mount=Bot.Get();
+        const auto* P=Pawn.Get();
+        if(P){
+            if(P->IsHidden() || P->Health<=0 || P->Frozen || P->Wounds.Life!=Life ||
+               !P->Scorecard() || P->Scorecard()->GetPlayerId()!=SourceId) return Wire;
+            const auto* Gear=P->FindComponentByClass<UArenaGear>();
+            if(!Gear) return Wire;
+            Mount=Form==ArenaCatalog::EForm::Duet && Gear->LastDuetLeft()?
+                Gear->HeldDuetLeft():Gear->HeldFor(uint8(Form));
+            if(!IsValid(Mount) || !Mount->IsAttachedTo(P->GetMesh())) return Wire;
+        }
+        const auto* B=WorldBarrel(Mount,Form);
+        if(!B || !B->IsRegistered() || !B->IsVisible() || B->bHiddenInGame || B->bOnlyOwnerSee) return Wire;
+        const FVector Tip=Bore(B,Form);
+        if(Tip.ContainsNaN() || FVector::DistSquared(Tip,Wire)>150.*150. ||
+           FVector::DistSquared(End,Tip)<1. || FVector::DotProduct(End-Tip,End-Sight)<=0.) return Wire;
+#if WITH_EDITOR
+        if(FParse::Param(FCommandLine::Get(),TEXT("RemoteReel")))
+            UE_LOG(LogTemp,Display,TEXT("REMOTE origin id=%d life=%u delta=%.3f engine=%llu"),
+                SourceId,uint32(Life),FVector::Distance(Tip,Wire),GFrameCounter);
+#endif
+        return Tip;
+    };
 }
 
 // Lance carries its lip on moving jaws. Glacier's sliding plate is behind
 // the fixed barrel. Resolve the visible bore once so the trail stays behind.
-static FVector RailOrigin(const APlayerController* PC,const AArenaRunner* Viewer,int32 SourcePlayerId,
+static FVector OwnerOrigin(const APlayerController* PC,const AArenaRunner* Viewer,int32 SourcePlayerId,
                           ArenaCatalog::EForm Form,FVector From,FVector Sight,FVector End)
 {
     if(SourcePlayerId==INDEX_NONE || !Viewer || !Viewer->Scorecard() ||
        Viewer->Scorecard()->GetPlayerId()!=SourcePlayerId || !PC || PC->GetViewTarget()!=Viewer ||
-       !Viewer->Eyes || Viewer->bCleanView || Viewer->Health<=0 || FVector::DistSquared(End,Sight)<1.) return From;
+       !Viewer->Eyes || Viewer->bCleanView || Viewer->Frozen || Viewer->Health<=0 || Viewer->GuidedMissileId!=0 || FVector::DistSquared(End,Sight)<1.) return From;
     const auto* Eye=Viewer->Eyes.Get();
-    const bool Sleeve=Form==ArenaCatalog::EForm::Sleeve;
-    const bool Fork=Form==ArenaCatalog::EForm::Arc;
-    const bool Prism=Form==ArenaCatalog::EForm::Prism;
-    if(!Sleeve && Form!=ArenaCatalog::EForm::Beam && !Fork && !Prism) return From;
-    const FName Tag(Sleeve?TEXT("ArenaMechanism"):TEXT("ArenaCollector"));
-    const FName MeshName(Sleeve?TEXT("SM_LanceSleeve_Action"):Fork?TEXT("SM_Arc158"):
-        Prism?TEXT("SM_Prism158"):TEXT("SM_Glacier158"));
-    TInlineComponentArray<UStaticMeshComponent*> Components(Viewer);
-    for(const auto* Part:Components){
-        if(!Part->ComponentHasTag(Tag) || !Part->IsRegistered() || !Part->IsVisible() ||
-           !Part->bOnlyOwnerSee || !Part->IsAttachedTo(Eye) ||
-           Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
-           !Part->GetStaticMesh() || Part->GetStaticMesh()->GetFName()!=MeshName) continue;
+    const auto* Part=Viewer->FiringCollector(uint8(Form));
+    if(IsValid(Part) && Part->IsRegistered() && Part->IsVisible() && !Part->bHiddenInGame && Part->bOnlyOwnerSee &&
+       Part->IsAttachedTo(Eye) && Part->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
+       Part->GetStaticMesh()){
         // The camera component can still carry last frame's rotation when
         // input fires. Apply the current control rotation in camera space.
-        const FVector Tip=Part->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Form));
+        const FVector Tip=Bore(Part,Form);
         const FVector Local=Eye->GetComponentTransform().InverseTransformPosition(Tip);
-        const FRotator Facing=Eye->bUsePawnControlRotation?PC->GetControlRotation().GetNormalized():Eye->GetComponentRotation();
+        const FRotator Facing=Eye->bUsePawnControlRotation && PC->GetPawn()==Viewer?
+            PC->GetControlRotation().GetNormalized():Eye->GetComponentRotation();
         FMinimalViewInfo View;
         View.Location=Eye->GetComponentLocation();
         View.Rotation=Facing;
@@ -140,7 +151,6 @@ static FVector RailOrigin(const APlayerController* PC,const AArenaRunner* Viewer
         if(!Muzzle.ContainsNaN() && FVector::DistSquared(End,Muzzle)>=1. &&
            FVector::DotProduct(End-Muzzle,End-Sight)>0. && FVector::DotProduct(End-Muzzle,View.Rotation.Vector())>0.)
             return Muzzle;
-        break;
     }
     return From;
 }
@@ -243,14 +253,26 @@ bool FArenaHeldFlash::IsBullet(ArenaCatalog::EForm Form,bool Alternate)
 // event from the already resolved endpoints. This code never queries the world.
 struct FArenaPulseCloud
 {
+    // Every segment of a Chorus or Nexus effect shares the first posed
+    // displacement. Weight each end by its distance from the fixed impact.
+    struct FLink
+    {
+        TFunction<FVector()> Sample;
+        FVector Initial,Delta=FVector::ZeroVector;
+    };
     struct FMark
     {
+        TSharedPtr<FLink> Link;
+        double BeginWeight=0.,EndWeight=0.;
+#if WITH_EDITOR
+        FVector AuditOrigin=FVector::ZeroVector;
+#endif
         TWeakObjectPtr<UStaticMeshComponent> Shape;
         TWeakObjectPtr<UMaterialInstanceDynamic> Paint;
         TFunction<FVector()> FirstOrigin;
         FVector Begin,End,Bend;
         FVector Expansion=FVector::ZeroVector;
-        float Age=1,Duration=0,Length=0,Width=0,Glow=0;
+        float Age=1,Duration=0,Length=0,Width=0,Glow=0,Clearance=0;
         bool Puff=false,Span=false,Shown=false,Debris=false,Bullet=false;
     };
     FArenaBeamTrails Beams;
@@ -272,6 +294,7 @@ struct FArenaPulseCloud
         }
         auto& M=Marks[Index];
         M.FirstOrigin=nullptr;
+        M.Link.Reset();
         if(!M.Shape.IsValid()){
             auto* Shape=NewObject<UStaticMeshComponent>(State);
             Shape->SetStaticMesh(Debris?State->Block:State->Sphere);
@@ -295,6 +318,7 @@ struct FArenaPulseCloud
         if(M.Debris!=Debris) M.Shape->SetStaticMesh(Debris?State->Block:State->Sphere);
         M.Debris=Debris;
         M.Bullet=Bullet;
+        M.Clearance=0;
         M.Paint->SetVectorParameterValue(TEXT("Tint"),Color);
         M.Begin=Start; M.End=Finish; M.Bend=Curve; M.Expansion=Expansion;
         M.Length=Length; M.Width=Width; M.Glow=Intensity; M.Puff=Puff; M.Span=Span; M.Shown=false;
@@ -404,7 +428,7 @@ struct FArenaPulseCloud
             for(int32 I=0;I<(Reduced?1:3);++I){
                 const FVector Bend=Reduced?FVector::ZeroVector:A.RotateAngleAxis(120.*I,Forward)*FMath::Min(8.f,Distance*.03f);
                 Add(State,I==1?FLinearColor(.8f,.96f,1.f):Tint,From,End,Bend,
-                    FMath::Min(Distance*.22f,22.f),I?2.f:3.f,Reduced?1.3f:5.f,Travel,0,false,false,true);
+                    FMath::Min(Distance*.22f,22.f),I?2.f:3.f,Reduced?1.3f:5.f,Travel,0,false,false,true).FirstOrigin=FirstOrigin;
             }
             if(FX && !Reduced && Distance>160.f){
                 const int32 Puffs=FMath::Clamp(FMath::CeilToInt(Distance/300.f),1,5);
@@ -450,10 +474,22 @@ struct FArenaPulseCloud
             if(!Stop && !M.Shown && M.Age>=M.Duration) M.Age=M.Duration*.5f;
             if(M.Age>=M.Duration || !M.Shape.IsValid() || !M.Paint.IsValid()){
                 M.FirstOrigin=nullptr;
+                M.Link.Reset();
                 if(M.Shape.IsValid()) M.Shape->SetVisibility(false);
                 M.Age=M.Duration;
                 --Active;
                 continue;
+            }
+            if(M.Link){
+                auto& Link=*M.Link;
+                if(Link.Sample){
+                    Link.Delta=Link.Sample()-Link.Initial;
+                    Link.Sample=nullptr;
+                }
+                M.Begin+=Link.Delta*M.BeginWeight;
+                M.End+=Link.Delta*M.EndWeight;
+                if(M.BeginWeight!=M.EndWeight) M.Length=FVector::Distance(M.Begin,M.End);
+                M.Link.Reset();
             }
             if(M.Age<0) continue;
             // Reduced motion still kicks the camera rig. Rebase the simplified
@@ -462,8 +498,24 @@ struct FArenaPulseCloud
                 const FVector From=M.FirstOrigin();
                 M.FirstOrigin=nullptr;
                 if(!From.ContainsNaN() && FVector::DistSquared(M.End,From)>=1.){
-                    M.Begin=From;
-                    M.Length=FVector::Distance(From,M.End);
+                    // Keep the short bullet glint short and preserve its
+                    // downrange clearance while rotating about the real hit.
+#if WITH_EDITOR
+                    M.AuditOrigin=From;
+#endif
+                    const double Half=M.Bullet?M.Length*.5:0.;
+                    const FVector Hit=M.End+(M.End-M.Begin).GetSafeNormal()*Half;
+                    const FVector Direction=(Hit-From).GetSafeNormal();
+                    if(FVector::Distance(Hit,From)>M.Clearance+2.*Half){
+                        M.Begin=From+Direction*(M.Clearance+Half);
+                        M.End=Hit-Direction*Half;
+                        if(M.Span) M.Length=FVector::Distance(M.Begin,M.End);
+                    }else{
+                        M.Shape->SetVisibility(false);
+                        M.Age=M.Duration;
+                        --Active;
+                        continue;
+                    }
                 }
             }
             const float T=M.Age/M.Duration;
@@ -507,7 +559,13 @@ struct FArenaPulseCloud
                 const bool Valid=M.Shape->IsRegistered() && M.Shape->IsVisible() &&
                     M.Shape->GetCollisionEnabled()==ECollisionEnabled::NoCollision &&
                     (!M.Span || (FMath::Abs(Extent-Axis.Size())<.01 && M.Shape->GetComponentLocation().Equals((M.Begin+M.End)*.5,.01)));
-                UE_LOG(LogTemp,Display,TEXT("PULSE_DRAW span=%d length=%.2f path=%.2f valid=%d"),M.Span,Extent,Axis.Size(),Valid);
+                if(M.Bullet && M.Clearance>0.f){
+                    const auto& O=M.AuditOrigin;
+                    UE_LOG(LogTemp,Display,TEXT("PULSE_DRAW span=0 length=%.2f path=%.2f valid=%d origin=%.4f,%.4f,%.4f begin=%.4f,%.4f,%.4f end=%.4f,%.4f,%.4f"),
+                        Extent,Axis.Size(),Valid,O.X,O.Y,O.Z,M.Begin.X,M.Begin.Y,M.Begin.Z,M.End.X,M.End.Y,M.End.Z);
+                }else{
+                    UE_LOG(LogTemp,Display,TEXT("PULSE_DRAW span=%d length=%.2f path=%.2f valid=%d"),M.Span,Extent,Axis.Size(),Valid);
+                }
                 if(M.Span && FParse::Param(FCommandLine::Get(),TEXT("RemoteReel"))){
                     const auto& Shape=M.Shape->GetComponentTransform();
                     const auto Head=Shape.TransformPosition(FVector(-50,0,0));
@@ -604,16 +662,18 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
     // A close hit may be nearer than the fallback muzzle. Never render
     // a beam backwards or extend a zero-length entry mark into a shot.
     if(From!=Sight && (FVector::DistSquared(End,From)<1. || FVector::DotProduct(End-From,End-Sight)<=0.)) From=Sight;
-    const auto* Shooter=Row && (Row->Form==ArenaCatalog::EForm::Sleeve || Row->Form==ArenaCatalog::EForm::Beam ||
-        Row->Form==ArenaCatalog::EForm::Arc || Row->Form==ArenaCatalog::EForm::Prism ||
-        Row->Form==ArenaCatalog::EForm::M4A1S)?
-        Cast<AArenaRunner>(Source):nullptr;
-#if WITH_EDITOR
-    // Attribute only the editor's standalone beam. No change to replicated cues.
-    if(Row && Row->Form==ArenaCatalog::EForm::Chorus && Burst && S->GetNetMode()==NM_Standalone)
-        Shooter=Cast<AArenaRunner>(Source);
-#endif
-    const int32 SourcePlayerId=Shooter && Shooter->Scorecard()?Shooter->Scorecard()->GetPlayerId():INDEX_NONE;
+    // Sentry fire originates at the turret. Unlike a player rail pistol
+    // it has no shot contact record. Do not rebase it onto its builder.
+    int32 SourcePlayerId=INDEX_NONE;
+    if(ArenaPulseArt::Direct(Type) && FVector::DistSquared(Sight,End)>=1. &&
+       (Row->Form!=ArenaCatalog::EForm::RailPistol || Contact)){
+        if(const auto* Runner=Cast<AArenaRunner>(Source)){
+            if(Runner->Scorecard()) SourcePlayerId=Runner->Scorecard()->GetPlayerId();
+        }else if(const auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>()){
+            const int32 Index=Mode->Guides.IndexOfByKey(Source);
+            if(Index!=INDEX_NONE) SourcePlayerId=AArenaState::BotId(Index);
+        }
+    }
     if(PendingPulses.Num()>=48){
 #if WITH_EDITOR
         if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_DROP full=48"));
@@ -764,7 +824,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     float Travel=0;
     const float Gain=Reduced?.35f:1.f;
 #if WITH_EDITOR
-    if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_RECV action=%s type=%s style=%d alt=%d distance=%.1f contact=%d reduced=%d xyz=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f"),
+    if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_RECV action=%s type=%s style=%d alt=%d distance=%.1f contact=%d reduced=%d xyz=%.2f,%.2f,%.2f,%.2f,%.2f,%.2f posed=1"),
         Item->Action,ArenaPulseArt::Label(Type),Style,Burst,Distance,!Normal.IsNearlyZero(),Reduced,
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
@@ -773,24 +833,52 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const bool Rail=Item->Form==EForm::Sleeve || Item->Form==EForm::Beam;
     const bool EnergyBeam=Item->Form==EForm::Arc || Item->Form==EForm::Prism;
     const FVector Sight=From+SightOffset;
-    const FVector BeamStart=(Rail || EnergyBeam) && !OverridePack && !Bounce && Distance>=1.f?
-        ArenaPulseArt::RailOrigin(PC,Viewer,SourcePlayerId,Item->Form,From,Sight,End):From;
+    FVector BeamStart=From;
     TFunction<FVector()> FirstOrigin;
-    if(BeamStart!=From){
-        const TWeakObjectPtr<const APlayerController> OwnerPC(PC);
-        const TWeakObjectPtr<const AArenaRunner> OwnerPawn(Viewer);
-        FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Form=Item->Form,BeamStart,Sight,End] {
-            return ArenaPulseArt::RailOrigin(OwnerPC.Get(),OwnerPawn.Get(),SourcePlayerId,Form,BeamStart,Sight,End);
-        };
-    }else if(Rail && !OverridePack && !Bounce && Distance>=1.f){
-        FirstOrigin=ArenaPulseArt::WorldRailOrigin(State,PC,SourcePlayerId,Item->Form,From,Sight,End);
+    // Nexus uses the bounce bit for a direct beam detonating an orb.
+    if(!OverridePack && SourcePlayerId>=0 && Distance>=1.f && ArenaPulseArt::Direct(Type) &&
+       (!Bounce || Item->Form==EForm::Nexus)){
+        const auto* Viewed=PC?Cast<AArenaRunner>(PC->GetViewTarget()):nullptr;
+        if(Viewed && Viewed->Scorecard() && Viewed->Scorecard()->GetPlayerId()==SourcePlayerId){
+            BeamStart=ArenaPulseArt::OwnerOrigin(PC,Viewed,SourcePlayerId,Item->Form,From,Sight,End);
+            const TWeakObjectPtr<const APlayerController> OwnerPC(PC);
+            const TWeakObjectPtr<const AArenaRunner> OwnerPawn(Viewed);
+            FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Form=Item->Form,BeamStart,Sight,End,Life=Viewed->Wounds.Life] {
+                const auto* P=OwnerPawn.Get();
+                return P && P->Wounds.Life==Life?
+                    ArenaPulseArt::OwnerOrigin(OwnerPC.Get(),P,SourcePlayerId,Form,BeamStart,Sight,End):BeamStart;
+            };
+        }else{
+            const int32 Bot=AArenaState::BotId(0)-SourcePlayerId;
+            const auto* Mount=BotStyles.IsValidIndex(Bot) && ArenaCatalog::View(State,BotStyles[Bot],0).Form==Item->Form?
+                BotMount(Bot):nullptr;
+            FirstOrigin=ArenaPulseArt::WorldOrigin(State,PC,Mount,SourcePlayerId,Item->Form,From,Sight,End);
+        }
     }
     if(Rail || Item->Form==EForm::Frost || Item->Form==EForm::Surge){
         Pulses->Variant(State,bNiagaraLive?NiagaraFX.Get():nullptr,*Item,BeamStart,End,Normal,Surface,Reduced,MoveTemp(FirstOrigin));
         return;
     }
-    auto Ribbon=[&](FVector X,FVector Y,FLinearColor Color,float Width,float Glow,float Seconds){
-        Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
+    TSharedPtr<FArenaPulseCloud::FLink> Link;
+    if(FirstOrigin && (Item->Form==EForm::Nexus || Item->Form==EForm::Chorus)){
+        Link=MakeShared<FArenaPulseCloud::FLink>();
+        Link->Initial=BeamStart;
+        Link->Sample=MoveTemp(FirstOrigin);
+    }
+    auto AttachLink=[&](FArenaPulseCloud::FMark& Mark,double StartT,double EndT){
+        if(!Link) return;
+        Mark.Link=Link;
+        Mark.BeginWeight=1.-StartT;
+        Mark.EndWeight=1.-EndT;
+    };
+    auto Ribbon=[&](FVector X,FVector Y,FLinearColor Color,float Width,float Glow,float Seconds,
+                    bool Root=false,float Clear=0.f,double StartT=0.,double EndT=1.){
+        auto& Mark=Pulses->Add(State,Color,X,Y,FVector::ZeroVector,FVector::Distance(X,Y),Width,Glow*Gain,Seconds,0,false,true);
+        if(Link) AttachLink(Mark,StartT,EndT);
+        else if(Root){
+            Mark.FirstOrigin=FirstOrigin;
+            Mark.Clearance=Clear;
+        }
     };
     const double LiveTime=GetWorld()?GetWorld()->GetTimeSeconds():0.0;
     if(EnergyBeam){
@@ -811,22 +899,24 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         const bool bShock=Item->Form==EForm::Nexus;
         const bool bShockCombo=bShock && Burst;
         // Core blinding inner laser beam + iconic lingering railgun helical spiral OR ASMD shock rings!
-        Ribbon(From,End,FMath::Lerp(Tint,FLinearColor::White,.78f),bShockCombo?3.6f:1.9f,bShockCombo?16.f:12.f,bShock?.38f:.68f);
+        Ribbon(BeamStart,End,FMath::Lerp(Tint,FLinearColor::White,.78f),bShockCombo?3.6f:1.9f,bShockCombo?16.f:12.f,bShock?.38f:.68f,true);
         if(!Reduced){
-            Ribbon(From,End,Tint,bShockCombo?7.2f:3.8f,5.2f,bShock?.30f:.48f);
+            Ribbon(BeamStart,End,Tint,bShockCombo?7.2f:3.8f,5.2f,bShock?.30f:.48f,true);
             if(bShock){
                 // Each chord expands with its midpoint, keeping the five
                 // circles closed as they travel out from the beam axis.
                 constexpr int32 Rings=5,Sides=12;
                 for(int32 R=1;R<=Rings;++R){
-                    const FVector At=From+Axis*(double(R)/(Rings+1));
+                    const FVector At=BeamStart+(End-BeamStart)*(double(R)/(Rings+1));
                     const double Radius=FMath::Min(11.,double(Distance)*.03);
                     FVector Prev=A*Radius;
                     for(int32 I=1;I<=Sides;++I){
                         const double Angle=UE_TWO_PI*I/Sides;
                         const FVector Next=(A*FMath::Cos(Angle)+B*FMath::Sin(Angle))*Radius;
-                        Pulses->Add(State,Tint,At+Prev,At+Next,FVector::ZeroVector,
+                        auto& Chord=Pulses->Add(State,Tint,At+Prev,At+Next,FVector::ZeroVector,
                             (Next-Prev).Size()*1.09,1.75f,7.f,.29f,.012f*R,true,true,false,(Prev+Next)*.5);
+                        const double RingT=double(R)/(Rings+1);
+                        AttachLink(Chord,RingT,RingT);
                         Prev=Next;
                     }
                 }
@@ -836,16 +926,16 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         const bool bPulseBeam=Item->Form==EForm::Chorus;
         const int32 Segments=Reduced?4:(bPulseBeam?8:11);
         const double JitterSeed=LiveTime*(bPulseBeam?26.0:58.0);
-        FVector Previous=From;
+        FVector Previous=BeamStart;
         for(int32 I=1;I<=Segments;++I){
             const double T=double(I)/Segments;
             const double Envelope=FMath::Sin(UE_DOUBLE_PI*T);
             const double Amp=bPulseBeam?FMath::Min(9.5,Distance*.028):FMath::Min(15.5,Distance*.052);
             const FVector Offset=(A*FMath::Sin(JitterSeed+I*2.9)+B*FMath::Cos(JitterSeed*1.37+I*4.3))*Amp*Envelope;
-            const FVector Next=I==Segments?FVector(End):FVector(From)+Axis*T+Offset;
-            Ribbon(Previous,Next,FMath::Lerp(Tint,FLinearColor::White,.65f),bPulseBeam?3.2f:2.1f,11.f,.075f);
+            const FVector Next=I==Segments?FVector(End):BeamStart+(End-BeamStart)*T+Offset;
+            Ribbon(Previous,Next,FMath::Lerp(Tint,FLinearColor::White,.65f),bPulseBeam?3.2f:2.1f,11.f,.075f,false,0.f,double(I-1)/Segments,T);
             if(!Reduced){
-                Ribbon(Previous,Next,Tint,bPulseBeam?6.2f:4.4f,5.5f,.068f);
+                Ribbon(Previous,Next,Tint,bPulseBeam?6.2f:4.4f,5.5f,.068f,false,0.f,double(I-1)/Segments,T);
                 // Branching crackling lightning forks on Quake 3 Lightning Gun!
                 if(!bPulseBeam && (I==3 || I==7) && I<Segments){
                     const FVector ForkEnd=Next+(A*FMath::Cos(JitterSeed+I*5.1)+B*FMath::Sin(JitterSeed+I*3.7))*34.0+Forward*45.0;
@@ -866,8 +956,8 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         const FVector Start=From+Forward*Clear;
         if(Distance>Clear && Sniper){
             const float Life=Item->Form==EForm::SaltPrism?.45f:Item->Form==EForm::Reach?.19f:.38f;
-            Ribbon(Start,End,Tint,Item->Form==EForm::Reach?.69f:1.15f,3.8f,Life);
-            if(!Reduced) Ribbon(Start,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,Life*.7f);
+            Ribbon(Start,End,Tint,Item->Form==EForm::Reach?.69f:1.15f,3.8f,Life,true,Clear);
+            if(!Reduced) Ribbon(Start,End,FLinearColor(.68f,.78f,.90f),2.2f,1.2f,Life*.7f,true,Clear);
         }else if(Distance>Clear){
             Travel=FMath::Clamp(.018f+Distance*.000014f,.024f,.062f);
             const float Length=FMath::Min(.22f*(Distance-Clear),Fan?4.f:Suppressed?5.f:9.f);
@@ -877,8 +967,13 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             if(Item->Form==EForm::M4A1S) LastCarbineGlint=Glow*Gain;
 #endif
             const FVector Inset=Forward*(Length*.5f);
-            Pulses->Add(State,Tint,Start+Inset,End-Inset,FVector::ZeroVector,Length,Width,
+            auto& Glint=Pulses->Add(State,Tint,Start+Inset,End-Inset,FVector::ZeroVector,Length,Width,
                         Glow*Gain,Travel,0,false,false,true,FVector::ZeroVector,true);
+#if WITH_EDITOR
+            Glint.AuditOrigin=From;
+#endif
+            Glint.FirstOrigin=MoveTemp(FirstOrigin);
+            Glint.Clearance=Clear;
         }
     }else if(Type==EPath::Contact){
         if(Item->Form==EForm::ImpactHammer){
@@ -924,7 +1019,7 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             const double Span=Count==1?0.:FMath::Min(double(Distance)*.032,Burst?24.:9.);
             const float Length=FMath::Min(Distance*.22f,32.f);
             const auto Color=I%2?FMath::Lerp(Tint,FLinearColor::White,.55f):Tint;
-            Pulses->Add(State,Color,From,End,Radial*Span,Length,2.1f,6.5f*Gain,Travel,0,false);
+            Pulses->Add(State,Color,BeamStart,End,Radial*Span,Length,2.1f,6.5f*Gain,Travel,0,false).FirstOrigin=FirstOrigin;
         }
     }
     if(Ordinary){
@@ -1192,6 +1287,19 @@ bool FArenaPulseFireTest::RunTest(const FString&)
     auto& Flash=Pool->BotFlashes.AddDefaulted_GetRef();
     Flash.Bind(Held,ArenaCatalog::EForm::Pulse);
     if(!TestTrue(TEXT("Mounted bot flash"),Flash.Section!=INDEX_NONE)) return false;
+    auto* Swift=NewObject<UProceduralMeshComponent>(Hero);
+    FArenaHeldFlash Twin;
+    Twin.Bind(Swift,ArenaCatalog::EForm::Courier);
+    if(!TestTrue(TEXT("Independent Swift ports"),Twin.Section>=0 && Twin.RightSection>=0)) return false;
+    for(bool Right:{false,true,true,false}){
+        Twin.Remaining=.025f;
+        Twin.Advance(Swift,.01f,true,Right);
+        TestTrue(TEXT("Swift follows the selected port, including repeated sides"),
+            Swift->IsMeshSectionVisible(Twin.Section)==!Right && Swift->IsMeshSectionVisible(Twin.RightSection)==Right);
+        Twin.Advance(Swift,.03f,false,Right);
+        TestFalse(TEXT("Reduced Swift hides both ports"),
+            Swift->IsMeshSectionVisible(Twin.Section) || Swift->IsMeshSectionVisible(Twin.RightSection));
+    }
     // Use the same call as ResolveCore. PreviewPulse supplies a catalog override
     // which bypasses live emitters and masked the original regression.
     const FVector Start(0,0,160),End(1100,270,195);
@@ -1575,7 +1683,7 @@ bool FArenaRailBeamProof::Run(FAutomationTestBase& Test,bool Glacier)
         }
         Hero->bReduced=false;
     }
-    Test.TestTrue(TEXT("Close hit cannot reverse the trail"),ArenaPulseArt::RailOrigin(PC,Hero,257,Form,Sight,Sight,
+    Test.TestTrue(TEXT("Close hit cannot reverse the trail"),ArenaPulseArt::OwnerOrigin(PC,Hero,257,Form,Sight,Sight,
         Sight+Facing.Vector()*3.).Equals(Sight));
 
     // Standalone input calls ServerPulse synchronously, then updates the
@@ -1702,11 +1810,28 @@ bool FArenaRailBeamProof::Arena(FAutomationTestBase& Test)
                 Pool->NiagaraFX->Entries.IsEmpty());
         }
     }
+    {
+        const auto& Item=ArenaCatalog::Base[0];
+        TGuardValue<ArenaView::FReviewMount> Review(ArenaView::Review,{Hero,&Item,false});
+        Hero->UpdateViewModel(State,Dt);
+        Pool->UpdatePulseArt(0,true);
+        Pool->PresentPulse(Hero,Sight,End,FVector::ZeroVector,false,0);
+        if(!Test.TestEqual(TEXT("Single Pulse glint"),Pool->Pulses->Active,1)) return false;
+        Hero->RecoilPitch=2.f;
+        const auto Tip=ArenaPulseArt::OwnerOrigin(PC,Hero,257,Item.Form,Sight,Sight,End);
+        Pool->UpdatePulseArt(Dt,false);
+        const auto& Mark=Pool->Pulses->Marks[0];
+        const FVector Dir=(End-Tip).GetSafeNormal();
+        Test.TestTrue(TEXT("Glint rebases to the firing pose once and preserves the contact and short length"),
+            !Mark.FirstOrigin && !Tip.Equals(Sight,.01) && Mark.Bullet && Mark.Length<=9.f &&
+            Mark.Begin.Equals(Tip+Dir*(72.+Mark.Length*.5),.01) && Mark.End.Equals(End-Dir*(Mark.Length*.5),.01));
+        Hero->RecoilPitch=0.f;
+    }
     for(uint8 Key:{6,7}){
         const auto& Item=ArenaCatalog::Base[Key];
         TGuardValue<ArenaView::FReviewMount> Review(ArenaView::Review,{Hero,&Item,false});
         Hero->UpdateViewModel(State,Dt);
-        const auto Tip=ArenaPulseArt::RailOrigin(PC,Hero,257,Item.Form,Wire,Sight,End);
+        const auto Tip=ArenaPulseArt::OwnerOrigin(PC,Hero,257,Item.Form,Wire,Sight,End);
         Test.TestFalse(TEXT("Arena beam has a private origin"),Tip.Equals(Wire,.01));
         for(bool Reduced:{true,false}){
             for(int32 Id:{257,258}){

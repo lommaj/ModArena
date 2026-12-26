@@ -600,7 +600,7 @@ struct FArenaRemoteFlights
             const FVector Pos=View.PredictAt(Now);
             View.Location=Pos;
             const bool Alt=(View.StyleFlags&1)!=0, Shard=(View.StyleFlags&2)!=0, Relay=(View.StyleFlags&4)!=0;
-            const bool Dressed=View.Kind>0 || Circuit || Relay;
+            const bool Dressed=View.Kind>0 || Circuit || Relay || (View.StyleFlags&8)!=0;
             auto* Orb=Flight.Shape.Get();
             if(!Orb || Flight.Kind!=View.Kind || Flight.Flags!=View.StyleFlags || Flight.Circuit!=Circuit){
                 if(Orb) ArenaProjectileArt::Retire(Orb);
@@ -611,11 +611,15 @@ struct FArenaRemoteFlights
                 if(Dressed) ArenaProjectileArt::Dress(Orb,&State,View.Kind,Circuit,View.Field,Alt,Shard,Relay);
                 Flight={Orb,View.Kind,View.StyleFlags,Circuit,0.f,{}};
                 if(Now-View.LaunchTime<.10) Flight.Exit.Player=View.LaunchPlayer;
+                Flight.Exit.RightPort=(View.Id&1)!=0;
             }
             Ordered.Add(Orb);
             if(Dressed){
                 float NoEmit=1.f;
-                if(View.LaunchPlayer==INDEX_NONE) Flight.Exit.Finished=true;
+                if(View.LaunchPlayer==INDEX_NONE){
+                    Flight.Exit.Pose.Reset();
+                    Flight.Exit.Finished=true;
+                }
                 ArenaProjectileArt::Update(Orb,&State,Pos,FVector(View.Velocity),View.Kind,Circuit,View.Field,NoEmit,0.f,Alt,Shard,Relay,FVector(View.BeaconNormal),&Flight.Exit);
             }else{
                 Orb->SetWorldLocation(Pos);
@@ -653,7 +657,7 @@ void AArenaState::TickRemoteOrbs()
             const bool bAlt=(View.StyleFlags&1)!=0;
             const bool bShard=(View.StyleFlags&2)!=0;
             const bool bRelay=(View.StyleFlags&4)!=0;
-            if(View.Kind>0 || bCircuit || bRelay){
+            if(View.Kind>0 || bCircuit || bRelay || (View.StyleFlags&8)!=0){
                 auto& Flight=RemoteFlights->Active.FindChecked(View.Id);
                 ArenaProjectileArt::Update(Orb,this,Pos,FVector(View.Velocity),View.Kind,bCircuit,View.Field,Flight.TrailTimer,Dt,bAlt,bShard,bRelay,FVector(View.BeaconNormal),&Flight.Exit);
             }else{

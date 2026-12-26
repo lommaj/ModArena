@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "../ArenaProjectileArt.h"
 #include "RelayGrenades.generated.h"
 
 class AArenaRunner;
@@ -14,6 +15,7 @@ namespace RelayBlast
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
+struct FArenaHandRelease;
 
 UENUM()
 enum class ERelayGrenadeKind : uint8
@@ -37,6 +39,7 @@ class ARelayGrenade : public AActor
     GENERATED_BODY()
 public:
     ARelayGrenade();
+    virtual void PostNetInit() override;
     virtual void Tick(float Dt) override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
@@ -54,6 +57,12 @@ public:
     static void DetonateEffect(UWorld* World, ARelayRunner* Source, int32 Team, ERelayGrenadeKind InKind, const FVector& At, bool bIsChild);
 
 private:
+    // Identity is initial-only. The first collision invalidates the timestamp on peers.
+    UPROPERTY(Replicated) int32 ReleasePlayer=INDEX_NONE;
+    UPROPERTY(Replicated) uint32 ReleaseLife=0;
+    UPROPERTY(ReplicatedUsing=OnRep_ReleasedAt) double ReleasedAt=-1.;
+    UFUNCTION() void OnRep_ReleasedAt();
+    TSharedPtr<FArenaHandRelease> Release;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
     TWeakObjectPtr<UMaterialInstanceDynamic> Band;
     void Explode();
@@ -85,6 +94,8 @@ public:
 
 private:
     bool bSeated=false;
+    UPROPERTY(Replicated) double PipeLaunchedAt=-1.;
+    ArenaProjectileArt::FBarrelExit PipeExit;
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
 };
 

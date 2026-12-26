@@ -94,7 +94,7 @@ $results=foreach($peer in 'first','second'){
         $length=if($compact){if($fan){4.0}else{9.0}}elseif($fan){18.0}else{34.0}
         $extent=[double]$moving[$k].Groups[1].Value
         if($extent -le 0 -or $extent -gt $length -or
-           [math]::Abs([double]$moving[$k].Groups[2].Value+$inset+$length-$distance) -gt .06){
+           !(Test-BallisticGlint $log $long[$k] $moving[$k] ([double]$moving[$k].Groups[2].Value) $inset $length)){
             throw "Incorrect moving trace length or endpoint on $peer at $k"
         }
     }

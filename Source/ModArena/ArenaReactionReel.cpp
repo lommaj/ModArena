@@ -48,6 +48,7 @@ namespace ArenaReactionReel
 {
 struct FReel;
 static FReel* ActiveReel=nullptr;
+static FReel* LaunchAudit=nullptr;
 
 struct FReel
 {
@@ -58,6 +59,56 @@ struct FReel
     int32 CaptureFrame=INDEX_NONE;
     FArchive* Side=nullptr;
     TArray<TWeakObjectPtr<UStaticMeshComponent>> WispLaunches;
+    struct FLaunchSample {
+        TWeakObjectPtr<UStaticMeshComponent> Core;
+        TWeakObjectPtr<const USceneComponent> Visible;
+        uint8 Form;
+        bool Right;
+    };
+    TArray<FLaunchSample> Launches;
+    FDelegateHandle LaunchTick;
+    void CheckLaunches(UWorld* World,ELevelTick,float)
+    {
+        if(Launches.IsEmpty() || !World || !World->IsGameWorld() ||
+           (Camera.IsValid() && Camera->GetWorld()!=World)) return;
+        const auto* PC=World->GetFirstPlayerController();
+        const auto* Hero=PC?Cast<AArenaRunner>(PC->GetViewTarget()):nullptr;
+        for(const FLaunchSample& Sample:Launches){
+            const auto* Shell=Sample.Visible.Get();
+            const auto* Core=Sample.Core.Get();
+            const auto* Body=Hero?Hero->FiringCollector(Sample.Form):nullptr;
+            if(!Body || !Shell || !Core ||
+               !PC->PlayerCameraManager || !Shell->IsVisible() || !Shell->IsRegistered()){
+                UE_LOG(LogTemp,Warning,TEXT("REEL barrel unavailable f=%d form=%d"),CaptureFrame,int32(Sample.Form));
+                continue;
+            }
+            const auto& View=PC->PlayerCameraManager->GetCameraCacheView();
+            // Older stocks use the flash anchor, covered by ModArena.Gear.AllMuzzles.
+            const bool Authored=Body->DoesSocketExist(TEXT("Muzzle"));
+            FVector Socket=Authored?Body->GetSocketLocation(TEXT("Muzzle")):
+                Body->GetComponentTransform().TransformPosition(ArenaView::Muzzle(ArenaCatalog::EForm(Sample.Form)));
+            if(Sample.Form==uint8(ArenaCatalog::EForm::Courier)){
+                const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
+                if(!Gear || Gear->LastSwiftRight()!=Sample.Right){
+                    UE_LOG(LogTemp,Warning,TEXT("REEL barrel unavailable f=%d Swift flash mismatch"),CaptureFrame);
+                    continue;
+                }
+                Socket+=Body->GetComponentTransform().TransformVector(FVector(0,Gear->LastSwiftRight()?2.055:-2.055,0));
+            }
+            const FVector Tip=View.TransformWorldToFirstPerson(Socket,false);
+            const FVector Point=Shell->GetComponentLocation();
+            const double Focal=.5*Width/FMath::Tan(FMath::DegreesToRadians(.5*View.FOV));
+            auto Project=[&](const FVector& At){
+                const FVector V=View.Rotation.UnrotateVector(At-View.Location);
+                return FVector2D(V.Y,-V.Z)*(Focal/FMath::Max(1.,V.X));
+            };
+            const double Depth=(Point-View.Location)|View.Rotation.Vector();
+            UE_LOG(LogTemp,Display,TEXT("REEL barrel f=%d mesh=%s id=%u gapCm=%.4f gapPx=%.3f depth=%.3f focal=%.2f scale=%.6f engine=%llu socket=%d"),
+                CaptureFrame,*GetNameSafe(Body->GetStaticMesh()),Core->GetUniqueID(),FVector::Dist(Point,Tip),
+                (Project(Point)-Project(Tip)).Size(),Depth,Focal,Shell->GetComponentScale().X,uint64(GFrameCounter),int32(Authored));
+        }
+        Launches.Reset();
+    }
     TWeakObjectPtr<ASceneCapture2D> Camera;
     TWeakObjectPtr<UTextureRenderTarget2D> Target;
     // Current subject: a pawn opponent or a snapshot rig opponent.
@@ -1648,6 +1699,12 @@ void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Valu
     if(ActiveReel) ActiveReel->OnFlux(Mode,Source,Victim,Value);
 }
 
+void ObserveLaunch(UStaticMeshComponent* Mesh,const USceneComponent* Visible,uint8 Form,bool Right)
+{
+    if(LaunchAudit && !LaunchAudit->Done)
+        LaunchAudit->Launches.Add({Mesh,Visible,Form,Right});
+}
+
 void ObserveWispMesh(UStaticMeshComponent* Mesh)
 {
     if(ActiveReel && ActiveReel->WispSurface()) ActiveReel->WispLaunches.AddUnique(Mesh);
@@ -1680,8 +1737,16 @@ void ObserveFreeze(AArenaRunner* Victim,AArenaRunner* Source)
 
 static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngineInit,[]{
     const TCHAR* Args=FCommandLine::Get();
-    if(!FCString::Strifind(Args,TEXT("-ReactionReel=")) || !FParse::Param(Args,TEXT("game"))) return;
+    const bool Filming=FCString::Strifind(Args,TEXT("-ReactionReel="))!=nullptr;
+    if((!Filming && !FParse::Param(Args,TEXT("LaunchProof"))) || !FParse::Param(Args,TEXT("game"))) return;
     static FReel Reel;
+    LaunchAudit=&Reel;
+    Reel.LaunchTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::CheckLaunches);
+    FCoreDelegates::OnEnginePreExit.AddLambda([]{
+        LaunchAudit=nullptr;
+        FWorldDelegates::OnWorldTickEnd.Remove(Reel.LaunchTick);
+    });
+    if(!Filming) return;
     ActiveReel=&Reel;
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
     if(FParse::Param(Args,TEXT("ReelKnife")))

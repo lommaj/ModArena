@@ -24,3 +24,42 @@ function Test-BallisticContactFormat([string]$Text){
     }
     return $true
 }
+
+# The server still owns the hit. A posed tracer starts at the local rig,
+# so its length cannot be inferred from the transmitted eye-to-hit distance.
+function Test-BallisticGlint {
+    param(
+        [string]$Text, [System.Text.RegularExpressions.Match]$Trace,
+        [System.Text.RegularExpressions.Match]$Draw,
+        [double]$Path, [double]$Inset, [double]$Length
+    )
+    $afterTrace=$Trace.Index+$Trace.Length
+    if($Text.IndexOf(' posed=1',$afterTrace,[StringComparison]::Ordinal) -ne $afterTrace){
+        # Archived fixtures measured only the wire segment.
+        return [math]::Abs($Path+$Inset+$Length-[double]$Trace.Groups[5].Value) -le .06
+    }
+    $vector='(-?\d+\.\d+(?:,-?\d+\.\d+){2})'
+    $pattern=[regex]"\G origin=$vector begin=$vector end=$vector(?=\s|$)"
+    $geometry=$pattern.Match($Text,$Draw.Index+$Draw.Length)
+    if(!$geometry.Success){return $false}
+    [double[]]$wire=$Trace.Groups[7].Value.Split(',')
+    [double[]]$origin=$geometry.Groups[1].Value.Split(',')
+    [double[]]$begin=$geometry.Groups[2].Value.Split(',')
+    [double[]]$end=$geometry.Groups[3].Value.Split(',')
+    if($wire.Count -ne 6){return $false}
+    $rangeSq=$shiftSq=0.
+    foreach($j in 0..2){
+        $rangeSq+=[math]::Pow($wire[$j+3]-$origin[$j],2)
+        $shiftSq+=[math]::Pow($wire[$j]-$origin[$j],2)
+    }
+    $range=[math]::Sqrt($rangeSq)
+    if($shiftSq -gt 150.01*150.01 -or $range -le $Inset+$Length -or
+       [math]::Abs($Path+$Inset+$Length-$range) -gt .06){return $false}
+    foreach($j in 0..2){
+        $hit=$wire[$j+3]
+        $dir=($hit-$origin[$j])/$range
+        if([math]::Abs($begin[$j]-($origin[$j]+$dir*($Inset+$Length*.5))) -gt .06 -or
+           [math]::Abs($end[$j]-($hit-$dir*$Length*.5)) -gt .06){return $false}
+    }
+    return $true
+}

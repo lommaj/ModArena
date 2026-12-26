@@ -1,4 +1,5 @@
 #include "SaltGrenades.h"
+#include "ArenaHandRelease.h"
 #include "SaltBallistics.h"
 #include "SaltRun.h"
 #include "../ArenaGear.h"
@@ -109,6 +110,27 @@ void ASaltGrenade::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLife
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ASaltGrenade,Payload);
     DOREPLIFETIME(ASaltGrenade,BurstAt);
+    DOREPLIFETIME_CONDITION(ASaltGrenade,ReleasePlayer,COND_InitialOnly);
+    DOREPLIFETIME_CONDITION(ASaltGrenade,ReleaseLife,COND_InitialOnly);
+    DOREPLIFETIME(ASaltGrenade,ReleasedAt);
+}
+
+void ASaltGrenade::OnRep_ReleasedAt()
+{
+    if(ReleasedAt>=0. || !Release) return;
+    if(Shell && Release->Start>=0.){
+        // Resume Salt's normal interpolator at the last unbiased flight point.
+        Shell->SetWorldLocation(Release->Previous);
+        Shell->SetWorldScale3D(FVector(Payload==SaltThrows::Molotov?1.08:1.35));
+    }
+    Release.Reset();
+}
+
+void ASaltGrenade::PostNetInit()
+{
+    Super::PostNetInit();
+    if(!HasAuthority() && BurstAt<0.)
+        Release=FArenaHandRelease::Sample(*this,ReleasePlayer,ReleaseLife,ReleasedAt);
 }
 
 ASaltGrenade* ASaltGrenade::Launch(UWorld* World,FVector Start,FVector Direction,uint8 Kind,ASaltRunner* Source)
@@ -130,6 +152,10 @@ ASaltGrenade* ASaltGrenade::Launch(UWorld* World,FVector Start,FVector Direction
     {
         Obj->TeamId=Source->Scorecard()->Team;
         Obj->PhaseId=World->GetGameState<ASaltRunState>()->Flow.Serial;
+        Obj->ReleasePlayer=Source->Scorecard()->GetPlayerId();
+        Obj->ReleaseLife=Source->Wounds.Life;
+        Obj->ReleasedAt=World->GetGameState<ASaltRunState>()->GetServerWorldTimeSeconds();
+        Obj->Release=FArenaHandRelease::Sample(*Obj,Obj->ReleasePlayer,Obj->ReleaseLife,Obj->ReleasedAt);
     }
     return Obj;
 }
@@ -162,6 +188,11 @@ void ASaltGrenade::AdvanceFlight(float Dt)
         {
             SetActorLocation(Next);
             continue;
+        }
+        if(ReleasedAt>=0.){
+            ReleasePlayer=INDEX_NONE; ReleaseLife=0; ReleasedAt=-1.;
+            OnRep_ReleasedAt();
+            ForceNetUpdate();
         }
         if(Hit.bStartPenetrating)
         {
@@ -279,6 +310,9 @@ void ASaltGrenade::Tick(float Dt)
         }
         if(BurstAt<0)
         {
+            if(ReleasePlayer!=INDEX_NONE && State->GetServerWorldTimeSeconds()-ReleasedAt>.10){
+                ReleasePlayer=INDEX_NONE; ReleaseLife=0;
+            }
             if(const auto* Board=Cast<ASaltRunState>(State); Board && Board->ReconnectUntil>0) return;
             if(!Shell && !State->ActiveFalls.IsEmpty() && !bPreview && GetNetMode()!=NM_DedicatedServer &&
                 FApp::CanEverRender() && !GUsingNullRHI) Present(State,0.f);
@@ -459,6 +493,7 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             }
             else
             {
+                Release.Reset();
                 Shell=Plane(State->Sphere);
                 ArenaProjectileArt::Dress(Shell,State,4,false,true);
                 for(const auto& Part:Shell->GetAttachChildren())
@@ -480,12 +515,15 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             }
         }
         // Interpolate only the visible body, keeping collision authoritative.
-        const FVector DrawAt=New?At:FMath::VInterpTo(Shell->GetComponentLocation(),At,Dt,35.f);
+        const FVector Prior=Release && Release->Start>=0.?Release->Previous:Shell->GetComponentLocation();
+        const FVector FlightAt=New?At:FMath::VInterpTo(Prior,At,Dt,35.f);
         if(!New && !HasAuthority() && !State->ActiveFalls.IsEmpty() && Dt>0.f &&
-            FVector::DistSquared(DrawAt,Shell->GetComponentLocation())<=FMath::Square(1550.*Dt+4.))
-            State->TraceRemains(Shell->GetComponentLocation(),DrawAt,Shell.Get(),1.35f);
-        if(New || !DrawAt.Equals(Shell->GetComponentLocation(),.01))
+            FVector::DistSquared(FlightAt,Prior)<=FMath::Square(1550.*Dt+4.))
+            State->TraceRemains(Prior,FlightAt,Shell.Get(),1.35f);
+        if(New || !FlightAt.Equals(Prior,.01))
             Shell->AddLocalRotation(FRotator(360.*Dt,130.*Dt,205.*Dt));
+        const FVector DrawAt=Release?Release->Draw(*this,*Shell,FlightAt,Fire?1.08:1.35):FlightAt;
+        if(Release && Release->Start<0.) Release.Reset();
         Shell->SetWorldLocation(DrawAt);
         if(Flash && !Plumes.IsEmpty()){
             const FVector Axis=(Camera->GetCameraLocation()-DrawAt).GetSafeNormal();

@@ -8,6 +8,7 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateSet('Base','Circuit','CircuitAlt')][string]$Pack='Base',
     [ValidateRange(30,600)][int]$WallSeconds=120,
+    [switch]$RenderedLaunch,
     [ValidateSet(30,60,144,480)][int]$SimulationHz=60
 )
 $ErrorActionPreference='Stop'
@@ -40,6 +41,13 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         '-MULTIHOME=127.0.0.1','-NoMessaging','-ActionAudioProof','-UseFixedTimeStep',"-FPS=$SimulationHz",'-LobbyProof','-LoadoutProof','-ArenaStats',
         "-UserDir=$dir","-AbsLog=$log")){
         $start.ArgumentList.Add($arg)
+    }
+    if($RenderedLaunch){
+        [void]$start.ArgumentList.Remove('-nullrhi')
+        [void]$start.ArgumentList.Remove('-NoShaderCompile')
+        foreach($flag in '-LaunchProof','-RenderOffscreen','-windowed','-ResX=1280','-ResY=720','-FixedSeed'){
+            $start.ArgumentList.Add($flag)
+        }
     }
     if($circuit){$start.ArgumentList.Add('-CircuitProof')}
     if($alternate){$start.ArgumentList.Add('-CircuitAlt')}
@@ -87,6 +95,7 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         $ids='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
         if($circuit){
             $ids='duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'
+            $receivers='Duet158','Loop','Vault158','Chorus158','Needle','Nexus','Bloom','Wisp158','Crown'
             $casts=[regex]::Matches($text,'CIRCUIT cast slot=(\d) alt=(\d) lanes=(\d) steps=(\d+)')
             if($casts.Count -ne $uses.Count){throw 'Circuit activation count mismatch'}
         }
@@ -103,7 +112,7 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
             $remaining=if($unlimited){-1}else{0}
             if(!$circuit -and !$slot -and $v[2].Value -cne 'SM_Pulse158'){throw "Wrong Pulse receiver at key $key"}
             if($circuit -and ($granted -ne @(-1,24,24,45,14,24,16,16,1)[$slot] -or
-                $v[2].Value -ine "SM_$($ids[$slot])")){throw "Wrong Circuit grant or model at key $key"}
+                $v[2].Value -cne "SM_$($receivers[$slot])")){throw "Wrong Circuit grant or model at key $key"}
             if([int]$v[1].Value -ne $key -or ($slot -and [int]$items[$slot-1].Groups[1].Value -ne $key) -or
                 $count -lt 1 -or $count -ne [int]$v[3].Value -or $remaining -ne [int]$v[4].Value){
                 throw "Incorrect key or remaining charge for key $key"
@@ -146,11 +155,15 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
                 throw 'Disc ricochet or straight rocket mismatch'
             }
             $final=[regex]::Matches($text,'CIRCUIT final primary slot=(\d)')|ForEach-Object {$_.Groups[1].Value}
-            if(($final -join ',') -ne $(if($alternate){'5'}else{'1,2,5,6,7'})){throw 'Single-charge alternate checks missing'}
+            if(($final -join ',') -ne $(if($alternate){'5'}else{'1,5,6,7'})){throw 'Single-charge alternate checks missing'}
             $row.interactions=$expected
         }
         $row.cues=$sounds.Count
         $row.uses=$next
+        if($RenderedLaunch){
+            $row.barrels=& "$PSScriptRoot/ConfirmBarrelLaunch.ps1" -Log $log -Pack $Pack
+            Write-Host "Rendered muzzle checks $($row.barrels|ConvertTo-Json -Compress)"
+        }
         $row.result='pass'
         Write-Output "PASS $map $Pack pickups=8 models=9 uses=$next cues=$($sounds.Count) cooldowns=9 empty=$(7+[int]$circuit)"
     }catch{
@@ -158,6 +171,6 @@ foreach($requested in ($Arenas|Sort-Object -Unique)){
         Write-Warning "$map $($row.problem). See $log"
     }
     $results+=[pscustomobject]$row
-    $results|ConvertTo-Json -AsArray|Set-Content -LiteralPath "$out\Results.json"
+    $results|ConvertTo-Json -Depth 5 -AsArray|Set-Content -LiteralPath "$out\Results.json"
 }
 if('fail' -in $results.result){throw "Loadout checks failed. See $out"}

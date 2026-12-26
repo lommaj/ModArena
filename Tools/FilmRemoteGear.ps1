@@ -3,7 +3,7 @@
 # replicated copy of the host. No target swapping or local shot injection.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -19,6 +19,8 @@ $Mode=$Mode.ToUpperInvariant()
 $vault=$Mode -eq 'VAULT'
 $wisp=$Mode -eq 'WISP'
 $circuit=$vault -or $wisp
+$vortex=$Mode -eq 'VORTEX'
+$launcher=$circuit -or $vortex
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
     (New-Item -ItemType Directory -Path "$Stage\Remote-$Mode-$setting-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
@@ -35,7 +37,7 @@ if(!$CheckOnly){
         foreach($role in 'host','observer'){
             $url="127.0.0.1:$Port"
             if($role -eq 'host'){
-                $rules=if($circuit){'CircuitMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
+                $rules=if($circuit){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
                 $url="/Engine/Maps/Entry?game=/Script/ModArena.$rules"+"?Profile=Foundry?Front=Match?BotSlots=0?Practice=0?Target=10?Switches=0?TimeLimit=600?listen"
             }
             $local=(New-Item -ItemType Directory -Path "$dir\$role").FullName
@@ -53,6 +55,7 @@ if(!$CheckOnly){
                 "-UserDir=$local","-AbsLog=$dir\$role.log")
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
+            if($vortex){$opts+='-RemoteVortex'}
             if($role -eq 'host'){$opts+="-port=$Port"}elseif($Reduced){$opts+='-RemoteReduced'}
             foreach($arg in $opts){$psi.ArgumentList.Add($arg)}
             $p=[Diagnostics.Process]::Start($psi)
@@ -88,14 +91,14 @@ if(!$CheckOnly){
 if((Get-Content -LiteralPath "$dir/module.txt") -cne $sha -or (Get-FileHash $module).Hash -cne $sha){throw 'Editor changed'}
 $server=Get-Content -LiteralPath "$dir/host.log" -Raw
 $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
-$want=if($circuit){2}elseif($Mode -eq 'DM'){3}else{1}
+$want=if($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
 $expected=if($Reduced){0}else{$want}
-$mesh=@{INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158'}[$Mode]
-$action=@{INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp'}[$Mode]
-$playlist=if($circuit){'DM'}else{$Mode}
+$mesh=@{INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$playlist=if($launcher){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
-if(($circuit -and ($count -lt 120 -or $count -gt 480)) -or (!$circuit -and $count -ne 120)){throw 'Incomplete capture'}
+if(($launcher -and ($count -lt 120 -or $count -gt 480)) -or (!$launcher -and $count -ne 120)){throw 'Incomplete capture'}
 $source=[regex]::Match($server,"REMOTE ready role=host mode=$playlist id=(\d+) life=(\d+) guest=(\d+)")
 $id=$source.Groups[1].Value
 $life=$source.Groups[2].Value
@@ -107,19 +110,19 @@ if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=
    ($server+$client) -match 'PULSE_DROP|Fatal error:|Ensure condition failed'){
     throw 'Peer identity, input or completion mismatch'
 }
-$slot=if($wisp){7}elseif($vault){2}else{0}
+$slot=if($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
 $accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=$slot deadline=(\d+\.\d+)")
 $sent=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=\d distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
 $received=[regex]::Matches($client,"PULSE_RECV action=$action type=\w+ style=(\d+) alt=\d distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+)")
 $cues=[regex]::Matches($client,"ACTION_SOUND source=$id local=0 action=$action alt=\d samples=[1-9]\d*")
-if($accepted.Count -ne $want -or (!$circuit -and ($sent.Count -ne $want -or $received.Count -ne $want)) -or $cues.Count -ne $want){
+if($accepted.Count -ne $want -or (!$launcher -and ($sent.Count -ne $want -or $received.Count -ne $want)) -or $cues.Count -ne $want){
     throw "Shot counts (confirmed, sent, received, cues): $($accepted.Count), $($sent.Count), $($received.Count), $($cues.Count)"
 }
 function Get-PeerDistance([double[]]$A,[double[]]$B){
     if($A.Count -ne 3 -or $B.Count -ne 3){throw 'Bad vector'}
     [math]::Sqrt([math]::Pow($A[0]-$B[0],2)+[math]::Pow($A[1]-$B[1],2)+[math]::Pow($A[2]-$B[2],2))
 }
-for($i=0;!$circuit -and $i -lt $want;++$i){
+for($i=0;!$launcher -and $i -lt $want;++$i){
     $a=$sent[$i].Groups
     $b=$received[$i].Groups
     $from=$a[2].Value.Split(',')
@@ -166,7 +169,7 @@ foreach($row in $rows){
     $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
-if(!$circuit -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if(!$launcher -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
 if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
@@ -198,10 +201,51 @@ if($wisp){
     }
     if(($states -join ',') -ne '0/0/0,1/0/0,2/0/0,3/0/0,4/0/0,5/0/0,6/1/0,0/0/0,3/1/1,0/0/0' -or
        (!$Reduced -and $turn -lt 419.98)){throw "Unexpected Wisp load or recovery $states ($turn degrees)"}
+}elseif($vault){
+    $turn=& "$PSScriptRoot/ConfirmVaultReel.ps1" -Server $server -Client $client -Poses $seen -Reduced:$Reduced
+}elseif($vortex){
+    if($server -notmatch '(?s)REMOTE pickup slot=5 before=0 after=12 pad=4\b.*REMOTE input Six down.*REMOTE input Six up.*REMOTE input LMB down' -or
+       $server -match 'REMOTE input RMB' -or $client -match 'REMOTE flash ' -or $flash -gt 0){
+        throw 'Expected Vortex pad, slot and held primary without a separate flash card'
+    }
+    $events=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=5 deadline=([\d.]+) alt=0 ammo=(\d+)")
+    if($events.Count -ne $want){throw 'Missing Vortex ammo or primary evidence'}
+    for($i=0;$i -lt $want;++$i){
+        $m=$events[$i].Groups
+        if([int]$m[1].Value -ne $i+1 -or [int]$m[3].Value -ne 11-$i -or $cues[$i].Value -notmatch ' alt=0 ' -or
+           ($i -and [math]::Abs([double]$m[2].Value-[double]$events[$i-1].Groups[2].Value-.8) -gt .08)){
+            throw "Vortex shot $i cadence, trigger or ammo mismatch"
+        }
+    }
+    $drums=[regex]::Matches($client,'REMOTE vortex f=(\d+) drum=([-\d.]+)')
+    $atlases=[regex]::Matches($client,'REMOTE atlas f=(\d+) body=(\d+) rotor=(\d+)')
+    if($drums.Count -ne $count -or $atlases.Count -ne $count){throw 'Missing Vortex observations'}
+    $turn=0.
+    $moving=@{}
+    for($i=0;$i -lt $count;++$i){
+        $maps=$atlases[$i].Groups
+        $angle=[double]$drums[$i].Groups[2].Value
+        $n=[int][regex]::Match($rows[$i].Value,' seq=(\d+) ').Groups[1].Value
+        if([int]$maps[1].Value -ne $i -or [int]$maps[2].Value -lt 1024 -or [int]$maps[3].Value -lt 1024 -or
+           [int]$drums[$i].Groups[1].Value -ne $i -or $angle -lt $turn-.02 -or $angle -gt 60*$n+.02){
+            throw "Vortex drum or atlas mismatch at $i"
+        }
+        if($angle -gt 60*($n-1)+1 -and $angle -lt 60*$n-1){$moving[$n]=$true}
+        $turn=$angle
+    }
+    if($moving.Count -ne $expected -or [math]::Abs($turn-60*$expected) -gt .02){throw 'Missing Vortex indexing or recovery'}
+}
+if($launcher){
     # Pair each first visual with the socket sampled independently on that
     # engine frame. A projectile can precede the skeletal mesh's final tick.
     $proxies=[regex]::Matches($client,"REMOTE proxy f=(\d+) id=(\d+) owner=$id alt=([01]) at=([-\d.,]+) scale=([\d.]+) visible=1 gap=([\d.]+) engine=(\d+) object=(\d+)")
-    if($proxies.Count -ne 9){throw "Expected nine visible first-frame Wisp meshes, got $($proxies.Count)"}
+    $flights=if($wisp){9}else{$want}
+    if($proxies.Count -ne $flights){throw "Expected $flights visible first-frame $Mode meshes, got $($proxies.Count)"}
+    $samples=[regex]::Matches($client,'REMOTE projection f=(\d+) id=(\d+) gapPx=([\d.]+) headPx=([\d.]+) diameterPx=([\d.]+)')
+    if(!$wisp -and $samples.Count -ne $flights){throw 'Missing projected launch samples'}
+    $maxPx=0.
+    $minPx=$minHead=$minTrail=[double]::PositiveInfinity
+    $lastShot=-1.
     $flightIds=@{}
     $objects=@{}
     $gap=0.
@@ -209,10 +253,11 @@ if($wisp){
         $proxy=$proxies[$i].Groups
         $flightIds.Add($proxy[2].Value,$true)
         $pose=$seen[$proxy[7].Value]
-        if(!$pose -or [int]$pose.f -lt 30 -or $proxy[1].Value -ne $pose.f){throw "Wisp proxy $i outside the take"}
+        if(!$pose -or [int]$pose.f -lt 30 -or $proxy[1].Value -ne $pose.f){throw "$Mode proxy $i outside the take"}
         $at=[double[]]$proxy[4].Value.Split(',')
         $rendered=Get-PeerDistance $at $pose.tip.Split(',')
-        if([int]$proxy[3].Value -ne [int]($i -ge 6) -or [math]::Abs([double]$proxy[5].Value-.10) -gt .001 -or
+        $alt=($wisp -and $i -ge 6) -or ($vault -and $i -eq 1)
+        if([int]$proxy[3].Value -ne [int]$alt -or [math]::Abs([double]$proxy[5].Value-.10) -gt .001 -or
            [math]::Abs([double]$proxy[6].Value-$rendered) -gt .001 -or $rendered -gt 4.){
             throw "Incorrect first visible proxy at launch $i, gap $rendered cm"
         }
@@ -221,28 +266,43 @@ if($wisp){
         $depth=0.
         for($j=0;$j -lt 3;++$j){$depth+=($at[$j]-$eye[$j])*($look[$j]-$eye[$j])}
         $depth/=Get-PeerDistance $eye $look
+        if(!$wisp){
+            $proj=$samples[$i].Groups
+            $diameter=if($vault){if($alt){17.28}else{12.8}}else{12.4}
+            $size=$diameter*[double]$proxy[5].Value*640/[math]::Tan(24*[math]::PI/180)/$depth
+            if($proj[1].Value -ne $pose.f -or $proj[2].Value -ne $proxy[2].Value -or [double]$proj[3].Value -gt 36 -or
+               [double]$proj[4].Value -lt 160 -or $size -lt 3 -or [math]::Abs([double]$proj[5].Value-$size) -gt .01 -or
+               [double]$pose.t -le $lastShot -or ($vortex -and $i -and [math]::Abs([double]$pose.t-$lastShot-.8) -gt .15)){
+                throw "Incorrect first projection or cadence at $i"
+            }
+            $lastShot=[double]$pose.t
+            $maxPx=[math]::Max($maxPx,[double]$proj[3].Value)
+            $minHead=[math]::Min($minHead,[double]$proj[4].Value)
+            $minPx=[math]::Min($minPx,$size)
+        }
         $objects.Add($proxy[8].Value,@{depth=$depth;alt=$proxy[3].Value;engine=$pose.engine;mesh=$false;trail=$false})
-        Write-Host "Wisp observer frame $($pose.f) first visible gap $rendered cm"
+        Write-Host "$Mode observer frame $($pose.f) first visible gap $rendered cm"
         $gap=[math]::Max($gap,$rendered)
     }
-    foreach($event in [regex]::Matches($client,'WISP mesh view=world alt=([01]) id=(\d+) engine=(\d+) visible=(\d) scale=([\d.]+) depth=([-\d.]+) gap=([\d.]+)')){
+    $prefix=if($wisp){'WISP mesh view=world'}elseif($vault){'EXIT mesh view=world form=Vault'}else{'EXIT mesh view=world form=Vortex'}
+    foreach($event in [regex]::Matches($client,"$prefix alt=([01]) id=(\d+) engine=(\d+) visible=(\d) scale=([\d.]+) depth=([-\d.]+) gap=([\d.]+)")){
         $m=$event.Groups
         $obj=$objects[$m[2].Value]
         if(!$obj -or $obj.engine -ne $m[3].Value -or $obj.alt -ne $m[1].Value -or $m[4].Value -ne '1' -or
            [math]::Abs([double]$m[5].Value-.10) -gt .001 -or [math]::Abs([double]$m[6].Value-$obj.depth) -gt .1 -or
-           [double]$m[7].Value -gt .05){throw "Invalid Wisp mesh sample $event"}
+           [double]$m[7].Value -gt .05){throw "Invalid $Mode mesh sample $event"}
         $obj.mesh=$true
     }
-    foreach($event in [regex]::Matches($client,'WISP trail id=(\d+) ahead=([-\d.]+)')){
+    $trail=if($wisp){'WISP'}else{'EXIT'}
+    foreach($event in [regex]::Matches($client,"$trail trail id=(\d+) ahead=([-\d.]+)")){
         $obj=$objects[$event.Groups[1].Value]
-        if(!$obj -or $obj.trail -or [double]$event.Groups[2].Value -lt 0){throw "Invalid first Wisp trail $event"}
+        if(!$obj -or $obj.trail -or [double]$event.Groups[2].Value -lt 0){throw "Invalid first $Mode trail $event"}
+        $minTrail=[math]::Min($minTrail,[double]$event.Groups[2].Value)
         $obj.trail=$true
     }
     foreach($obj in $objects.Values){
-        if(!$obj.mesh -or $obj.trail -eq $Reduced.IsPresent){throw 'Missing Wisp mesh or incorrect first trail state'}
+        if(!$obj.mesh -or $obj.trail -eq $Reduced.IsPresent){throw "Missing $Mode mesh or incorrect first trail state"}
     }
-}elseif($vault){
-    $turn=& "$PSScriptRoot/ConfirmVaultReel.ps1" -Server $server -Client $client -Poses $seen -Reduced:$Reduced
 }elseif($Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
     if($draw.Count -ne 1 -or $client -notmatch "REMOTE origin id=$id life=$life delta="){throw 'Missing first rendered beam'}
@@ -253,8 +313,19 @@ if($wisp){
     $endError=Get-PeerDistance $parts[2].Value.Split(',') $to[3..5]
     Write-Host "First beam frame $($pose.f) gap $gap cm, end error $endError cm"
     if($gap -gt .5 -or $endError -gt .05){throw 'Remote beam missed its visible lip or original impact'}
-}elseif([regex]::Matches($client,'PULSE_DRAW span=0 .*valid=1').Count -lt $want){
-    throw 'Missing Pulse glints'
+}else{
+    # Pair the trace base with its actual posed tick, before the glint advances.
+    $origins=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
+    $draws=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_DRAW span=[01] length=[\d.]+ path=[\d.]+ valid=1 origin=([-\d.,]+)')
+    if($origins.Count -ne $want -or $draws.Count -ne $want){throw 'Missing Pulse origins or draws'}
+    $gap=0.
+    for($i=0;$i -lt $want;++$i){
+        $engine=$origins[$i].Groups[1].Value
+        $pose=$seen[$engine]
+        if(!$pose -or [int]$engine%1000 -ne [int]$draws[$i].Groups[1].Value){throw "Pulse draw outside pose $engine"}
+        $gap=[math]::Max($gap,(Get-PeerDistance $draws[$i].Groups[2].Value.Split(',') $pose.tip.Split(',')))
+    }
+    if($gap -gt .5){throw "Remote Pulse missed the animated lip by $gap cm"}
 }
 $flashes=0
 if($Mode -eq 'DM' -or $circuit){
@@ -282,11 +353,16 @@ if($Mode -eq 'DM' -or $circuit){
 }
 if($Reduced){
     if($flash -gt 0 -or $travel -gt .01){throw 'Unexpected motion in reduced FX'}
-}elseif(!$circuit -and $travel -lt .1){throw 'No visible mechanism motion'}
+}elseif(!$launcher -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
-if($circuit){$summary.turnDegrees=$turn}
-if($wisp){$summary.firstVisibleProxies=$flightIds.Count; $summary.renderedGapCm=$gap}
+if($launcher){$summary.turnDegrees=$turn; $summary.firstVisibleProxies=$flightIds.Count; $summary.renderedGapCm=$gap}
+if($vortex -or $vault){
+    $summary.maxGapPx=$maxPx
+    $summary.minDiameterPx=$minPx
+    $summary.minHeadDistancePx=$minHead
+    if(!$Reduced){$summary.minTrailAheadCm=$minTrail}
+}
 if($CheckOnly){
     $saved=Get-Content -LiteralPath "$dir/receipt.json" -Raw|ConvertFrom-Json
     foreach($k in $summary.Keys){

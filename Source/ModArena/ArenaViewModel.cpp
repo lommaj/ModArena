@@ -870,8 +870,9 @@ static float GunFlashScale(EForm Form)
 }
 
 // Keep the pivot on the top port as the flash shrinks. Gameplay aim stays central.
-FVector FlashOrigin(EForm Form,FVector MuzzleTip)
+FVector FlashOrigin(EForm Form,FVector MuzzleTip,bool SwiftRight=false)
 {
+    if(Form==EForm::Courier) MuzzleTip.Y+=SwiftRight?2.055:-2.055;
     if(Form==EForm::Weaver) MuzzleTip.Z+=3.91;
     return MuzzleTip;
 }
@@ -1236,8 +1237,12 @@ void DestroyArenaCore(UProceduralMeshComponent* Part)
 void FArenaHeldFlash::Bind(UProceduralMeshComponent* Part,ArenaCatalog::EForm Form)
 {
     Remaining=0.f;
-    Section=INDEX_NONE;
+    Section=RightSection=INDEX_NONE;
     if(!Part || Part->ComponentHasTag(TEXT("ArenaCollectorFallback"))) return;
+    if(Form==ArenaCatalog::EForm::Courier){
+        RightSection=ArenaView::AddGunFlash(Part,Form,ArenaView::FlashOrigin(Form,ArenaView::Muzzle(Form),true));
+        if(RightSection!=INDEX_NONE) Part->SetMeshSectionVisible(RightSection,false);
+    }
     Section=ArenaView::AddGunFlash(Part,Form,ArenaView::FlashOrigin(Form,ArenaView::Muzzle(Form)));
     if(Section!=INDEX_NONE) Part->SetMeshSectionVisible(Section,false);
 }
@@ -1643,6 +1648,7 @@ struct FArenaViewModel
     const TCHAR* CollectorPath=nullptr;
     uint32 SeenShot=0;
     uint32 SeenSwift=0, SeenHeat=0;
+    float SwiftFlash=0.f;
     uint64 CycleFrame=MAX_uint64;
     float PreviousFlash=0;
     double SeenBlade=-1.;
@@ -2383,6 +2389,17 @@ FTransform ArenaView::SleeveEntry(float Seconds)
     return FTransform(FRotator(0.,0.,7.*Twist),FVector(-30.*Slide,0.,0.));
 }
 
+// Sample the same hand as this pose's flash, even with effects disabled.
+const UStaticMeshComponent* AArenaRunner::FiringCollector(uint8 FormId) const
+{
+    const auto* Model=ViewModel.Get();
+    if(!Model || uint8(Model->Form)!=FormId) return nullptr;
+    if(Model->Form==ArenaCatalog::EForm::Sleeve) return Model->Mechanism.Part.Get();
+    if(Model->Form==ArenaCatalog::EForm::Duet && Model->LastLeft)
+        Model=Model->Offhand.Get();
+    return Model?Model->Collector.Get():nullptr;
+}
+
 void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 {
     auto* PC=Cast<APlayerController>(GetController());
@@ -2429,6 +2446,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Build(this,State->Alloy,Entry);
         Model.SeenShot=Gear?Gear->ShotSequence():0;
         Model.SeenSwift=Gear?Gear->SwiftSequence():0;
+        Model.SwiftFlash=0.f;
         Model.SeenHeat=Gear?Gear->HeatSequence():0;
     }
     Model.SyncLight(this,Viewer==this);
@@ -2718,7 +2736,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }else if(Entry.Form==EForm::Courier && Field && Gear){
         // Exact side arrives with the accepted action, independent of audio
         // prediction. Consume even in comfort mode to avoid a stale replay.
+        Model.SwiftFlash=FMath::Max(0.f,Model.SwiftFlash-Dt);
         if(Model.SeenSwift!=Gear->SwiftSequence()){
+            Model.SwiftFlash=.025f;
             Model.SeenSwift=Gear->SwiftSequence();
             Model.Mechanism.SelectSwiftFeed(Gear->LastSwiftRight());
             Model.Mechanism.Fire(Entry.DelayMS*.001f,FullMotion);
@@ -2822,7 +2842,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Ring->SetRelativeRotation(Pose.Ring);
         Model.Core->SetRelativeTransform(Pose.Core);
     }else if(ArenaView::GunFlashScale(Model.Form)){
-        const float Remaining=ContactTool?0.f:Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
+        const float Remaining=ContactTool?0.f:Model.Form==EForm::Courier && Gear?Model.SwiftFlash:
+            Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
         const bool Quiet=Model.Form==EForm::M4A1S && SaltPresentation::QuietCarbine(this);
         const float Power=Quiet || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
             ?0.f:FMath::Clamp(Remaining/.025f,0.f,1.f);
@@ -2832,7 +2853,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Other.Core->SetRelativeTransform(FTransform(FQuat::Identity,ArenaView::FlashOrigin(Other.Form,Other.BarrelTip),
                 FVector(Model.LastLeft?FMath::Sqrt(Power):0.f)));
         }
-        Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,ArenaView::FlashOrigin(Model.Form,Model.BarrelTip),FVector(FMath::Sqrt(Strength))));
+        Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,ArenaView::FlashOrigin(Model.Form,Model.BarrelTip,Gear && Gear->LastSwiftRight()),FVector(FMath::Sqrt(Strength))));
         if(Power>0.f && !Model.MuzzleLight.IsValid() && GetNetMode()!=NM_DedicatedServer){
             auto* Light=NewObject<UPointLightComponent>(this);
             Light->SetMobility(EComponentMobility::Movable);

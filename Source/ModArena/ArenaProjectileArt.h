@@ -17,7 +17,7 @@ namespace ArenaProjectileArt
         FVector First=FVector::ZeroVector, Tip=FVector::ZeroVector, Previous=FVector::ZeroVector;
         uint64 Frame=0;
         TSharedPtr<struct FOwnerPose> Pose;
-        bool Started=false, Finished=false, Owner=false;
+        bool Started=false, Finished=false, Owner=false, RightPort=false;
 #if WITH_EDITOR
         bool Audit=false, TrailSeen=false;
 #endif
@@ -51,4 +51,6 @@ namespace ArenaProjectileArt
                              bool bAlt = false, bool bShard = false, bool bRelay = false,
                              FVector BeaconNormal = FVector::UpVector, FBarrelExit* Exit = nullptr);
     MODARENA_API void Retire(UStaticMeshComponent* Core);
+    void FrameDetpipe(UStaticMeshComponent* Shell, AArenaState& State, FBarrelExit& Exit,
+                      int32 Player, const FVector& At, bool Stuck);
 }
