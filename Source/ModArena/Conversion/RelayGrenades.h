@@ -30,6 +30,7 @@ enum class ERelayGrenadeKind : uint8
 namespace RelayBlast
 {
     FLinearColor PrimeSignal(ERelayGrenadeKind Kind,float Elapsed,bool Reduced);
+    bool HandOffPrime(AArenaRunner& Owner,ERelayGrenadeKind Kind,double ReleasedAt);
 }
 
 // Primeable 4-second TFC/Q3F class grenades (including handheld Conc-jumps & MIRV split!).
@@ -63,6 +64,7 @@ private:
     UPROPERTY(ReplicatedUsing=OnRep_ReleasedAt) double ReleasedAt=-1.;
     UFUNCTION() void OnRep_ReleasedAt();
     TSharedPtr<FArenaHandRelease> Release;
+    void SampleRelease();
     UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Shell;
     TWeakObjectPtr<UMaterialInstanceDynamic> Band;
     void Explode();

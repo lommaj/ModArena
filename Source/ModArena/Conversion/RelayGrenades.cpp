@@ -36,6 +36,8 @@ constexpr uint8 Disarm=6;
 constexpr uint8 DetpackBurst=7;
 FLinearColor PrimeSignal(ERelayGrenadeKind Kind,float Elapsed,bool Reduced)
 {
+    // The original cast shell has steady amber inserts, not a countdown.
+    if(Kind==ERelayGrenadeKind::Frag) return FLinearColor(1.f,.64f,.10f)*2.5f;
     const bool Jump=Kind==ERelayGrenadeKind::Conc;
     if(Kind==ERelayGrenadeKind::MIRV || Kind==ERelayGrenadeKind::Napalm){
         const float Power=Reduced?.8f:.61f+.95f*FMath::SmoothStep(0.f,4.f,Elapsed);
@@ -164,6 +166,7 @@ static FName RelayReleaseProp(ERelayGrenadeKind Kind)
 {
     using K=ERelayGrenadeKind;
     switch(Kind){
+    case K::Frag: return TEXT("SM_Crew_Frag");
     case K::Conc: return TEXT("SM_CrewConc158");
     case K::MIRV: return TEXT("SM_CrewMIRV158");
     case K::EMP: return TEXT("SM_CrewEMP158");
@@ -172,11 +175,20 @@ static FName RelayReleaseProp(ERelayGrenadeKind Kind)
     }
 }
 
+void ARelayGrenade::SampleRelease()
+{
+    Release=FArenaHandRelease::Sample(*this,ReleasePlayer,ReleaseLife,ReleasedAt,RelayReleaseProp(Kind));
+    if(!Release || !Release->Prime) return;
+    // Retire the sampled owner prop even when the first sweep cancels blending.
+    // A late packet must never borrow the grip of a newer throw.
+    auto* OwnerPawn=Release->Source.Get();
+    if(!OwnerPawn || !RelayBlast::HandOffPrime(*OwnerPawn,Kind,ReleasedAt)) Release.Reset();
+}
+
 void ARelayGrenade::PostNetInit()
 {
     Super::PostNetInit();
-    if(!bSubmunition && !HasAuthority())
-        Release=FArenaHandRelease::Sample(*this,ReleasePlayer,ReleaseLife,ReleasedAt,RelayReleaseProp(Kind));
+    if(!bSubmunition && !HasAuthority()) SampleRelease();
 }
 
 ERelayGrenadeKind ARelayGrenade::KindForRole(uint8 RelayRole)
@@ -218,7 +230,7 @@ ARelayGrenade* ARelayGrenade::Launch(UWorld* World, ARelayRunner* Source, ERelay
             Obj->ReleasePlayer=Source->Scorecard()->GetPlayerId();
             Obj->ReleaseLife=Source->Wounds.Life;
             Obj->ReleasedAt=GS->GetServerWorldTimeSeconds();
-            Obj->Release=FArenaHandRelease::Sample(*Obj,Obj->ReleasePlayer,Obj->ReleaseLife,Obj->ReleasedAt,RelayReleaseProp(InKind));
+            Obj->SampleRelease();
         }
     }
     if(InKind!=ERelayGrenadeKind::Frag){
@@ -823,11 +835,12 @@ bool FRelayOrdnanceEffectsTest::RunTest(const FString&)
     State->Winner=-1;
     Viewer->bStableView=Viewer->bReduced=false;
     Viewer->EffectsPreset=1;
-    for(const auto Kind:{E::Conc,E::EMP,E::MIRV,E::Napalm}){
+    for(const auto Kind:{E::Frag,E::Conc,E::EMP,E::MIRV,E::Napalm}){
         auto* Prop=World->SpawnActor<ARelayGrenade>();
         if(!TestNotNull(TEXT("Flight fixture"),Prop)) return false;
-        const TCHAR* ExpectedMesh=Kind==E::Conc?TEXT("SM_CrewConc158"):Kind==E::EMP?TEXT("SM_CrewEMP158"):
+        const TCHAR* ExpectedMesh=Kind==E::Frag?TEXT("SM_Crew_Frag"):Kind==E::Conc?TEXT("SM_CrewConc158"):Kind==E::EMP?TEXT("SM_CrewEMP158"):
             Kind==E::MIRV?TEXT("SM_CrewMIRV158"):TEXT("SM_CrewNapalm158");
+        TestEqual(TEXT("Release samples the matching held mesh"),RelayReleaseProp(Kind),FName(ExpectedMesh));
         Prop->Kind=Kind;
         Prop->SignalEnd=float(State->GetServerWorldTimeSeconds())+2.1f;
         Prop->Tick(.016f);

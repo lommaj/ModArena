@@ -1,5 +1,30 @@
 # Weapon surfaces · 1.5.8
 
+## PT97 · Relay Frag and Detpack (#375)
+
+The existing Frag now appears in the owner’s left glove for Anchor, Kite and Spy. Both amber slots match the flying shell. The first overlap check exposed two visible copies during one tick. Retire the local prop as soon as its pose is sampled. Ignore older same-kind releases when a newer prime is active. This changes presentation only. The server still controls the trajectory and fuse.
+
+1. Run Tools/TestRelayOrdnance.ps1 -Grip -Capture on the Development Editor build. The staged Well match exercises G on all three roles and the held expiry on Anchor. Check the first shell against the last hand pose, orientation, FOV-corrected scale, both signals, cleared prop, return to flight, bounce, health and cleanup. The Warden uses V and X. Confirm two Courier disarms and one damaged target alongside the 5-second grate breach. The optional 150-image sequence covers the Anchor release only.
+2. Run Blender in background with Tools/ArmoryForge/Atelier/CheckRelayGrip.py followed by `-- <take>/Saved/FragGrip.json --expect-faces 23168 17216 --report <take>/Fit.json`. Use the actual result. A suggested curl is not a measurement of the new pose. Anchor's first LOD0 export produced 57 intersecting triangle pairs. Reducing ring and little-finger curl to 3.5° and 7° cleared all crossings on re-export. Closest sampled clearance was 0.159 cm. The hand and finger minima ranged from 0.181 to 0.255 cm.
+3. Rerun the Gear.RelayPrime and Fortress.OrdnanceEffects tests with the collector. Keep live peer timing, immediate wall strikes, other camera settings, visual motion and finish approvals open. The measurement covers one stable Anchor grip. Separate legacy art reviews still apply to Frag and Detpack.
+
+## PT96 · Modern Strike equipment (#375)
+
+Local a4b5ee2. In Saltworks a defender who owns the kit can see its pouch while defusing. The owner run bought through the game purchase function and used the E key to interrupt and restart. The pouch projected to the same position at four checks across both holds. Completion took five seconds and removed the pouch. The test checks visibility changes, ownership, the balance and cleanup. Other surfaces, live peer privacy, first-use loading and the player's verdict remain open.
+
+- Run Tools/TestSaltDefuseKit.ps1 for the staged 7.2 second owner sequence. The executable module starts with 2BE94ED5. PT96's earlier automation pass recorded 109 successes and 49 collector checks. Subsequent edits corrected test timing and aim and tightened log checks.
+- Run Tools/TestLobby.ps1 -Case SaltInventory and verify the final Tools/ConfirmSaltInventory.ps1 result. The permanent slots require Live. Aim along the sheds so the traces clear the short-range cutoff. The corrected run covered nine kits, 18 actions, 29 contacts, 25 glints, eight ribbons and the return to Pulse.
+- Run Tools/TestLocalSession.ps1 -Mode SALTRUN -Arena Saltworks -SaltThrows -RenderSalt twice, adding -SaltMolotov on the second run. The first exercised 18 throws across open, bouncing and covered lanes. The second confirmed two fire patches and two smoke clears, with target health dropping from 100 to 76 to 28 in each round. Natural burn expiry remains separate. Both runs had one server and two distinct clients. Repeated logs and mismatched player IDs are rejected.
+- Tools/TestArmoryMaterials158.ps1 matched 196 of 220 static texture references to local sources. The catalog contains 38 Rig158 sets, nine older shared tile sets and two Hero157 sets. The 24 missing sources comprise eight Hero157, 12 Salt and four Relay references. Source hashes cannot establish runtime fidelity. Three shared uses and 18 non-catalog rows still require their own checks.
+
+John approved the PT95 muzzle views as shown for Vortex and Vault (owner and observer) and Swift (owner). The original PT92 Vortex approval remains in force. These decisions exclude other surface and family approvals.
+
+### Same-PC comparison
+
+The 1080p Quality raster runs on the same PC used three repeats per map. Compare median warm P95 frame times against v1.5.7. Pump House went from 9.470 to 9.769 ms (+3.2%) and Spillway from 8.953 to 8.719 ms (−2.6%). Both stayed within the 10% investigation threshold. This PT95 camera pass does not establish combat cost or packaged performance. The private Muzzles95 pack holds the two run summaries, the BFG10K owner log and the PT65 reload logs.
+
+Eleven legacy designs still need concept work. Bloom r01 remains on hold and ten lack matching boards. The Tide retry yielded no concept. The Relay Dispenser study is a candidate pending selection. Keep existing art until the relevant concept, Blender, PBR, motion and gameplay checks pass.
+
 ## PT95 · Firing points across the roster (#375)
 
 Local 1a6574b (editor module E4B82F4B, including the prior local Vortex changes) is the recorded gameplay pass. 6f82874 (61A5F779) changed only the Detpipe and Salt test fixtures. Both passed 108 selected Unreal tests and 49 assembly, texture and grip checks. The launcher follows the latter. No new art approvals.

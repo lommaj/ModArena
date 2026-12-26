@@ -1511,6 +1511,7 @@ struct FArenaViewModel
     TWeakObjectPtr<UStaticMeshComponent> PrimeProp;
     TWeakObjectPtr<UMaterialInstanceDynamic> PrimeLight;
     ERelayGrenadeKind PrimeKind=ERelayGrenadeKind::Frag;
+    double LastPrimeRelease=-1.;
 
     double PrimeLower=0.;
     void HidePrime()
@@ -1530,6 +1531,7 @@ struct FArenaViewModel
             double Ring,Pinky;
         };
         static const FPrimeFit Fits[]={
+            {K::Frag,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Frag"),{.05,1.38,-11.95},44.,.94,.19f,3.5,7.},
             {K::Conc,TEXT("/Game/Pickups/Armory/SM_CrewConc158"),{.03,1.46,-12.1},37.,.96,.08f,9.4,16.9},
             {K::EMP,TEXT("/Game/Pickups/Armory/SM_CrewEMP158"),{.1,1.44,-10.85},62.,1.04,.37f,0.,0.},
             {K::MIRV,TEXT("/Game/Pickups/Armory/SM_CrewMIRV158"),{.17,1.26,-13.22},76.,.778,.38f,.8,4.},
@@ -1607,6 +1609,16 @@ struct FArenaViewModel
         PrimeProp->SetStaticMesh(Mesh);
         PrimeLight=PrimeProp->CreateDynamicMaterialInstance(PrimeProp->GetMaterialIndex(TEXT("Ion")));
         if(!PrimeLight.IsValid()) return false;
+        if(Kind==K::Frag){
+            // Mirror both material slots on the live shell through release.
+            const int32 Stripe=Mesh->GetMaterialIndex(TEXT("Signal"));
+            auto* Band=Stripe==INDEX_NONE?nullptr:PrimeProp->CreateDynamicMaterialInstance(Stripe);
+            for(auto* FuseMID:{PrimeLight.Get(),Band}){
+                if(!FuseMID) continue;
+                FuseMID->SetVectorParameterValue(TEXT("Tint"),FLinearColor(1.f,.64f,.10f));
+                FuseMID->SetVectorParameterValue(TEXT("Signal"),RelayBlast::PrimeSignal(Kind,0.f,true));
+            }
+        }
         PrimeProp->SetRelativeTransform(FTransform(FRotator(0.,Fit->Yaw,0.),Fit->Seat,FVector(Fit->Size)));
         PrimeKind=Kind;
         return true;
@@ -2400,6 +2412,18 @@ const UStaticMeshComponent* AArenaRunner::FiringCollector(uint8 FormId) const
     return Model?Model->Collector.Get():nullptr;
 }
 
+bool RelayBlast::HandOffPrime(AArenaRunner& Owner,ERelayGrenadeKind Kind,double ReleasedAt)
+{
+    auto* Rig=Owner.ViewModel.Get();
+    const auto* Field=Cast<ARelayRunner>(&Owner);
+    if(!Rig || !Field || Rig->PrimeKind!=Kind || Field->PrimeStartedAt>ReleasedAt ||
+       Rig->LastPrimeRelease>=ReleasedAt) return false;
+    // Server replication of the release can trail the grenade on its own channel.
+    Rig->LastPrimeRelease=ReleasedAt;
+    if(Rig->PrimeProp.IsValid()) Rig->PrimeProp->SetVisibility(false);
+    return true;
+}
+
 void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 {
     auto* PC=Cast<APlayerController>(GetController());
@@ -2795,7 +2819,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         // Use confirmed server time only. Never inspect a watched pawn's
         // fuse, even on a listen host with access to its private state.
         const bool Own=Field && Viewer==this && !Watched && !Frozen && !Field->bRoleMenu && !Field->bRoleRelease;
-        const bool Priming=Own && Field->PrimeStartedAt>=0.f &&
+        const bool Priming=Own && Field->PrimeStartedAt>=0.f && Field->PrimeStartedAt>Model.LastPrimeRelease &&
             Model.DrawPrime(this,ARelayGrenade::KindForRole(Field->RelayRole),
                 float(State->GetServerWorldTimeSeconds()-Field->PrimeStartedAt),FullMotion,Fit,Ready);
         if(Priming) Reload.bSupport=false;
@@ -3463,10 +3487,16 @@ bool FArenaRelayPrimeTest::RunTest(const FString&)
     Step();
     TestTrue(TEXT("At four seconds remove the prop before a delayed network reset"),Hidden());
     Hero->PrimeStartedAt=10.f;
-    Hero->RelayRole=Relay::Anchor;
-    Step();
-    TestTrue(TEXT("Other ordnance never borrows an EMP"),Hidden());
     World->TimeSeconds=10.25;
+    for(const auto Role:{Relay::Anchor,Relay::Kite,Relay::Spy}){
+        Hero->RelayRole=Role;
+        Step();
+        if(!TestTrue(TEXT("Only the local Frag carrier sees the held amber shell after changing roles"),
+            Private(Rig->PrimeHand.Get()) && Private(Rig->PrimeProp.Get()) && !Rig->Support->IsVisible() &&
+            Rig->PrimeKind==K::Frag && Rig->PrimeProp->GetStaticMesh() &&
+            Rig->PrimeProp->GetStaticMesh()->GetFName()==TEXT("SM_Crew_Frag") &&
+            Rig->PrimeLight.IsValid() && Light().Equals(FLinearColor(1.f,.64f,.10f)*2.5f,.001f))) return false;
+    }
     struct FPrimeCheck { uint8 Role; K Kind; const TCHAR* Mesh; FVector Seat; };
     const FPrimeCheck Cases[]={
         {Relay::Warden,K::MIRV,TEXT("SM_CrewMIRV158"),{.17,1.26,-13.22}},
@@ -3489,10 +3519,18 @@ bool FArenaRelayPrimeTest::RunTest(const FString&)
     Hero->RelayRole=Relay::Courier;
     Step();
     TestTrue(TEXT("Second hold reuses a visible fitted pair"),Private(Rig->PrimeProp.Get()) && Private(Rig->PrimeHand.Get()));
+    TestTrue(TEXT("Release consumes the matching pose"),RelayBlast::HandOffPrime(*Hero,K::Conc,10.1));
+    TestFalse(TEXT("First shell retires the held prop on the same tick"),Rig->PrimeProp->IsVisible());
+    Step();
+    TestTrue(TEXT("Late replicated start never revives an already released hold"),Hidden());
+    Hero->PrimeStartedAt=10.2f;
+    Step();
+    TestFalse(TEXT("An older throw cannot sample the new pose"),RelayBlast::HandOffPrime(*Hero,K::Conc,10.15));
+    TestTrue(TEXT("Old release cannot hide a newer prime"),Private(Rig->PrimeProp.Get()));
     Hero->Health=0;
     Step();
     TestTrue(TEXT("Death hides the pair without modifying any gameplay state"),
-        Hidden() && Hero->GrenadeStock==Ammo && Hero->PrimeStartedAt==10.f);
+        Hidden() && Hero->GrenadeStock==Ammo && Hero->PrimeStartedAt==10.2f);
     int32 Props=0,Hands=0;
     TInlineComponentArray<UPrimitiveComponent*> Parts(Hero);
     for(auto* Part:Parts){

@@ -15,6 +15,7 @@
 #include "../ArenaTeamBots.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -32,6 +33,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "RelayGripProof.inl"
 
 namespace RelayFilm
 {
@@ -66,16 +68,16 @@ struct FTake
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayTake="),Id) || Id.IsEmpty() || Id.Len()>32) return false;
         for(TCHAR C:Id) if(!FChar::IsDigit(C)) return false;
         if(!FParse::Value(FCommandLine::Get(),TEXT("RelayPass="),Role) ||
-           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime" && Role!="Crew" && Role!="Pipe")) return false;
+           (Role!="Courier" && Role!="Warden" && Role!="Classes" && Role!="Pyro" && Role!="Roster" && Role!="Prime" && Role!="Crew" && Role!="Pipe" && Role!="Ordnance")) return false;
         // PreviewRelay uses one shared take folder. Isolated captures use the
         // caller's -UserDir so frames and validation markers stay together.
         Isolated=FParse::Param(FCommandLine::Get(),TEXT("RelayFilmUserDir"));
         Folder=FPaths::ConvertRelativePathToFull(Isolated?FPaths::ProjectSavedDir():
             FPaths::ProjectDir()/TEXT("Saved/RelayFilm")/Id);
-        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime" || Role=="Crew" || Role=="Pipe") && !Isolated) return false;
+        if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime" || Role=="Crew" || Role=="Pipe" || Role=="Ordnance") && !Isolated) return false;
         if(Role=="Crew" && !FParse::Value(FCommandLine::Get(),TEXT("CrewBatch="),CrewBatch)) return false;
         Warden=Role=="Warden";
-        if(!Mode.Fortress || Mode.Match->Layout!="Sunlock" || !Mode.Match->bFromLobby ||
+        if(!Mode.Fortress || Mode.Match->Layout!=(Role=="Ordnance"?TEXT("Well"):TEXT("Sunlock")) || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
            !FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots")) || !FApp::CanEverRender()) return false;
 
@@ -1152,6 +1154,8 @@ struct FTake
         ++Step;
     }
 
+    #include "RelayOrdnanceProof.inl"
+
     void Record(ARelayMode& Mode,float Dt)
     {
         auto* World=Mode.GetWorld();
@@ -1159,12 +1163,13 @@ struct FTake
         auto* Hero=PC?Cast<ARelayRunner>(PC->GetPawn()):nullptr;
         if(!Hero || !Hero->Scorecard() || !Cast<ARelayHUD>(PC->GetHUD()) ||
            !FMath::IsNearlyEqual(Dt,1.f/60.f,.00001f)) return Stop(TEXT("local Relay HUD or clock"));
-        if(Step==-108 && !Stage(Mode,*PC,*Hero)) return Stop(TEXT("Sunlock staging"));
+        if(Step==-108 && !Stage(Mode,*PC,*Hero)) return Stop(TEXT("Relay staging"));
         auto* Mate=Partner.Get();
         auto* Cam=Camera.Get();
         if(!Mate || !Mate->GetController() || !Cam || !Mode.Match || Mode.Match->Winner>=0)
             return Stop(TEXT("lost team or camera"));
 
+        if(Role=="Ordnance") return CheckOrdnance(Mode,*PC,*Hero,*Mate);
         if(Role=="Pipe") return RecordPipe(Mode,*PC,*Hero,*Mate);
         if(Role=="Crew") return RecordCrew(Mode,*PC,*Hero,*Mate);
         if(Role=="Prime") return RecordPrime(Mode,*PC,*Hero);
