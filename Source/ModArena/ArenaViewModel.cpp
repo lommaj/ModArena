@@ -290,8 +290,8 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Support={17.8418,-1.5634,-10.65};
             // At 4:3 swing the stock inward about the muzzle and give the
             // firing wrist room to exit through the bottom during sprint.
-            Out.Offset={6.8,-.8+9.*Wide,-1.42+2.25*Wide};
-            Out.Tilt={-3.4,-6.-6.5*Wide,13.};
+            Out.Offset={6.8,-.8+7.85*Wide,-1.42+2.25*Wide};
+            Out.Tilt={-3.4,-6.-4.9*Wide,13.};
             break;
         case EForm::Chorus:
             Out.Support={28.35,-.745,-15.397};

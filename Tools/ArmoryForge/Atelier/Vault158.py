@@ -356,9 +356,9 @@ def make_meshes():
 
 def camera_basis(alternate=True):
     # Stable Circuit framing compared to the PT25 position.
-    pitch,yaw,roll = (-1.4,-18.,-2.) if alternate else (.2,2.5,-11.)
+    pitch,yaw,roll = (-1.4,-16.4,-2.) if alternate else (.2,2.5,-11.)
     turn = Matrix.Rotation(radians(-yaw),3,'Z') @ Matrix.Rotation(radians(-pitch),3,'Y') @ Matrix.Rotation(radians(roll),3,'X')
-    mount=Vector((58.8,-24.4,-11.42)) if alternate else Vector((56.5,-21.2,-11.5))
+    mount=Vector((58.8,-23.25,-11.42)) if alternate else Vector((56.5,-21.2,-11.5))
     inverse=turn.transposed()
     return inverse@(-mount),inverse@Vector((1,0,0)),inverse@Vector((0,0,1))
 

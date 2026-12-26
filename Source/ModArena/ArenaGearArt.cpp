@@ -304,6 +304,29 @@ struct FArenaPulseCloud
         return M;
     }
 
+    void GelSplash(AArenaState* State,FVector At,FVector Normal,bool Charged,bool Reduced,double Range)
+    {
+        // Short wet arcs instead of a flash at the point of contact.
+        // A local stream keeps cosmetic variation out of the match RNG.
+        FVector A,B;
+        Normal.FindBestAxisVectors(A,B);
+        FRandomStream Rand(GetTypeHash(At));
+        const int32 Count=Reduced?3:Charged?12:8;
+        const double Radius=FMath::Clamp(Range/220.,.12,1.);
+        const double Scale=Radius*(Charged?1.18:1.);
+        for(int32 I=0;I<Count;++I){
+            const FVector Across=A*Rand.FRandRange(-1.f,1.f)+B*Rand.FRandRange(-1.f,1.f);
+            const float Life=Rand.FRandRange(.12f,.25f);
+            const FVector Origin=At+Normal*2.;
+            const FVector Speed=Across*160.+Normal*Rand.FRandRange(60.f,130.f);
+            const FVector Fall=FVector::UpVector*(490.*Life*Life);
+            const float Width=Scale*Rand.FRandRange(1.4f,4.f);
+            const FLinearColor Color=I%3?FLinearColor(.24f,.69f,.023f):FLinearColor(.55f,.91f,.09f);
+            Add(State,Color,Origin,Origin+(Speed*Life-Fall)*Scale,Fall*(Scale*.25),
+                Width*Rand.FRandRange(1.1f,2.2f),Width,Reduced?.14f:.45f,Life,0,true);
+        }
+    }
+
     // Dry debris uses narrow, tumbling box fragments. Even a heavy rifle
     // emits only a few short hot streaks, and only against confirmed metal.
     void BallisticImpact(AArenaState* State,FArenaNiagaraPool& FX,EArenaImpactSurface Surface,
@@ -996,19 +1019,23 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
         }
         return;
     }
+    if(Item->Form==EForm::Vault && !Bounce){
+        FVector Eye=From;
+        FRotator Facing;
+        if(PC) PC->GetPlayerViewPoint(Eye,Facing);
+        Pulses->GelSplash(State,End,N,Burst,Reduced,FVector::Dist(Eye,End));
+        // Preserve the old blast mix, including simultaneous charged fields.
+        if(bNiagaraLive) PlayExplosion(End+N*4.,Burst?1.35f*.42f:.78f);
+        return;
+    }
     if(bNiagaraLive){
         if(ArenaPulseArt::IsBlast(Type,Burst) && !(Item->Form==EForm::Chorus && Burst) &&
-           !(Item->Form==EForm::Vault && Bounce)){
+           Item->Form!=EForm::Vault){
             const bool bPlasmaSplash=Item->Form==EForm::Chorus;
-            const bool bBioSplat=(Item->Form==EForm::Vault);
             const FLinearColor BlastTint=Item->Form==EForm::Nexus?Tint:bPlasmaSplash?FLinearColor(.12f,1.f,.36f)
-                :bBioSplat?FLinearColor(.32f,1.f,.06f)
                 :FLinearColor(1.f,.48f,.10f);
-            const float BlastScale=bPlasmaSplash?0.62f:bBioSplat?(Burst?1.35f:0.78f):(Burst?1.45f:1.15f);
-            // Vault's five alternate-fire mines share a fuse. Leave room
-            // for simultaneous detonations without shrinking the effects.
-            const float SoundScale=bBioSplat && Burst ? .42f : 1.f;
-            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,BlastTint,BlastScale,Reduced,SoundScale);
+            const float BlastScale=bPlasmaSplash?0.62f:(Burst?1.45f:1.15f);
+            NiagaraFX->SpawnBlast(State,FVector(End)+N*4.,BlastTint,BlastScale,Reduced);
         }else{
             NiagaraFX->SpawnImpact(State,FVector(End),N,Tint,1.f,Reduced);
         }
@@ -1784,6 +1811,16 @@ bool FArenaVariantFXTest::RunTest(const FString&)
     using E=FArenaBeamTrails::EStyle;
     FArenaPulseCloud Cloud;
     const FVector Start(5,12,23),End(8005,12,23),Wall(-1,0,0);
+    for(bool Alt:{false,true}) for(bool Low:{false,true}){
+        Cloud.GelSplash(S,End,Wall,Alt,Low,110.);
+        TestEqual(TEXT("Vault splash density"),Cloud.Active,Low?3:Alt?12:8);
+        for(const auto& Drop:Cloud.Marks) if(Drop.Age<Drop.Duration)
+            TestTrue(TEXT("Compact gel arcs with no white core"),Drop.Puff && Drop.Bend.Z>0 &&
+                !Drop.Span && Drop.Width<2.4f && Drop.Glow<.5f && Drop.Duration<=.25f);
+        // The first tick guarantees one draw even after a hitch.
+        for(int32 Frame=0;Frame<16;++Frame) Cloud.Update(1.f/60.f,false);
+        TestEqual(TEXT("Vault droplets retire"),Cloud.Active,0);
+    }
     // Reuse the same trail for both materials and then for a forked bolt.
     for(const TCHAR* Pack:{TEXT("beam"),TEXT("instafreeze"),TEXT("surge"),TEXT("freeze")}){
         const auto* Row=ArenaPulseArt::Resolve(Pack,ArenaPulseArt::Encode(Pack,255,8,0));
