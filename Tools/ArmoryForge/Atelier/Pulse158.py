@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Pulse158'
@@ -85,9 +86,9 @@ def bands(material):
 
 def palette():
     forge.MAT_DEFS.update({
-        'Vermilion': ((.77,.174,.094),.32,.21,.4,(.48,.44,.4),2.6,(1,4,3),(0,0,0),0,.075,'paint'),
-        'Race': ((.75,.162,.088),.31,.23,.39,(.5,.47,.41),2.8,(1,4,3),(0,0,0),0,.068,'paint'),
-        'Char': ((.195,.19,.205),.63,.31,.44,(.52,.49,.47),2.9,(1,5,3),(0,0,0),0,.088,'cast'),
+        'Vermilion': ((.8,.224,.134),.22,.33,.49,(.68,.61,.5),2.6,(1,4,3),(0,0,0),0,.075,'paint'),
+        'Race': ((.75,.19,.12),.24,.34,.47,(.66,.61,.58),2.8,(1,4,3),(0,0,0),0,.068,'paint'),
+        'Char': ((.32,.30,.295),.55,.32,.49,(.76,.69,.62),2.9,(1,5,3),(0,0,0),0,.088,'cast'),
         'Flint': ((.29,.295,.32),.73,.21,.41,(.57,.55,.51),2,(1,9,2),(0,0,0),0,.062,'metal'),
         'Black': ((.058,.05,.049),.12,.41,.52,(.11,.105,.1),4,(1,3,2),(0,0,0),0,.04,'grip'),
         'Smoke': ((.19,.103,.059),.47,.12,.23,(.44,.26,.16),1,(1,1,1),(0,0,0),0,.005,'glass'),
@@ -97,8 +98,10 @@ def palette():
     })
     materials = forge.build_procedural_materials(GLOW,3)
     bands(materials['Vermilion'])
-    for m in ('Vermilion','Race','Flint','Char'):
-        studio.scuff(materials[m],(.49,.41,.29) if m in ('Vermilion','Race') else (.59,.53,.46))
+    for m in ('Vermilion','Race'):
+        finish(materials[m],enamel=True,span=16.,amount=.97)
+    for m in ('Flint','Char','Gunmetal'):
+        finish(materials[m],span=18.,amount=.93)
     return materials
 
 

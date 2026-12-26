@@ -14,6 +14,8 @@
 #include "ArenaViewModel.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -51,8 +53,13 @@ class FTake final : public IAutomationLatentCommand
     FAutomationTestBase& Test;
     TWeakObjectPtr<AArenaRunner> Runner;
     FString Folder;
+    const FString LightMode;
+    // GearClearance's Spillway sample points, turned back toward the open channel.
+    const FVector Site=LightMode==TEXT("Sun")?FVector(0,768,90):FVector(360,1324.5,90);
+    const FRotator Facing{0,-90,0};
+    const int32 FirstFrame=LightMode.IsEmpty()?-21:-90;
     TArray<const ArenaCatalog::FRow*> Rows=Models();
-    int32 Cut=0,Frame=-21;
+    int32 Cut=0,Frame=FirstFrame;
     double StreamingStart=0.;
     bool Moved=false;
     const bool RailReview=FParse::Param(FCommandLine::Get(),TEXT("RailgunReview"));
@@ -70,7 +77,8 @@ class FTake final : public IAutomationLatentCommand
         return true;
     }
 public:
-    FTake(FAutomationTestBase& T,AArenaRunner& P,const FString& Dir):Test(T),Runner(&P),Folder(Dir){
+    FTake(FAutomationTestBase& T,AArenaRunner& P,const FString& Dir,const FString& Light):
+        Test(T),Runner(&P),Folder(Dir),LightMode(Light){
         if(RailReview || SpecialistReview) Rows.RemoveAll([this](const auto* Row){return !Film.Contains(Row->Form);});
     }
     ~FTake() override{ArenaView::Review={};}
@@ -80,14 +88,19 @@ public:
         auto* S=P?P->GetWorld()->GetGameState<AArenaState>():nullptr;
         auto* PC=P?Cast<APlayerController>(P->GetController()):nullptr;
         if(!S || !PC || !PC->PlayerCameraManager || !S->Ready || !P->Eyes) return Fail(TEXT("camera unavailable"));
-        if(!Cut && Frame==-21){
+        if(!Cut && Frame==FirstFrame){
             if(PC->GetHUD()) PC->GetHUD()->bShowHUD=false;
             P->SetActorTickEnabled(false);
             P->GetCharacterMovement()->SetComponentTickEnabled(false);
             P->GetCharacterMovement()->MovementMode=MOVE_Walking;
             P->GetCharacterMovement()->Velocity=FVector::ZeroVector;
-            PC->SetControlRotation(FRotator::ZeroRotator);
-            P->SetActorLocation({-1850.,0.,92.},false,nullptr,ETeleportType::TeleportPhysics);
+            if(LightMode.IsEmpty()){
+                PC->SetControlRotation(FRotator::ZeroRotator);
+                P->SetActorLocation({-1850.,0.,92.},false,nullptr,ETeleportType::TeleportPhysics);
+            }else{
+                P->SetActorLocationAndRotation(Site,Facing,false,nullptr,ETeleportType::TeleportPhysics);
+                PC->SetControlRotation(Facing);
+            }
             P->Eyes->SetRelativeLocation({0,0,66});
             P->Eyes->SetFieldOfView(106);
             P->bCleanView=P->bReduced=false;
@@ -148,6 +161,29 @@ public:
                 Item.Collector,Maps,Maps?Smallest:0,Missing);
             StreamingStart=0.;
             if(Missing) return Fail(TEXT("first-person textures still low resolution"));
+            TInlineComponentArray<UPoseableMeshComponent*> Hands(P);
+            int32 VisibleHands=0,Bound=0;
+            for(auto* Hand:Hands){
+                if(!Hand->IsAttachedTo(P->Eyes) || !Hand->IsVisible() || Hand->bHiddenInGame ||
+                    !(Hand->ComponentHasTag(TEXT("ArenaGrip")) || Hand->ComponentHasTag(TEXT("ArenaSupportGrip")) ||
+                      Hand->ComponentHasTag(TEXT("ArenaPrimeHand")))) continue;
+                ++VisibleHands;
+                const bool Tactical=Item.Form==EForm::Spark || Item.Form==EForm::Wave || Item.Form==EForm::SaltPrism ||
+                    Item.Form==EForm::Fold || Item.Form==EForm::Skip || Item.Form==EForm::Chime || Item.Form==EForm::Reach ||
+                    Item.Form==EForm::M4A1S || Item.Form==EForm::Veil || Item.Form==EForm::Deagle || Item.Form==EForm::Knot;
+                for(const FName Slot:Hand->GetMaterialSlotNames()){
+                    auto* Surface=Hand->GetMaterial(Hand->GetMaterialIndex(Slot));
+                    if(auto* MID=Cast<UMaterialInstanceDynamic>(Surface)) Surface=MID->Parent;
+                    const FString Target=FString::Printf(TEXT("/Game/Rigs/Grip/Surface158/MI_Grip158_%s_%s"),
+                        Tactical?TEXT("Tactical"):TEXT("Field"),*Slot.ToString());
+                    if(!Surface || Surface->GetOutermost()->GetName()!=Target)
+                        return Fail(TEXT("wrong field or tactical grip material"));
+                    ++Bound;
+                }
+            }
+            UE_LOG(LogTemp,Display,TEXT("ARMORY_GRIP item=%s hands=%d bound=%d"),Item.Collector,VisibleHands,Bound);
+            if(Bound!=VisibleHands*7 || (VisibleHands==0)!=(Item.Form==EForm::Sleeve))
+                return Fail(TEXT("incomplete visible glove material overrides"));
         }
         if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil ||
            Item.Form==EForm::Warden || Item.Form==EForm::Kite || Injector)) ||
@@ -205,6 +241,29 @@ public:
             if(Count!=ArenaActionCount(Item.Collector)) return Fail(TEXT("stale or missing motion assembly"));
             if(Arms!=(Item.Form==EForm::Sleeve?1:0)) return Fail(TEXT("stale or missing Lance arm"));
             if(ReferenceViews){
+                if(!LightMode.IsEmpty() && (Frame==2 || (Injector && Frame==13))){
+                    const auto& View=PC->PlayerCameraManager->GetCameraCacheView();
+                    if(PC->GetViewTarget()!=P || !View.bUseFirstPersonParameters ||
+                       !View.Location.Equals(Site+FVector(0,0,66),.2) || !View.Rotation.Equals(Facing,.1) ||
+                       !FMath::IsNearlyEqual(View.FOV,106.f,.1f)) return Fail(TEXT("Spillway camera drift"));
+                    const auto* Sun=S->FindComponentByClass<UDirectionalLightComponent>();
+                    if(!Sun || !Sun->IsVisible() || !Sun->CastShadows || Sun->Intensity<=0)
+                        return Fail(TEXT("Spillway sunlight unavailable"));
+                    const FCollisionQueryParams Params(SCENE_QUERY_STAT(ArmoryLight),false,P);
+                    auto Distance=[&](const FVector& Direction){
+                        FHitResult Hit;
+                        return P->GetWorld()->LineTraceSingleByChannel(Hit,View.Location,View.Location+Direction*2000.,ECC_Visibility,Params)
+                            ?double(Hit.Distance):2000.;
+                    };
+                    const FVector Forward=View.Rotation.Vector();
+                    const double Front=Distance(Forward),Back=Distance(-Forward);
+                    const bool Clear=!P->GetWorld()->LineTraceTestByChannel(View.Location,
+                        View.Location-Sun->GetForwardVector()*2000.,ECC_Visibility,Params);
+                    UE_LOG(LogTemp,Display,TEXT("ARMORY_LIGHT item=%s frame=%d light=%s eye=%s sunClear=%d frontCm=%.1f backCm=%.1f"),
+                        Item.Collector,Frame,*LightMode,*View.Location.ToString(),int32(Clear),Front,Back);
+                    if(Front<1000. || FMath::Abs(Back-36.)>1.) return Fail(TEXT("Spillway channel view obstructed or misplaced"));
+                    if(Clear!=(LightMode==TEXT("Sun"))) return Fail(TEXT("unexpected Spillway sun occlusion"));
+                }
                 if(Frame==2)
                     FScreenshotRequest::RequestScreenshot(Folder/(FPaths::GetCleanFilename(Item.Collector)+TEXT(".png")),false,false);
                 if(Injector && Frame==13){
@@ -217,7 +276,7 @@ public:
         }
         if(++Frame==(ReferenceViews || Clip==INDEX_NONE?19:ClipLength)){
             if(!Moved) return Fail(TEXT("no visible cycle after the shot"));
-            Frame=-14;
+            Frame=LightMode.IsEmpty()?-14:-30;
             Moved=false;
             if(++Cut==Rows.Num()){
                 Test.TestEqual(TEXT("All selected mechanisms cycled on the player rig"),Cut,RailReview || SpecialistReview?Film.Num():int32(EForm::Count)+1);
@@ -794,19 +853,28 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArmoryFilmTest,"ModArena.Gear.ArmoryFilm",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArmoryFilmTest::RunTest(const FString&)
 {
-    FString Dir;
-    if(!FParse::Value(FCommandLine::Get(),TEXT("ArmoryFilm="),Dir)) return true;
+    FString Dir,LightMode;
+    const bool Lighting=FParse::Value(FCommandLine::Get(),TEXT("ArmoryLight="),LightMode);
+    if(!FParse::Value(FCommandLine::Get(),TEXT("ArmoryFilm="),Dir) && !Lighting) return true;
+    if(Lighting && (Dir.IsEmpty() || (LightMode!=TEXT("Sun") && LightMode!=TEXT("Shade")) ||
+        !FParse::Param(FCommandLine::Get(),TEXT("ArmoryReferenceViews")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("RailgunReview")) ||
+        FParse::Param(FCommandLine::Get(),TEXT("SpecialistReview")))){
+        AddError(TEXT("ArmoryLight requires Sun or Shade, ArmoryFilm output and all ArmoryReferenceViews"));
+        return false;
+    }
     UWorld* World=nullptr;
     for(const auto& C:GEngine->GetWorldContexts())
         if(C.World() && C.World()->IsGameWorld() && C.World()->GetNetMode()==NM_Standalone) World=C.World();
     auto* PC=World?World->GetFirstPlayerController():nullptr;
     auto* P=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
     auto* S=World?World->GetGameState<AArenaState>():nullptr;
-    if(!P || !S || !S->FreeRun || S->Layout!="PumpHouse" || !FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"))){
-        AddError(TEXT("Expected offline Pump House practice"));
+    if(!P || !S || !S->FreeRun || S->Layout!=(Lighting?TEXT("Spillway"):TEXT("PumpHouse")) ||
+       !FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen"))){
+        AddError(Lighting?TEXT("Expected offline Spillway practice"):TEXT("Expected offline Pump House practice"));
         return false;
     }
-    ADD_LATENT_AUTOMATION_COMMAND(ArenaArmory::FTake(*this,*P,Dir));
+    ADD_LATENT_AUTOMATION_COMMAND(ArenaArmory::FTake(*this,*P,Dir,LightMode));
     return true;
 }
 #endif

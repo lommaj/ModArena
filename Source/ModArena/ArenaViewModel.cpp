@@ -1540,6 +1540,7 @@ struct FArenaViewModel
             auto* Hand=NewObject<UPoseableMeshComponent>(Hero);
             Hand->ComponentTags.Add(TEXT("ArenaPrimeHand"));
             Hand->SetSkinnedAssetAndUpdate(Skin);
+            ApplyGripSurface(Hand,false);
             Mount(Hand,Body.Get());
             PrimeHand=Hand;
         }
@@ -1651,6 +1652,7 @@ struct FArenaViewModel
     }
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
     TWeakObjectPtr<UMaterialInstanceDynamic> GripSignal;
+    bool bTacticalGrip=false;
     FArenaGripBoneCache GripBones;
     FTransform ClosedIndex=FTransform::Identity;
     int32 LastGripTeam=-2;
@@ -1665,6 +1667,26 @@ struct FArenaViewModel
         return Item==EForm::Spark || Item==EForm::Wave || Item==EForm::SaltPrism ||
             Item==EForm::Fold || Item==EForm::Skip || Item==EForm::Chime ||
             Item==EForm::Reach || Item==EForm::M4A1S || Item==EForm::Veil || Item==EForm::Deagle || Item==EForm::Knot;
+    }
+
+    static void ApplyGripSurface(UPoseableMeshComponent* Hand,bool Tactical)
+    {
+        // Bind a complete kit on equip. Keep the mesh defaults if a slot or package is missing.
+        static constexpr const TCHAR* Labels[]={TEXT("Woven"),TEXT("Rubber"),TEXT("Leather"),
+            TEXT("Ceramic"),TEXT("Binding"),TEXT("Titanium"),TEXT("Signal")};
+        UMaterialInterface* Surfaces[UE_ARRAY_COUNT(Labels)];
+        int32 Slots[UE_ARRAY_COUNT(Labels)];
+        for(int32 i=0;i<UE_ARRAY_COUNT(Labels);++i){
+            const FString Path=FString::Printf(TEXT("/Game/Rigs/Grip/Surface158/MI_Grip158_%s_%s"),
+                Tactical?TEXT("Tactical"):TEXT("Field"),Labels[i]);
+            Slots[i]=Hand->GetMaterialIndex(FName(Labels[i]));
+            Surfaces[i]=LoadObject<UMaterialInterface>(nullptr,*Path);
+            if(Slots[i]==INDEX_NONE || !Surfaces[i]){
+                UE_LOG(LogTemp,Warning,TEXT("GRIP surface unavailable %s on %s"),*Path,*GetNameSafe(Hand->GetSkinnedAsset()));
+                return;
+            }
+        }
+        for(int32 i=0;i<UE_ARRAY_COUNT(Labels);++i) Hand->SetMaterial(Slots[i],Surfaces[i]);
     }
 
     void UpdateGrip(float Flash,bool Stable,bool Reduced)
@@ -1682,10 +1704,10 @@ struct FArenaViewModel
             LastGripForm=Form;
             // Mute the bright sci-fi wristwatch/LED signal bars on Modern Strike firearms
             // so realistic walnut/steel CS guns aren't flanked by glowing neon bracelets.
-            if(TacticalGlove(Form)){
+            if(bTacticalGrip){
                 const FLinearColor TacticalMatte(.055f,.062f,.068f,1.f);
                 GripSignal->SetVectorParameterValue(TEXT("Tint"),TacticalMatte);
-                GripSignal->SetVectorParameterValue(TEXT("Signal"),FLinearColor(.012f,.014f,.016f,1.f));
+                GripSignal->SetVectorParameterValue(TEXT("Signal"),FLinearColor::Black);
                 GripSignal->SetScalarParameterValue(TEXT("Glow"),0.f);
             }else{
                 const FLinearColor TeamSig=ArenaGripPose::TeamSignalColor(Team,LightColor);
@@ -1801,7 +1823,7 @@ struct FArenaViewModel
         };
         // Only the tactical left hand uses recomputed tangents and the
         // low-gloss materials. Never carry its overrides across a kit switch.
-        const bool Tactical=TacticalGlove(Form);
+        const bool Tactical=bTacticalGrip;
         if(!Support.IsValid() || bTacticalSupport!=Tactical){
             const bool Create=!Support.IsValid();
             auto* Hand=Create?NewObject<UPoseableMeshComponent>(Hero):Support.Get();
@@ -1816,6 +1838,7 @@ struct FArenaViewModel
             bTacticalSupport=Tactical;
             Hand->EmptyOverrideMaterials();
             Hand->SetSkinnedAssetAndUpdate(LeftMesh?LeftMesh:Grip->GetSkinnedAsset());
+            ApplyGripSurface(Hand,Tactical);
             SupportBones=FArenaGripBoneCache{};
             SupportBones.InitializeFromMesh(Hand);
             if(Create) Mount(Hand);
@@ -2166,10 +2189,6 @@ struct FArenaViewModel
                 Grip=Make(Glove,Body.Get());
                 GripBones.InitializeFromMesh(Glove);
                 if(GripBones.bValid[3]) ClosedIndex=GripBones.RefCS[3];
-                const int32 SigIdx=Glove->GetMaterialIndex(TEXT("Signal"));
-                if(SigIdx!=INDEX_NONE) GripSignal=Glove->CreateDynamicMaterialInstance(SigIdx);
-                LastGripTeam=-2;
-                LastGripForm=ArenaView::EForm::Count;
                 LastGripStamp=-1.f;
             }else{
                 UE_LOG(LogTemp,Warning,TEXT("GRIP unavailable %s"),GripPath);
@@ -2178,6 +2197,21 @@ struct FArenaViewModel
             Hero->Eyes->SetFirstPersonFieldOfView(76.f);
             Hero->Eyes->SetEnableFirstPersonScale(true);
             Hero->Eyes->SetFirstPersonScale(.309f);
+        }
+        // Relay Spy borrows the Modern Strike knife but keeps the team's field kit.
+        const bool Tactical=TacticalGlove(Form) && !Hero->IsA<ARelayRunner>();
+        if(Grip.IsValid() && (!GripSignal.IsValid() || bTacticalGrip!=Tactical)){
+            bTacticalGrip=Tactical;
+            Grip->EmptyOverrideMaterials();
+            ApplyGripSurface(Grip.Get(),bTacticalGrip);
+            const int32 SigIdx=Grip->GetMaterialIndex(TEXT("Signal"));
+            GripSignal=SigIdx==INDEX_NONE?nullptr:Grip->CreateDynamicMaterialInstance(SigIdx);
+            if(PrimeHand.IsValid() && GripSignal.IsValid()){
+                const int32 PrimeSlot=PrimeHand->GetMaterialIndex(TEXT("Signal"));
+                if(PrimeSlot!=INDEX_NONE) PrimeHand->SetMaterial(PrimeSlot,GripSignal.Get());
+            }
+            LastGripTeam=-2;
+            LastGripForm=ArenaView::EForm::Count;
         }
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
@@ -2940,12 +2974,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // the light behind the rendered heel, on its visible flank.
             const bool Glacier=Model.Form==EForm::Beam;
             const bool Eclipse=Model.Form==EForm::Eclipse;
-            FVector Lamp(-14,-9,14);
-            if(Sleeve || Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
-               Model.Form==EForm::Tide || CircuitTrim ||
-               Model.Form==EForm::Comet || Model.Form==EForm::Vortex || Model.Form==EForm::ImpactHammer ||
-               Model.Form==EForm::Vault || Model.Form==EForm::Chorus || Model.Form==EForm::Translocator ||
-               Model.Form==EForm::Wisp || Model.Form==EForm::Minigun || Model.Form==EForm::Duet){
+            FVector Lamp;
+            {
                 FMinimalViewInfo View;
                 View.Location=FVector::ZeroVector;
                 View.Rotation=FRotator::ZeroRotator;
@@ -2957,7 +2987,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 Lamp=Ready.InverseTransformPosition(View.TransformWorldToFirstPerson(LocalLamp,false));
             }
             Fill->SetRelativeLocation(Lamp);
-            const float Ambient=Sleeve?3.8f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ReadySpill?1.35f+Spill*Energy:3.3f);
+            const float Ambient=Sleeve?3.8f:Glacier?4.2f:Eclipse?3.f+4.f*Energy:
+                Model.Form==EForm::Pulse?2.9f+2.8f*Energy:(ReadySpill?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*SpillPulse);
         }
     }
@@ -3273,6 +3304,15 @@ bool FArenaRelayPrimeTest::RunTest(const FString&)
     auto* Rig=Hero->ViewModel.Get();
     if(!TestTrue(TEXT("Idle Courier supports the fore-end without a prime rig"),
         Rig && !Rig->PrimeProp.IsValid() && Rig->Support.IsValid() && Rig->Support->IsVisible())) return false;
+    auto* FieldSignal=Rig->GripSignal.Get();
+    Hero->RelayRole=Relay::Spy;
+    Hero->RelayWeaponSlot=1;
+    Step();
+    TestTrue(TEXT("Spy knife keeps field materials and the team wrist"),
+        Rig->Form==ArenaCatalog::EForm::Knot && !Rig->bTacticalGrip && FieldSignal && Rig->GripSignal.Get()==FieldSignal);
+    Hero->RelayRole=Relay::Courier;
+    Hero->RelayWeaponSlot=0;
+    Step();
     auto Private=[](const UPrimitiveComponent* Part){
         return Part && Part->IsRegistered() && Part->IsVisible() && Part->bOnlyOwnerSee &&
             !Part->bOwnerNoSee && !Part->IsCollisionEnabled() && !Part->CastShadow &&

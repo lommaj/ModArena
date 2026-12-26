@@ -6,7 +6,9 @@ param(
     [Parameter(Mandatory, Position=0)][Alias('Folder','Path')][string]$Directory,
     [string]$Checklist = (Join-Path $PSScriptRoot '../Planning/Weapons158.csv'),
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$ExpectedVersion = '1.5.8',
-    [switch]$RequireTextureEvidence
+    [switch]$RequireTextureEvidence,
+    [switch]$RequireGripEvidence,
+    [ValidateSet('Sun','Shade')][string]$Light
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -42,50 +44,106 @@ if (!$versions.Count -or @($versions | Where-Object { $_.Groups[1].Value -cne $E
     throw "Game.log must identify project version $ExpectedVersion before the capture."
 }
 $run = $log.Substring($begin, $end - $begin)
-$pattern = '(?m)^\[([\d.:-]+)\].*?Tracing Screenshot "(SM_\w+)" taken with size: (\d+) x (\d+)'
-$captures = [regex]::Matches($run, $pattern)
-if ($RequireTextureEvidence) {
-    # PT75 introduced residency logs. These nine legacy material sets include
-    # 512px maps. Limit the exception to the original mesh names so replacements
-    # inherit the standard 2048px minimum.
-    $legacy = 'SM_Tide','SM_Nova','SM_Loop','SM_Needle','SM_Nexus','SM_Crown','SM_Spark','SM_Wave','SM_SaltPrism'
-    $lines = [regex]::Matches($run, '(?m)^[^\n]*\bARMORY_TEXTURES\b[^\n]*')
-    if ($lines.Count -ne $meshes.Count -or $captures.Count -ne $meshes.Count) {
-        throw "Expected $($meshes.Count) texture records and captures in ArmoryFilm, found $($lines.Count) and $($captures.Count)."
+$pattern = '(?m)^\[([\d.:-]+)\].*?Tracing Screenshot "(SM_\w+|Treatment)" taken with size: (\d+) x (\d+)'
+$photos = [regex]::Matches($run, $pattern)
+$captures = @($photos | Where-Object { $_.Groups[2].Value -cne 'Treatment' })
+if (!$Light) { $photos = $captures }
+if ($RequireTextureEvidence -or $RequireGripEvidence -or $Light) {
+    if ($captures.Count -ne $meshes.Count) { throw "Expected $($meshes.Count) collector captures in ArmoryFilm" }
+    $formats = [ordered]@{}
+    if ($RequireTextureEvidence) {
+        # PT75 introduced residency logs. Only these original nine legacy sets include 512px maps.
+        $legacy = 'SM_Tide','SM_Nova','SM_Loop','SM_Needle','SM_Nexus','SM_Crown','SM_Spark','SM_Wave','SM_SaltPrism'
+        $formats.ARMORY_TEXTURES = 'maps=(\d+) minWidth=(\d+) incomplete=(\d+)'
     }
+    if ($RequireGripEvidence) {
+        # At rest Flux and Duet are singles. Lance has a dedicated arm mesh instead of a poseable glove.
+        $singles = 'SM_Flux158','SM_Duet158','SM_Translocator158','SM_Tranquilizer158','SM_RailPistol158',
+                   'SM_Spark','SM_Knot158','SM_Veil158','SM_Deagle158','SM_Wrench158'
+        $formats.ARMORY_GRIP = 'hands=(\d+) bound=(\d+)'
+        $gloves = 0
+    }
+    if ($Light) {
+        $command = $commands[0].Value
+        $modes = [regex]::Matches($command, '(?i)\s-ArmoryLight=(\S+)')
+        if ($modes.Count -ne 1 -or $modes[0].Groups[1].Value -ine $Light -or
+            $command -notmatch '\?Arena=Spillway(?=\?|\s|$)' -or $command -notmatch '\?Practice=1(?=\?|\s|$)') {
+            throw "Expected a single -ArmoryLight=$Light invocation in Spillway practice"
+        }
+        # The Injector takes a second photograph on frame 13 without changing the weapon or grip.
+        if ($photos.Count -ne $captures.Count + 1) { throw 'Expected one extra Treatment detail capture' }
+        $site = if ($Light -eq 'Sun') { 'light=Sun eye=X=0.000 Y=768.000 Z=156.000 sunClear=1' }
+                else { 'light=Shade eye=X=360.000 Y=1324.500 Z=156.000 sunClear=0' }
+        $formats.ARMORY_LIGHT = 'frame=(2|13) ' + [regex]::Escape($site) + ' frontCm=(\d+\.\d) backCm=(\d+\.\d)'
+    }
+    # Read just the requested markers in emission order. Every record must be
+    # between its preceding and current photo, in both log order and UTC time.
+    $lines = [regex]::Matches($run, '(?m)^[^\n]*\b(?:' + ($formats.Keys -join '|') + ')\b[^\n]*')
+    $expected = $meshes.Count * $formats.Count + [int][bool]$Light
+    if ($lines.Count -ne $expected) { throw "Expected $expected ArmoryFilm evidence records, found $($lines.Count)." }
     $clock = '\[(\d{4}\.\d{2}\.\d{2}-\d{2}\.\d{2}\.\d{2}:\d{3})\]'
-    $format = '^' + $clock + '\[ *\d+\]LogTemp: Display: ' +
-              'ARMORY_TEXTURES item=(/Game/\S+) maps=(\d+) minWidth=(\d+) incomplete=(\d+)\r*$'
-    $previous = -1
+    $prefix = '^' + $clock + '\[ *\d+\]LogTemp: Display: '
     $previousStamp = [regex]::Match($preamble, '(?m)^' + $clock + '[^\r\n]*\z').Groups[1].Value
     if (!$previousStamp) { throw 'Missing ArmoryFilm start timestamp' }
-    for ($i=0; $i -lt $lines.Count; ++$i) {
-        $line = $lines[$i]
-        $photo = $captures[$i]
+    $previous = -1
+    $previousName = ''
+    $i = 0
+    foreach ($photo in $photos) {
         $name = $photo.Groups[2].Value
-        $record = [regex]::Match($line.Value, $format)
-        if (!$record.Success) { throw "Malformed texture record before $name" }
-        $stamp, $mesh, $count, $width, $incomplete = $record.Groups[1..5].Value
-        [void][datetime]::ParseExact($stamp, 'yyyy.MM.dd-HH.mm.ss:fff', [cultureinfo]::InvariantCulture)
-        if ($mesh -cnotin $meshes -or (Split-Path $mesh -Leaf) -cne $name) {
-            throw "Texture record for $mesh does not match the expected $name capture"
-        }
-        # Require exactly one record between the preceding photo and this one,
-        # even if an old line was copied forward with its original timestamp.
-        if ($line.Index -le $previous -or $line.Index -ge $photo.Index -or
-            [string]::CompareOrdinal($stamp, $previousStamp) -lt 0 -or
-            [string]::CompareOrdinal($stamp, $photo.Groups[1].Value) -gt 0) {
-            throw "Out-of-order texture record for $name"
+        $detail = $name -ceq 'Treatment'
+        if ($detail -and $previousName -cne 'SM_Injector158') { throw 'Treatment must immediately follow the Injector' }
+        $collector = if ($detail) { $previousName } else { $name }
+        foreach ($tag in $formats.Keys) {
+            if ($detail -and $tag -cne 'ARMORY_LIGHT') { continue }
+            $line = $lines[$i++]
+            $format = $prefix + $tag + ' item=(/Game/\S+) ' + $formats[$tag] + '\r*$'
+            $record = [regex]::Match($line.Value, $format)
+            if (!$record.Success) { throw "Missing or malformed $tag record before $name" }
+            $stamp, $mesh = $record.Groups[1..2].Value
+            [void][datetime]::ParseExact($stamp, 'yyyy.MM.dd-HH.mm.ss:fff', [cultureinfo]::InvariantCulture)
+            if ($mesh -cnotin $meshes -or (Split-Path $mesh -Leaf) -cne $collector) {
+                throw "$tag record for $mesh does not match the expected $name capture"
+            }
+            if ($line.Index -le $previous -or $line.Index -ge $photo.Index -or
+                [string]::CompareOrdinal($stamp, $previousStamp) -lt 0 -or
+                [string]::CompareOrdinal($stamp, $photo.Groups[1].Value) -gt 0) {
+                throw "Out-of-order $tag record for $name"
+            }
+            $previousStamp = $stamp
+            switch ($tag) {
+                ARMORY_TEXTURES {
+                    $count, $width, $incomplete = $record.Groups[3..5].Value
+                    $minimum = if ($name -cin $legacy) { 512 } else { 2048 }
+                    # Current bakes each use one base color, normal, packed ORM and emissive map.
+                    # Shared legacy sets use several tiled materials with repeated bindings.
+                    $validCount = if ($name -cin $legacy) { [int]$count -ge 4 } else { [int]$count -eq 4 }
+                    if (!$validCount -or [int]$incomplete -ne 0 -or [int]$width -lt $minimum) {
+                        throw "Incomplete texture evidence for $name (maps=$count minWidth=$width incomplete=$incomplete)"
+                    }
+                    if ($name -ceq 'SM_LanceSleeve' -and ([int]$count -ne 4 -or [int]$width -ne 4096)) {
+                        throw 'Lance requires four resident maps at 4096px'
+                    }
+                }
+                ARMORY_GRIP {
+                    $hands, $bound = $record.Groups[3..4].Value
+                    $required = if ($name -ceq 'SM_LanceSleeve') { 0 } elseif ($name -cin $singles) { 1 } else { 2 }
+                    if ([int]$hands -ne $required -or [int]$bound -ne 7 * $required) {
+                        throw "Expected $required visible gloves with seven bindings each for $name (hands=$hands bound=$bound)"
+                    }
+                    $gloves += $required
+                }
+                ARMORY_LIGHT {
+                    $frame, $front, $back = $record.Groups[3..5].Value
+                    if (($frame -eq '13') -ne $detail -or [double]$front -lt 1000 -or [double]$front -gt 2000 -or
+                        [math]::Abs([double]$back - 36) -gt 1) {
+                        throw "Incorrect $Light sample for $name (frame=$frame frontCm=$front backCm=$back)"
+                    }
+                }
+            }
         }
         $previous = $photo.Index
+        $previousName = $name
         $previousStamp = $photo.Groups[1].Value
-        $minimum = if ($name -cin $legacy) { 512 } else { 2048 }
-        if ([int]$count -lt 1 -or [int]$incomplete -ne 0 -or [int]$width -lt $minimum) {
-            throw "Incomplete texture evidence for $name (maps=$count minWidth=$width incomplete=$incomplete)"
-        }
-        if ($name -ceq 'SM_LanceSleeve' -and ([int]$count -ne 4 -or [int]$width -ne 4096)) {
-            throw 'Lance requires four resident maps at 4096px'
-        }
     }
 }
 $files = @(Get-ChildItem -LiteralPath $Directory -File -Filter '*.png' -Force)
@@ -164,12 +222,16 @@ function Get-ArmoryPixelDigest([string]$File, [int]$Width, [int]$Height) {
 foreach ($file in $files) {
     if ($names -cnotcontains $file.BaseName) { $problems.Add("Unexpected PNG $($file.Name)") }
 }
-foreach ($capture in $captures) {
+foreach ($capture in $photos) {
     $stamp, $name, $width, $height = $capture.Groups[1..4].Value
-    if ($names -cnotcontains $name) { $problems.Add("Unexpected logged capture $name"); continue }
+    if ($name -ceq 'Treatment') {
+        $file = Get-Item -LiteralPath (Join-Path $Directory 'Details/Treatment.png') -ErrorAction SilentlyContinue
+    } else {
+        if ($names -cnotcontains $name) { $problems.Add("Unexpected logged capture $name"); continue }
+        $file = $files | Where-Object BaseName -ceq $name
+    }
     if ($seen.ContainsKey($name)) { $problems.Add("Duplicate logged capture $name"); continue }
     $seen[$name] = $true
-    $file = $files | Where-Object BaseName -ceq $name
     if (!$file) { $problems.Add("Missing $name.png"); continue }
     $utc = [datetime]::ParseExact($stamp, 'yyyy.MM.dd-HH.mm.ss:fff', [cultureinfo]::InvariantCulture,
         [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
@@ -191,7 +253,13 @@ foreach ($name in $names) {
 }
 if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
 if ($RequireTextureEvidence) {
-    "PASS $($lines.Count) collector texture records paired with captures. Lance reports four 4096px maps."
+    "PASS $($captures.Count) collector texture records paired with captures. Lance reports four 4096px maps."
 }
-"PASS ArmoryFilm v$ExpectedVersion recorded $($images.Count) distinct decoded PNGs for $($assemblies.Count) assemblies in $Directory."
+if ($RequireGripEvidence) {
+    "PASS $($captures.Count) grip records with $gloves visible gloves and $($gloves * 7) material bindings."
+}
+if ($Light) {
+    "PASS $($photos.Count) Spillway $Light camera and sunlight records including the Injector treatment detail."
+}
+"PASS ArmoryFilm v$ExpectedVersion recorded $($captures.Count) distinct decoded PNGs for $($assemblies.Count) assemblies in $Directory."
 "Pulse uses $pulse, Lance uses SM_LanceSleeve and Glacier uses SM_Glacier158. This checks reference captures only. Gameplay, mode-specific effects and player approval require separate evidence."

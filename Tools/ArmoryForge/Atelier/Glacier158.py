@@ -17,6 +17,7 @@ import numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Glacier158'
@@ -114,21 +115,22 @@ def scuff(mat, exposed):
 
 def palette():
     forge.MAT_DEFS.update({
-        'Ivory': ((.91,.86,.78),.13,.26,.51,(.43,.4,.36),2.9,(1,4,3),(0,0,0),0,.06,'paint'),
-        'Porcelain': ((.82,.77,.71),.26,.32,.55,(.36,.34,.33),2.3,(1,4,3),(0,0,0),0,.05,'paint'),
+        'Ivory': ((.89,.795,.68),.18,.32,.52,(.38,.34,.31),2.9,(1,4,3),(0,0,0),0,.06,'paint'),
+        'Porcelain': ((.69,.605,.52),.26,.34,.55,(.32,.29,.25),2.3,(1,4,3),(0,0,0),0,.05,'paint'),
         'Carbon': ((.16,.17,.19),.52,.28,.44,(.49,.51,.55),3,(1,5,3),(0,0,0),0,.07,'cast'),
         'Basalt': ((.22,.25,.29),.74,.23,.42,(.55,.6,.65),2,(1,9,2),(0,0,0),0,.07,'metal'),
         'BrushedEdge': ((.51,.56,.61),.68,.34,.53,(.81,.84,.87),2,(1,14,2),(0,0,0),0,.072,'metal'),
-        'CarbonHeel': ((.29,.31,.34),.27,.41,.62,(.46,.5,.54),3,(1,6,2),(0,0,0),0,.071,'cast'),
+        'CarbonHeel': ((.19,.18,.175),.53,.38,.57,(.53,.51,.49),3,(1,6,2),(0,0,0),0,.071,'cast'),
         'Seal': ((.065,.081,.102),.12,.41,.58,(.15,.16,.17),4,(1,3,2),(0,0,0),0,.05,'grip'),
         'Petrol': ((.082,.31,.406),.23,.26,.37,(.34,.61,.72),1,(1,1,1),(0,0,0),0,.005,'glass'),
     })
+    forge.MAT_DEFS['IvoryCheek'] = forge.MAT_DEFS['Ivory']
     mats = forge.build_procedural_materials(GLOW, 3)
-    scuff(mats['Ivory'], (.052,.041,.037))
-    scuff(mats['Basalt'], (.44,.49,.58))
-    scuff(mats['Carbon'], (.18,.2,.22))
-    scuff(mats['CarbonHeel'], (.22,.26,.31))
-    scuff(mats['BrushedEdge'], (.49,.55,.62))
+    finish(mats['IvoryCheek'],enamel=True,span=34.,offset=(.62,.17,.52))
+    finish(mats['Ivory'],enamel=True,span=23.,seams=(-5.6,19.68,32.26,42.45,52.12))
+    finish(mats['Porcelain'],enamel=True,span=17.,amount=.72)
+    for m in ('Basalt','Carbon','CarbonHeel','BrushedEdge'):
+        finish(mats[m],span=19.,amount=.93)
     nt = mats['Petrol'].node_tree
     def node(kind, xy):
         n = nt.nodes.new('ShaderNode'+kind)
@@ -192,7 +194,7 @@ def cheek(b, s):
             bm.faces.new((layers[0][j],layers[0][k],layers[1][k],layers[1][j]))
         base += len(loop)
     start = len(b.f)
-    b.add_bm(bm, 'Ivory', .13, 2)
+    b.add_bm(bm, 'IvoryCheek', .13, 2)
     # Color the walls inside each hole as well as the backstop. At the
     # glancing player angle the rear wall occludes most of the backstop.
     for i in range(start, len(b.f)):
@@ -281,7 +283,7 @@ def scales(b, a):
     for y in (-2.65,2.65):
         b.box(24.04,y,3.648,16.22,.68,.16,'Gunmetal',.045)
     shell(a, [(16.8,4.08,3.86,5.16,.4),(31.21,4.26,3.86,5.16,.42),
-              (32.14,4.23,3.86,4.83,.32)],'Ivory',.12)
+              (32.14,4.23,3.86,4.83,.32)],'Porcelain',.12)
     for y in (-3.7,3.7):
         a.box(23.6,y,3.87,13.26,.54,.14,'DarkSteel',.055)
     for x, end, height, mat in ((32.39,42.34,5.19,'Ivory'), (42.56,52.12,5.03,'Ivory'),
