@@ -8,15 +8,16 @@ $text=Get-Content -LiteralPath $Log -Raw
 if($text -match 'LogTemp: Error:|Fatal error:|Ensure condition failed|ROOK skipped|Result=\{Fail'){
     throw "Error in $Log"
 }
-foreach($check in 'INVENTORY denied key=0 reason=Attackers only credits=4 kit=0',
-                  'INVENTORY denied key=8 reason=Defenders only credits=4 kit=0',
-                  'INVENTORY armor key=4 kit=1 credits=0 armor=25',
+foreach($check in 'INVENTORY denied key=8 reason=Attackers only credits=6000 kit=0',
+                  'INVENTORY denied key=7 reason=Defenders only credits=6000 kit=0',
+                  'INVENTORY armor key=9 kit=1 credits=2650 armor=100',
                   'INVENTORY restored action=pulse','INVENTORY passed kits=9 live=18 base=1'){
     if(!$text.Contains($check)){throw "Missing $check in $Log"}
 }
 $kits='spark','wave','saltprism','skip','reach','fold','chime','knot','veil'
-$keys='One','Two','Three','Five','Six','Seven','Eight','Nine','Zero'
-$balances=4,2,0,3,1,1,1,3,2
+# Spark is equipped after purchasing Wave. Knot occupies the permanent third slot.
+$keys='Two','Two','Three','Four','Five','Six','Seven','Three','Eight'
+$balances=3300,3300,1250,4750,2700,4200,2900,6000,5300
 $expected=foreach($i in 0..8){
     $name=$kits[$i]
     $spent=[int]($name -in 'chime','veil')

@@ -374,6 +374,11 @@ void ASaltGrenade::Tick(float Dt)
 #if !UE_BUILD_SHIPPING
 void ASaltGrenade::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if(bReportedBurst && Payload==SaltThrows::Molotov && FParse::Param(FCommandLine::Get(),TEXT("SaltMolotovProof"))){
+        if(const auto* State=GetWorld()->GetGameState<AArenaState>())
+            UE_LOG(LogTemp,Display,TEXT("SALT fire clear time=%.5f age=%.5f destroyed=%d"),BurstAt,
+                State->GetServerWorldTimeSeconds()-BurstAt,int32(Reason==EEndPlayReason::Destroyed));
+    }
     if(bReportedBurst && Payload==SaltThrows::Smoke){
         if(const auto* State=GetWorld()->GetGameState<AArenaState>())
             UE_LOG(LogTemp,Display,TEXT("SALT smoke clear time=%.5f age=%.5f"),BurstAt,State->GetServerWorldTimeSeconds()-BurstAt);

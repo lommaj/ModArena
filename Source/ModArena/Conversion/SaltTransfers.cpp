@@ -144,6 +144,74 @@ void ASaltRunState::OnRep_DefusalNet()
     }
 }
 
+void ASaltRunner::UpdateDefuseKit(const ASaltRunState* State)
+{
+    const auto* PC=Cast<APlayerController>(GetController());
+    const auto* Card=Scorecard();
+    const auto* Core=State?State->CoreModel.Get():nullptr;
+    // The public core reports who is holding. Kit ownership stays private,
+    // including on a listen server where the host knows every inventory.
+    const bool Active=bHasDefuseKit && Health>0 && !bMenu && !bFrontTravel && !bBuyMenuOpen &&
+        PC && PC->IsLocalController() && PC->GetPawn()==this && PC->GetViewTarget()==this &&
+        State && !State->bLobbyOpen && State->ReconnectUntil<=0 && State->Winner<0 && State->Flow.Phase=="Live" &&
+        State->DefusalNet.bEnabled && State->DefusalNet.Phase==uint8(ESaltCorePhase::Defusing) &&
+        State->DefusalNet.DefuserId>=0 && Card && Card->GetPlayerId()==State->DefusalNet.DefuserId &&
+        !Card->IsOnlyASpectator() && Card->Team==1-State->Attacking &&
+        IsValid(Core) && Core->IsVisible() && Core->GetStaticMesh();
+    if(Active && DefuseKitSite.IsSet() && DefuseKitSite.GetValue().Equals(Core->GetComponentLocation(),.1)) return;
+    if(IsValid(DefuseKitModel)) DefuseKitModel->DestroyComponent();
+    DefuseKitModel=nullptr;
+    DefuseKitSite.Reset();
+    if(!Active) return;
+
+    // Pick once per hold. The pouch stays on the level as the defender
+    // turns or steps around it. Never substitute a screen-space prop.
+    const FVector Site=Core->GetComponentLocation();
+    DefuseKitSite=Site;
+    auto* Pouch=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Salt/Props/SM_Salt_DefuseKit"));
+    if(!Pouch) return;
+    const FBox Box=Pouch->GetBoundingBox();
+    const FVector Half=Box.GetExtent();
+    const FVector CoreHalf=Core->GetStaticMesh()->GetBoundingBox().GetExtent()*Core->GetComponentScale();
+    const double Radius=CoreHalf.Size2D()+Half.Size2D()+2.;
+    const FRotator Facing(0.,PC->GetControlRotation().Yaw,0.);
+    const FVector Left=Facing.RotateVector(-FVector::RightVector);
+    const FVector Ahead=Facing.Vector();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(SaltKitSupport),false);
+    for(TActorIterator<AArenaRunner> It(GetWorld());It;++It) Query.AddIgnoredActor(*It);
+    for(const FVector& Direction:{Left,-Left,Ahead,-Ahead}){
+        const FVector Base=Site+Direction*Radius;
+        const auto Supported=[&](FVector Point){
+            FHitResult Hit;
+            const FVector Lift(0,0,3);
+            return GetWorld()->LineTraceSingleByChannel(Hit,Point+Lift,Point-Lift,ECC_Visibility,Query) &&
+                Hit.ImpactNormal.Z>.99 && FMath::Abs(Hit.ImpactPoint.Z-Base.Z)<.2;
+        };
+        const FVector X=Ahead*Half.X,Y=Left*Half.Y;
+        if(!Supported(Base) || !Supported(Base+X+Y) || !Supported(Base+X-Y) ||
+           !Supported(Base-X+Y) || !Supported(Base-X-Y)) continue;
+        const FVector Center=Base+FVector(0,0,Half.Z+.25);
+        if(GetWorld()->OverlapBlockingTestByChannel(Center,Facing.Quaternion(),ECC_Visibility,
+            FCollisionShape::MakeBox(Half),Query)) continue;
+
+        DefuseKitModel=NewObject<UStaticMeshComponent>(this);
+        DefuseKitModel->SetMobility(EComponentMobility::Movable);
+        DefuseKitModel->SetStaticMesh(Pouch);
+        DefuseKitModel->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        DefuseKitModel->SetGenerateOverlapEvents(false);
+        DefuseKitModel->SetCanEverAffectNavigation(false);
+        DefuseKitModel->SetOnlyOwnerSee(true);
+        DefuseKitModel->SetHiddenInSceneCapture(true);
+        DefuseKitModel->SetCastShadow(false);
+        DefuseKitModel->SetVisibleInRayTracing(false);
+        DefuseKitModel->SetAffectDistanceFieldLighting(false);
+        DefuseKitModel->SetAffectDynamicIndirectLighting(false);
+        DefuseKitModel->SetWorldLocationAndRotation(Base-Facing.RotateVector(FVector(Box.GetCenter().X,Box.GetCenter().Y,Box.Min.Z)),Facing);
+        DefuseKitModel->RegisterComponent();
+        return;
+    }
+}
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Components/BoxComponent.h"
@@ -216,6 +284,91 @@ bool FSaltCoreArtTest::RunTest(const FString&)
         TestTrue(TEXT("Hide inactive objective"),!Body->IsVisible() && !Light->IsVisible());
     }
     return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSaltDefuseKitArtTest,"ModArena.Gear.DefuseKit",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FSaltDefuseKitArtTest::RunTest(const FString&)
+{
+    if(!FApp::CanEverRender() || GUsingNullRHI){
+        AddWarning(TEXT("Defuse kit visual test requires a rendering client"));
+        return true;
+    }
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Kit presentation world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ASaltRunState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<ASaltRunner>(FVector(240,310,140),FRotator::ZeroRotator);
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    if(!TestTrue(TEXT("Kit viewer"),State && PC && Viewer && Card)) return false;
+    World->SetGameState(State);
+    State->Flow.Phase="Live";
+    State->Attacking=0;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    PC->SetControlRotation(FRotator::ZeroRotator);
+    Card->SetPlayerId(20);
+    Card->Team=1;
+    Viewer->SetPlayerState(Card);
+    Viewer->Health=100;
+    auto* Floor=NewObject<UBoxComponent>(State);
+    Floor->SetBoxExtent(FVector(160,100,10));
+    Floor->SetWorldLocation(FVector(340,310,32));
+    Floor->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Floor->SetCollisionResponseToAllChannels(ECR_Block);
+    Floor->RegisterComponent();
+    auto& Net=State->DefusalNet;
+    Net.bEnabled=true;
+    Net.CoreLocation=FVector(340,310,130);
+    Net.FuseRemaining=28.f;
+    using E=ESaltCorePhase;
+    const auto Show=[&](E Phase,int32 Id=20){
+        Net.Phase=uint8(Phase);
+        Net.DefuserId=Id;
+        State->OnRep_DefusalNet();
+        Viewer->UpdateDefuseKit(State);
+        return Viewer->DefuseKitModel.Get();
+    };
+    TestNull(TEXT("Standard defuse has no pouch"),Show(E::Defusing));
+    Viewer->bHasDefuseKit=true;
+    TestNull(TEXT("Purchase alone does not reveal a kit"),Show(E::Planted));
+    auto* Bag=Show(E::Defusing);
+    if(!TestTrue(TEXT("Private stock PBR pouch"),Bag && Bag->IsRegistered() && Bag->IsVisible() &&
+        Bag->GetOwner()==Viewer && Bag->bOnlyOwnerSee && !Bag->GetIsReplicated() &&
+        !Bag->IsCollisionEnabled() && !Bag->GetGenerateOverlapEvents() && !Bag->CastShadow &&
+        Bag->GetStaticMesh() && Bag->GetStaticMesh()->GetName()==TEXT("SM_Salt_DefuseKit") &&
+        Bag->GetMaterial(0) && Bag->GetMaterial(0)->GetName()==TEXT("MI_Salt_DefuseKit"))) return false;
+    const auto Pose=Bag->GetComponentTransform();
+    const auto Bounds=Bag->GetStaticMesh()->GetBoundingBox().TransformBy(Pose);
+    TestTrue(TEXT("Grounded left of core on raised deck"),FMath::IsNearlyEqual(Bounds.Min.Z,42.,.01) &&
+        Bounds.Max.Y<310.-7.02*1.15 && Bounds.Min.Y>210.);
+    PC->SetControlRotation(FRotator(-35,80,0));
+    Viewer->bReduced=true;
+    TestTrue(TEXT("Turning and reduced FX keep the same resting pose"),
+        Show(E::Defusing)==Bag && Bag->GetComponentTransform().Equals(Pose,.001));
+    TestTrue(TEXT("Handoff destroys the old component"),!Show(E::Defusing,21) && !IsValid(Bag));
+    TestNotNull(TEXT("Return to owner"),Show(E::Defusing));
+    TestNull(TEXT("Release clears kit"),Show(E::Planted));
+    Card->Team=0;
+    TestNull(TEXT("Attacker never gets a kit model"),Show(E::Defusing));
+    Card->Team=1;
+    PC->SetViewTarget(State);
+    TestNull(TEXT("Alternate camera hides kit"),Show(E::Defusing));
+    PC->SetViewTarget(Viewer);
+    TestNotNull(TEXT("Resume owner view"),Show(E::Defusing));
+    Viewer->Health=0;
+    TestNull(TEXT("Death clears kit before state update"),Show(E::Defusing));
+    Viewer->Health=100;
+    for(auto End:{E::Defused,E::Detonated,E::Carried}){
+        TestNotNull(TEXT("New active defuse"),Show(E::Defusing));
+        TestNull(TEXT("Resolved or reset"),Show(End));
+    }
+    Floor->SetBoxExtent(FVector(16,12,10));
+    TestNull(TEXT("No floating kit on a narrow ledge"),Show(E::Defusing));
+    return !HasAnyErrors();
 }
 #endif
 

@@ -664,6 +664,8 @@ void ASaltRunner::Tick(float Dt)
     Super::Tick(Dt);
     auto* PC=Cast<APlayerController>(GetController());
     auto* State=GetWorld()->GetGameState<ASaltRunState>();
+    // Ownership and view changes can arrive separately from the core update.
+    if(bHasDefuseKit || DefuseKitSite.IsSet()) UpdateDefuseKit(State);
 #if !UE_BUILD_SHIPPING
     if(State && State->Ready && PC && PC->IsLocalController() && GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("NetProof")) &&
        FParse::Param(FCommandLine::Get(),TEXT("SaltReloadProof"))) ObserveReloadProof(State,Dt);

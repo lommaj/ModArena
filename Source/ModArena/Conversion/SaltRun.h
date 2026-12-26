@@ -203,6 +203,12 @@ public:
     virtual bool DismissConversionOverlay(APlayerController* PC) override { if(!bBuyMenuOpen || !PC) return false; DismissBuyMenu(*PC); return true; }
 private:
     friend class ASaltHUD;
+#if WITH_DEV_AUTOMATION_TESTS
+    friend class FSaltDefuseKitArtTest;
+#endif
+    void UpdateDefuseKit(const ASaltRunState* State);
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> DefuseKitModel;
+    TOptional<FVector> DefuseKitSite;
 #if !UE_BUILD_SHIPPING
     void ObserveReloadProof(ASaltRunState* State,float Dt);
     double BladeReadyAt=-1.;
@@ -252,6 +258,7 @@ class ASaltRunMode : public AArenaMode
     friend class FSaltSeriesTest;
     friend class FSaltRangeSession;
     friend class FSaltEquipmentSession;
+    friend class FSaltDefuseKitSession;
 #endif
 public:
     ASaltRunMode();

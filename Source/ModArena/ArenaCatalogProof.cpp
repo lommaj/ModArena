@@ -33,7 +33,7 @@ static const FCase Route[]={
 // slot 2 (equipped via EKeys::Three outside the buy menu).
 struct FOrder { FKey Key; const TCHAR* Action; const TCHAR* Mesh; int32 Cost; };
 static const FOrder Orders[]={
-    {EKeys::One,TEXT("spark"),TEXT("Spark"),0},
+    {EKeys::Two,TEXT("spark"),TEXT("Spark"),0},
     {EKeys::Two,TEXT("wave"),TEXT("Wave"),2700},
     {EKeys::Three,TEXT("saltprism"),TEXT("SaltPrism"),4750},
     {EKeys::Four,TEXT("skip"),TEXT("Skip158"),1250},
@@ -44,7 +44,7 @@ static const FOrder Orders[]={
     {EKeys::Eight,TEXT("veil"),TEXT("Veil158"),700}
 };
 enum class EStep { Setup, Browse, Activate, Launch, Inspect, Cycle, Switch, Upgrade, Support, LiveSalt,
-    PrepOrder, CheckOrder, CheckArmor, ClosedShop, ReopenBuy, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done };
+    PrepOrder, CheckOrder, CheckArmor, ClosedShop, ReopenBuy, Primary, Alternate, Raised, Lowered, ConfirmAlternate, Pause, Leave, Return, Done, LiveSlot };
 
 void Tick(AArenaState& S,float Dt)
 {
@@ -77,7 +77,7 @@ void Tick(AArenaState& S,float Dt)
         FPlatformMisc::RequestExit(false);
     };
     const bool ActionStep=Step==EStep::Primary || Step==EStep::Alternate || Step==EStep::ConfirmAlternate;
-    if((Age+=Dt)>(Step==EStep::LiveSalt?28.f:ActionStep?4.f:14.f)) return Fail(TEXT("timeout"));
+    if((Age+=Dt)>((Step==EStep::LiveSalt || Step==EStep::LiveSlot)?28.f:ActionStep?4.f:14.f)) return Fail(TEXT("timeout"));
     if(!P || P->bFrontTravel || !P->Scorecard()) return;
     auto Input=[&](FKey Key,bool Press){
         PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),Key,
@@ -193,10 +193,10 @@ void Tick(AArenaState& S,float Dt)
                 BuyAgain(ShopIndex==6?EKeys::Eight:EKeys::Seven,EStep::PrepOrder);
                 break;
             }
-            // Knot (Kit 7) is always owned free in slot 2; close buy menu and equip slot 2.
+            // Knot is permanently owned. Slot commands are only accepted in Live.
             if(ShopIndex==7){
-                if(Salt->bBuyMenuOpen){PendingBuyKey=EKeys::Three; AfterReopen=EStep::CheckOrder; Press(EKeys::B); Go(EStep::ReopenBuy);}
-                else{Press(EKeys::Three); Go(EStep::CheckOrder);}
+                if(Salt->bBuyMenuOpen) Press(EKeys::B);
+                Go(EStep::LiveSlot);
                 break;
             }
             // Ensure slot 1 (key 2 outside buy menu) selects Spark while keeping Wave in primary slot 0.
@@ -267,8 +267,7 @@ void Tick(AArenaState& S,float Dt)
         if(!ShopIndex){
             if(Salt->Kit!=1 || Salt->Credits!=6000-SaltShop::DollarCost(1) || Salt->Armor || !CheckItem(TEXT("wave")))
                 return Fail(TEXT("pre-order Wave"));
-            // Wave purchase auto-closed the buy menu; press slot key 2 to equip Spark in slot 1.
-            Press(EKeys::Two);Go(EStep::CheckOrder);break;
+            Go(EStep::LiveSlot);break;
         }else{
             const TCHAR* Reason=ShopIndex==6?TEXT("Attackers only"):TEXT("Defenders only");
             if(Salt->Kit || Salt->Credits!=6000 || Salt->Armor || Salt->ShopNotice!=Reason || !CheckItem(TEXT("spark"),false))
@@ -276,10 +275,15 @@ void Tick(AArenaState& S,float Dt)
             UE_LOG(LogTemp,Display,TEXT("INVENTORY denied key=%d reason=%s credits=6000 kit=0"),ShopIndex==6?8:7,Reason);
         }
         BuyAgain(Orders[ShopIndex].Key,EStep::CheckOrder);break;
+    case EStep::LiveSlot:
+        if(!Salt || S.Flow.Phase!="Live" || Salt->bBuyMenuOpen || PC->bShowMouseCursor || PC->GetViewTarget()!=P) return;
+        Press(Orders[ShopIndex].Key);Go(EStep::CheckOrder);break;
     case EStep::CheckOrder:{
+        if(Age<.22f) return;
         const auto& Order=Orders[ShopIndex];
         const int32 ExpectedCredits=ShopIndex==0?6000-SaltShop::DollarCost(1):6000-SaltShop::DollarCost(ShopIndex);
-        if(!Salt || S.Flow.Phase!="Buy" || Salt->Kit!=ShopIndex || Salt->Credits!=ExpectedCredits ||
+        const FName ExpectedPhase=ShopIndex==0 || ShopIndex==7?TEXT("Live"):TEXT("Buy");
+        if(!Salt || S.Flow.Phase!=ExpectedPhase || Salt->Kit!=ShopIndex || Salt->Credits!=ExpectedCredits ||
            Salt->Armor || !Salt->ShopNotice.IsEmpty() || !CheckItem(Order.Action)) return Fail(TEXT("purchase or model"));
         if(ShopIndex==0 && (Salt->ActiveSlot!=1 || Salt->PrimaryKit!=1)) return Fail(TEXT("spark slot switch"));
         if(ShopIndex==7 && Salt->ActiveSlot!=2) return Fail(TEXT("knot slot switch"));
@@ -299,7 +303,9 @@ void Tick(AArenaState& S,float Dt)
         if(Inventory){
             // Expire the 15s live spawn buy window so late orders must be rejected cleanly.
             if(Board) Board->LiveStartedAt=S.GetServerWorldTimeSeconds()-double(SaltShop::BuyWindowLiveSec)-1.;
-            Press(ShopIndex==1?EKeys::One:EKeys::Two);Go(EStep::ClosedShop);break;
+            // Keys 1–3 now equip carried weapons outside the shop. Use a
+            // non-slot card for the closed-window feedback check.
+            Press(EKeys::Nine);Go(EStep::ClosedShop);break;
         }
         if(ArenaCatalog::Kit(P)!=ShopIndex || !ActivateSound()) return Fail(TEXT("live shop kit"));
         Press(EKeys::Escape);Go(EStep::Pause);break;
@@ -313,7 +319,10 @@ void Tick(AArenaState& S,float Dt)
         Go(EStep::Primary);break;}
     case EStep::Primary:
         if(P->NextPulse>0 || P->LastAccepted>S.GetWorld()->GetTimeSeconds()) return;
-        PC->SetControlRotation(FRotator(80,0,0));
+        // Fire along the sheds into their roofs. The old vertical shot
+        // ended inside the 200 cm clearance once rebased to the real bore.
+        // Give the restored Arena glint room under the spawn bridge too.
+        PC->SetControlRotation(Salt?FRotator(22,90,0):FRotator(22,0,0));
         PriorAction=P->LastAccepted;
         Press(EKeys::LeftMouseButton);Go(EStep::Alternate);break;
     case EStep::Alternate:{

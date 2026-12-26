@@ -6,9 +6,11 @@ param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
     [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$RelayCrew,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','INSTAFREEZECTF','SALTRUN')][string]$Mode='DM',
-    [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry')
+    [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry',
+    [switch]$SaltMolotov)
 $ErrorActionPreference='Stop'
 if($ThrowDelay -and !$SaltThrows){throw 'ThrowDelay requires SaltThrows'}
+if($SaltMolotov -and !$SaltThrows){throw 'SaltMolotov requires SaltThrows'}
 $saltProof=$SaltThrows -or $SaltReloads
 if($Salt720p120){$RenderSalt=$true}
 if($PSBoundParameters.ContainsKey('SaltFrameWidth') -and (!$SaltReloadFilm -or $Salt720p120)){
@@ -71,7 +73,7 @@ if($SaltServerProject){
     $project=(Resolve-Path -LiteralPath $SaltServerProject).Path
 }
 if($saltProof){
-    $case=if($SaltReloads){'reload'}elseif($ThrowDelay){'delay'}else{'throw'}
+    $case=if($SaltReloads){'reload'}elseif($SaltMolotov){'molotov'}elseif($ThrowDelay){'delay'}else{'throw'}
     $saltDir=New-Item -ItemType Directory -Path "$root\Saved\SaltDelivery\$(Get-Date -Format yyyyMMdd-HHmmss-fff)-$PID-$case"
     $prefix="SaltDelivery\$($saltDir.Name)\Game"
     Write-Output "Salt delivery $($saltDir.FullName)"
@@ -148,6 +150,7 @@ try {
             }
             $argsList+=' -FORCELOGFLUSH -UserDir="'+$saltDir.FullName+'\'+$role+'"'
             $argsList+=if($SaltThrows){' -SaltThrowProof'}else{' -SaltReloadProof'}
+            if($SaltMolotov){$argsList+=' -SaltMolotovProof'}
             if($RenderSalt -and $role -ne 'server'){
                 $size=if($Salt720p120){'-ResX=1280 -ResY=720'}else{"-ResX=$SaltFrameWidth -ResY=540"}
                 $argsList=$argsList.Replace(' -nullrhi '," -RenderOffscreen -d3d12 -windowed -ForceRes $size ").Replace('-NoShaderCompile','')
@@ -227,7 +230,7 @@ try {
         & "$PSScriptRoot\ConfirmPulseDelivery.ps1" -Directory $pulseDir.FullName -Mode $Mode -Delay:$PulseDelay -Render:$RenderPulse
     }
     if($SaltThrows){
-        & "$PSScriptRoot\ConfirmSaltThrows.ps1" -Logs $logs -Delayed:$ThrowDelay
+        & "$PSScriptRoot\ConfirmSaltThrows.ps1" -Logs $logs -Delayed:$ThrowDelay -Molotov:$SaltMolotov
     }
     if($SaltReloads){
         if(!(Select-String -LiteralPath $logs[0] -SimpleMatch 'SESSION reload verified wave=30/89 fold=6/31' -Quiet)){

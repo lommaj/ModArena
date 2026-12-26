@@ -13,6 +13,69 @@ bool ASaltRunMode::RunThrowProof()
         FPlatformMisc::RequestExit(false);
         return false;
     };
+    // A separate pair of rounds fits the normal proof timeout and buys
+    // both items from the pistol-round balance. Reverse roles on round two.
+    if(FParse::Param(FCommandLine::Get(),TEXT("SaltMolotovProof"))){
+        const int32 Lane=-ProofPhase/6,Step=-ProofPhase%6;
+        if(Players.Num()!=2 || Lane>1) return Fail(TEXT("fire roster"));
+        auto* P=CastChecked<ASaltRunner>(Players[Lane].Get());
+        auto* Target=CastChecked<ASaltRunner>(Players[1-Lane].Get());
+        if(!P->GetController() || !P->Scorecard() || !Target->Scorecard() ||
+           P->Scorecard()->Team==Target->Scorecard()->Team) return Fail(TEXT("fire participants"));
+        const int32 ThrowerId=P->Scorecard()->GetPlayerId();
+        if(Step==0){
+            if(Board()->Flow.Phase!="Buy" || !P->CanBuyNow(*Board()) ||
+               P->Credits!=800 || P->GrenadeMask || Target->Health!=100) return Fail(TEXT("fire buy"));
+            P->BuyMolotov();
+            if(P->Credits!=400 || P->GrenadeMask!=8) return Fail(TEXT("fire purchase"));
+            P->BuyGrenade(1);
+            if(P->Credits!=100 || P->GrenadeMask!=10) return Fail(TEXT("fire smoke purchase"));
+            P->SelectedGrenade=P->AvailableGrenade();
+            if(P->SelectedGrenade!=1 || P->AvailableGrenade(true)!=3) return Fail(TEXT("fire cycle"));
+            AdvanceLifecycle(Board()->Flow.Deadline);
+            UE_LOG(LogTemp,Display,TEXT("SALT fire buy lane=%d player=%d credits=%d mask=%d cycle=1,3"),
+                Lane,ThrowerId,P->Credits,int32(P->GrenadeMask));
+            ProofStart=ProofTime;
+            --ProofPhase;
+            return false;
+        }
+        if(Board()->Flow.Phase!="Live" || Target->Health<=0 || P->Health<=0) return Fail(TEXT("fire live"));
+        const float Age=ProofTime-ProofStart;
+        constexpr float At[]={0.f,1.5f,2.45f,4.55f,5.65f,10.5f};
+        if(Age<At[Step]) return false;
+        if(Step<=2){
+            const FVector From=Lane?FVector(3800,-610,92):FVector(-3800,430,92);
+            if(Step==1){
+                P->SetActorLocation(From,false,nullptr,ETeleportType::TeleportPhysics);
+                Target->SetActorLocation(From+FVector(Lane?-145.:145.,0,0),false,nullptr,ETeleportType::TeleportPhysics);
+                P->SelectedGrenade=P->AvailableGrenade(true);
+            }else if(Target->Health>=100 || (100-Target->Health)%12!=0){
+                return Fail(TEXT("no periodic fire damage"));
+            }
+            const uint8 Kind=P->AvailableGrenade();
+            if(Kind!=(Step==1?3:1)) return Fail(TEXT("fire selection"));
+            const FRotator Previous=P->GetControlRotation();
+            P->GetController()->SetControlRotation(FRotator(-90.,90.,0.));
+            P->ServerThrowGrenade(Kind,Board()->Flow.Serial);
+            P->ServerThrowGrenade(Kind,Board()->Flow.Serial);
+            P->GetController()->SetControlRotation(Previous);
+            if(P->GrenadeMask!=(Step==1?2:0)) return Fail(TEXT("fire consumption"));
+            UE_LOG(LogTemp,Display,TEXT("SALT fire lane=%d player=%d kind=%d mask=%d hp=%d"),
+                Lane,ThrowerId,int32(Kind),int32(P->GrenadeMask),int32(Target->Health));
+        }else{
+            int32 Remaining=0;
+            for(TActorIterator<ASaltGrenade> It(GetWorld());It;++It) ++Remaining;
+            if(Remaining!=(Step==5?0:1)) return Fail(TEXT("fire retirement"));
+            UE_LOG(LogTemp,Display,TEXT("SALT fire lane=%d step=%d remaining=%d hp=%d"),
+                Lane,Step,Remaining,int32(Target->Health));
+            if(Step==5){
+                if(!SignalPhase("RosterLost") || !SignalPhase("StartGame")) return Fail(TEXT("fire reset"));
+                if(Lane==1){ProofPhase=0;return true;}
+            }
+        }
+        --ProofPhase;
+        return false;
+    }
     // Every lane starts a fresh pistol round. Spend the actual starting
     // balance on HE, flash and smoke before closing the buy window.
     auto BeginLane=[this,&Fail](){

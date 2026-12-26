@@ -116,9 +116,9 @@ switch($Case){
         # moves the Veil user away from spawn before the alternate action.
         Invoke-GameCheck SaltInventory (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@(
             '-LobbyProof','-CatalogProof','-SaltInventory','-PulseProof','-ActionAudioProof','-MULTIHOME=127.0.0.1')) @(
-            'INVENTORY denied key=0 reason=Attackers only credits=4 kit=0',
-            'INVENTORY denied key=8 reason=Defenders only credits=4 kit=0',
-            'INVENTORY armor key=4 kit=1 credits=0 armor=25',
+            'INVENTORY denied key=8 reason=Attackers only credits=6000 kit=0',
+            'INVENTORY denied key=7 reason=Defenders only credits=6000 kit=0',
+            'INVENTORY armor key=9 kit=1 credits=2650 armor=100',
             'INVENTORY restored action=pulse','INVENTORY passed kits=9 live=18 base=1')
         & "$PSScriptRoot\ConfirmSaltInventory.ps1" -Log "$out\SaltInventory.log"
     }
