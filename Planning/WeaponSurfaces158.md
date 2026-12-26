@@ -1,5 +1,27 @@
 # Weapon surfaces · 1.5.8
 
+## PT82–84 · Remote fire and Circuit Vault
+
+### What another player sees
+
+Run `./Tools/FilmRemoteGear.ps1 -Mode INSTAGIB` and repeat with `-Reduced`. Also run both settings for `INSTAFREEZE` and `DM`. In each case a listen host fires into a wall while a joined client records the mounted weapon and receives the actual firing event. Compare the first drawn beam with the received endpoint and the matching shooter's current hand, life and muzzle. The PT81 owner captures cannot make that comparison.
+
+PT82 exposed a 65 cm difference between the transmitted fallback and the visible Lance jaw. Starting the cosmetic beam on the jaw put it within 0.042 cm but left a one-tick error under recoil. PT83 moved the observer's update after the mounted parts. All four rail runs measured less than 0.001 cm at the muzzle and against the transmitted endpoint. This changes the cosmetic start only. The reduced beam still tapers to a small tip that can look disconnected from some angles.
+
+PT83 recorded 120 consecutive observer frames per run across six stationary loopback trials. In full effects the Lance jaw moved 1.4 cm and Glacier retracted 6 cm. Both returned to rest. The indicators still cycled with mechanical travel suppressed in reduced effects. Pulse showed three short flashes for three shots in full effects and none for three shots with reduced effects. Check moving shooters, late joins, uninterrupted fire and dedicated clients separately. These clips do not establish a performance budget or settle the material comparison.
+
+### Vault under fire
+
+Repeat `./Tools/FilmReactions.ps1 -Modes Circuit -WeaponKey 3 -AlternateHold -Seconds 5`. Compare the automatic five-cell volley with a three-cell manual release. Look at the reservoir before firing, target visibility as each round leaves, the charge meter during pickups and the trigger label.
+
+PT83 kept the r01 silhouette and 25,300 triangles. The reservoir now has a meniscus, suspended beads and worn borders. Nine installed packages matched their bake record. The clean reimport retained both UV channels and the five charge sectors. In play the projectile filled the aim area with a bright angular shape. The pickup message also crossed the meter and a partial alternate release showed the primary trigger.
+
+PT84 uses rounded gel lobes, scales their appearance with distance from the camera and suppresses light and drips close to the viewer. Pickup notices share the weapon panel. Charged releases show ALT for all five levels. Projectile simulation, damage and ammo rules are unchanged.
+
+The PT84 Pump House take (Circuit, Foundry profile) accepted exactly two shots at frames 114 and 230. Ammo went from 24 to 21 to 19. Independent measurements found the notice inside the panel and both ALT labels visible. In the central 120 × 120 pixels of each edited release, count near-white pixels (R > 238, G > 238, B > 224). The peaks dropped from 11,409 and 11,290 pixels to 1,110 and 74 respectively. The take recorded zero hits. Repeat against a player for impact and shard feedback.
+
+Sun and shade reference captures verified the material bindings. Live bright and dim motion comparisons remain open. Check the loose fingers around the grips, brass surface detail, sun glint over the beads and initial texture streaming. The short edit starts after the initial switch. Use the full take to inspect that transition.
+
 ## PT81 · 325234a · Glacier in InstaFreeze
 
 **Owner review passed for the slide, indicator and enamel changes. Full fidelity and player review remain open.** Use the PT79 commands below with new tags. Compare the two 100-frame cycles at normal speed. For contact feedback, the separate five-second Foundry run contains two owner freezes in successive rounds.
