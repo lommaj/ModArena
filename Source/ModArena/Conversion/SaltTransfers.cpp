@@ -68,7 +68,7 @@ void ASaltRunState::SetCoreMarker(UStaticMeshComponent& Model,bool Armed,bool Pu
     auto* Display=Cast<UMaterialInstanceDynamic>(Model.GetMaterial(Slot));
     if(!Display) Display=Model.CreateDynamicMaterialInstance(Slot);
     if(!Display) return;
-    const FLinearColor Hue=Armed?FLinearColor(1.f,.029f,.014f):FLinearColor(.16f,.19f,.21f);
+    const FLinearColor Hue=Armed?FLinearColor(1.f,.003f,.001f):FLinearColor(.16f,.19f,.21f);
     const float Level=!Armed?1.f:Reduced?.7f:Pulse?2.6f:1.25f;
     Display->SetVectorParameterValue(TEXT("Tint"),Hue);
     Display->SetVectorParameterValue(TEXT("Signal"),FLinearColor(Hue.R*Level,Hue.G*Level,Hue.B*Level));
@@ -116,7 +116,8 @@ void ASaltRunState::OnRep_DefusalNet()
     if(UWorld* World=GetWorld())
     {
         FHitResult Hit;
-        FCollisionQueryParams Params(SCENE_QUERY_STAT(SaltC4Ground),false,this);
+        // Saltworks builds solid floors on this state. The marker itself has no collision.
+        FCollisionQueryParams Params(SCENE_QUERY_STAT(SaltC4Ground),false);
         // A carrier or defuser on the marker must never become its floor.
         for(TActorIterator<AArenaRunner> It(World);It;++It) Params.AddIgnoredActor(*It);
         if(World->LineTraceSingleByChannel(Hit,FVector(DefusalNet.CoreLocation)+FVector(0,0,10),
@@ -186,22 +187,20 @@ bool FSaltCoreArtTest::RunTest(const FString&)
     const auto Tone=[Panel](){ return Panel->K2_GetVectorParameterValue(TEXT("Signal")); };
     const auto Tint=[Panel](){ return Panel->K2_GetVectorParameterValue(TEXT("Tint")); };
     TestTrue(TEXT("Dropped standby"),!Light->IsVisible() && Tone().Equals(FLinearColor(.16f,.19f,.21f)) && Tint().Equals(Tone()));
-    auto* Platform=World->SpawnActor<AActor>();
-    if(!TestNotNull(TEXT("Raised floor actor"),Platform)) return false;
-    auto* Floor=NewObject<UBoxComponent>(Platform);
-    Platform->SetRootComponent(Floor);
+    auto* Floor=NewObject<UBoxComponent>(State);
     Floor->SetBoxExtent(FVector(100,100,10));
     Floor->SetWorldLocation(FVector(340,310,32));
     Floor->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Floor->SetCollisionResponseToAllChannels(ECR_Block);
     Floor->RegisterComponent();
     Viewer->SetActorLocation(FVector(340,310,130));
-    Net.CoreLocation=FVector(340,310,130);
+    // Fallback would place the marker at 17, so only the floor trace can pass.
+    Net.CoreLocation=FVector(340,310,105);
     Net.FuseRemaining=10.4f;
     Phase(E::Planted);
     TestTrue(TEXT("Marker rests on raised platform under carrier"),Body->GetComponentLocation().Equals(FVector(340,310,42),.1));
     TestTrue(TEXT("Armed pulse"),Light->IsVisible() && Light->Intensity>0 && Tone().R>2.f &&
-        Tint().Equals(FLinearColor(1.f,.029f,.014f)));
+        Tint().Equals(FLinearColor(1.f,.003f,.001f)));
     Net.FuseRemaining=10.f;
     Phase(E::Defusing);
     TestTrue(TEXT("Defuser cannot lift the marker"),FMath::IsNearlyEqual(Body->GetComponentLocation().Z,42.,.1));

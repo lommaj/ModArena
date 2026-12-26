@@ -1399,6 +1399,12 @@ static FVector CompactReloadPalm(ArenaCatalog::EForm Form,const FVector& Support
         const FQuat Swing(FVector::ForwardVector,FMath::DegreesToRadians(-37.*Rack));
         Tab=FVector(14.16,-7.52+.33*Pressure-.31*Rack,6.33)+Swing.RotateVector(Rim-Pivot)-(Rim-Pivot);
     }
+    // Correct the palm target for the change of wrist about the bent
+    // index finger. Preserve both the tab stroke and Chime's hinge arc.
+    const FVector Index(0.,5.2,-.35);
+    const double Inset=QuietCarbine?.31-.39*Pressure:Reach?.33-.265*Pressure:
+        Skip?.31-.17*Pressure:.61-.20*Pressure+.25*Rack;
+    Tab+=Index-FRotator(99.,-12.,1.).RotateVector(Index)+FVector(-1.,.1+Inset,-.95);
     At=FMath::Lerp(At,Tab,Rise);
     At=FMath::Lerp(At,Outside,Fall);
     At=FMath::Lerp(At,Under,Ramp(.894,.929));
@@ -1851,16 +1857,23 @@ struct FArenaViewModel
                     const double Grasp=Blend(.675,.730)-Blend(.826,.863);
                     const bool Short=Form==EForm::Chime || Form==EForm::Skip;
                     const double SeatAngle=32.+(Short?36.:22.)*FMath::Min(1.,3.6*Extra);
-                    const double PullAngle=Quiet?8.:Long?3.:Form==EForm::Chime?20.:17.;
+                    const double PullAngle=Quiet?13.:Long?9.:23.;
                     const double SeatSteer=Quiet || Long?3.:Form==EForm::Chime?26.5:17.;
                     const double PullSteer=Quiet?16.:Long?19.:Form==EForm::Chime?34.:30.;
                     // The wider the view, the farther the cuff must extend
                     // while it passes the left edge on the way to the tab.
+                    const double Sweep=4.*Hook*(1.-Hook);
+                    const double Arc=FMath::Min(1.,1.5*Extra+.25)*Sweep;
+                    // The outward and return arcs take different routes past
+                    // the frame corner. Both corrections vanish during hold.
+                    const double Across=T<.8?10.:Short?18.5:28.;
+                    const double Outward=T<.8?6.:Short?16.:5.;
                     Length=FMath::Lerp(Idle,5.65,double(Lift))-1.15*Belt+
-                        (.35+3.1*Extra)*ReachOut-(.65+2.*Extra)*Grasp;
+                        (.35+3.1*Extra)*ReachOut-(.65+2.*Extra)*Grasp+(.35+2.1*Extra)*Sweep;
                     const double BendDeg=FMath::Lerp(Quiet?15.5:7.,SeatAngle,Raise)+
-                        (PullAngle-SeatAngle)*Turn-10.*Belt;
-                    const double SteerDeg=SeatSteer*Raise+(PullSteer-SeatSteer)*Turn;
+                        (PullAngle-SeatAngle)*Turn-10.*Belt-Arc*Across;
+                    const double SteerDeg=SeatSteer*Raise+(PullSteer-SeatSteer)*Turn+
+                        (Quiet?13.:Long?-6.:0.)*Grasp-Arc*Outward;
                     const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(BendDeg));
                     const FQuat Steer(FVector(-.83,.44,.32).GetSafeNormal(),FMath::DegreesToRadians(SteerDeg));
                     Sleeve.SetRotation((Steer*Bend*Sleeve.GetRotation()).GetNormalized());
@@ -1966,6 +1979,7 @@ struct FArenaViewModel
         }
         if(ReloadGrip>0.f) Wrist=FRotator(-5.*ReloadGrip,0.,11.*Hook).Quaternion()*Wrist;
         if((Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
+        if(Compact && Hook>0.f) Wrist=FRotator(99.*Hook,-12.*Hook,Hook).Quaternion()*Wrist;
         if(Form==EForm::Fold && Release>0.f)
             Wrist=FQuat::Slerp(FQuat::Identity,Pose.Insert.GetRotation(),Release)*Wrist;
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
@@ -2454,15 +2468,20 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 // At full reload weight the authored camera pose replaces
                 // hip framing. Move the assembly together, preserving the
                 // local pump, shell, magazine and both hand paths.
+                // Keep Reach's rack grip below the sight line and the short
+                // M4 sleeve above it on narrow views. Move both hands and
+                // the stock together, only during the full-motion tab pull.
+                const double TabPull=SupportRelease>0.f?
+                    FMath::SmoothStep(.66f,.72f,Progress)-FMath::SmoothStep(.83f,.88f,Progress):0.;
                 if(Entry.Form==EForm::M4A1S){
                     const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);
                     Reload.Weapon.SetScale3D(FVector(Fit*.92));
-                    Reload.Weapon.AddToTranslation(FVector(4.,-4.*Narrow,-.6)*Fit);
+                    Reload.Weapon.AddToTranslation(FVector(4.,-4.*Narrow,-.6+2.85*Narrow*TabPull)*Fit);
                     Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-9.,14.,-6.)).Quaternion());
                 }else if(Entry.Form==EForm::Reach){
                     // Retain the hip scale and frame the long barrel clear of the center.
                     Reload.Weapon.SetScale3D(FVector(Fit*Frame.Size));
-                    Reload.Weapon.AddToTranslation(FVector(2.4,-4.2,-6.)*Fit);
+                    Reload.Weapon.AddToTranslation(FVector(2.4,-4.2-2.5*TabPull,-6.-2.85*TabPull)*Fit);
                     Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-7.,15.,-6.)).Quaternion());
                 }else if(Entry.Form==EForm::Fold || Entry.Form==EForm::Skip){
                     const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);

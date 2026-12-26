@@ -691,9 +691,6 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Chime || Form == EForm::M4A1S))
     {
         const float Wrap = FMath::Max(0.f, ReloadGrip - Hook);
-        // Keep the index seated on the pull tab. The Chime lid sweeps
-        // directly beside the glove and needs its original hook clearance.
-        const float Pull = Form == EForm::Chime ? 0.f : Hook;
         // Preserve the index contact and shift flexion from the fingertip
         // to the middle joint. Little and ring fingers close last.
         // Ease each middle knuckle where the actual magazines flare.
@@ -701,11 +698,13 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         const float Ring=Form==EForm::Reach?-3.f:Form==EForm::Chime?0.f:-1.f;
         const float Little=Form==EForm::Chime?3.f:8.f;
         const float AroundMag[12] = {4, -5, 12, 3, Middle, 13, 1, Ring, 10, -2, Little, 9};
-        constexpr float AroundTab[12] = {0, 0, 0, -1, -3, 11, -3, 2, 13, -7, 8, 14};
+        // Clamp the index tip to the thumb. Keep its first two joints on
+        // the tab and fold the other three fingers into the palm.
+        const float AroundTab[12] = {0, 0, 35.f-10.f*Pressure, 2, 12, 30, 5, 24, 28, 10, 34, 24};
         for (int32 I = 0; I < 12; ++I){
             const float Delay = .072f * (I / 3);
             const float Close = FMath::SmoothStep(Delay, 1.f, Wrap);
-            SetDelta(2 + I, FVector::UpVector, AroundMag[I] * Close + AroundTab[I] * Pull);
+            SetDelta(2 + I, FVector::UpVector, AroundMag[I] * Close + AroundTab[I] * Hook);
         }
     }
 
@@ -722,10 +721,10 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     };
     const float ThumbJoint = bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f;
     const float SeatBend = (Form == EForm::Chime ? -25.f : -24.f) - 7.f * Pressure;
-    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, 47.f, 58.f));
-    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 10.f, -16.f));
-    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 30.f));
-    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 18.f));
+    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, 47.f, 54.f));
+    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 10.f, -11.f));
+    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 22.f));
+    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 10.f));
     if ((Form == EForm::Warden || Form == EForm::Weaver) && bLeftHand)
     {
         // Close the last two fingers around the tapered forward post.
