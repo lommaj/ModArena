@@ -45,6 +45,7 @@ struct FArenaGripInputs
     bool bWrench = false;
     bool bChime = false;
     bool bFold = false;
+    bool bVault = false;
     bool bVeil = false;
     bool bSaltDeagle = false;
     bool bDeagle = false;

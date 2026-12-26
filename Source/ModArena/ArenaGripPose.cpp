@@ -474,12 +474,13 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         break;
     }
 
-    const float RestAngle = Inputs.bChime ? 1.15f : 2.5f;
+    const float RestAngle = Inputs.bVault ? 1.1f : Inputs.bChime ? 1.15f : 2.5f;
     const float IndexRelax = Inputs.bStable ? 0.f : (Inputs.bReduced ? 0.55f : RestAngle) * (1.f - FirePulse);
-    const float GripSqueeze = GripTightenDeg + FirePulse * MotionScale * 1.8f;
+    const float GripSqueeze = Inputs.bVault ? 5.15f + FirePulse * MotionScale * .45f
+                                           : GripTightenDeg + FirePulse * MotionScale * 1.8f;
     const float CuffRecoil = MotionScale * (-FMath::Clamp(Inputs.Air, -1.f, 1.f) * 1.1f + RevealFrac * 3.0f);
     const float CuffSway = MotionScale * FMath::Clamp(Inputs.Run, 0.f, 1.3f) * FMath::Sin(Inputs.Stride) * 0.8f;
-    const float ThumbDynamic = ThumbBraceDeg + FirePulse * MotionScale * 1.2f;
+    const float ThumbDynamic = (Inputs.bVault ? 6.f : ThumbBraceDeg) + FirePulse * MotionScale * 1.2f;
 
     const int32 TotalBones = Cache.FullRefLocal.Num();
     if (TotalBones <= 0) return false;
@@ -556,6 +557,19 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         SetDelta(13, FVector::UpVector, -14.f);
     }
 
+    if (Inputs.bVault)
+    {
+        // The rear post narrows toward the brass heel. Seat the last two
+        // joints on the rubber while leaving the knuckles free to squeeze.
+        SetDelta(3, FVector::UpVector, -10.f);
+        SetDelta(4, FVector::UpVector, -16.f);
+        SetDelta(6, FVector::UpVector, -5.4f);
+        SetDelta(7, FVector::UpVector, -8.8f);
+        SetDelta(9, FVector::UpVector, -8.3f);
+        SetDelta(10, FVector::UpVector, -14.7f);
+        SetDelta(12, FVector::UpVector, -9.65f);
+        SetDelta(13, FVector::UpVector, -15.f);
+    }
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
@@ -667,7 +681,9 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     const bool bSlide = Form == EForm::Veil || Form == EForm::Deagle;
     // Oppose the four fingertips to the thumb across the two slide flats.
     const float Idle = bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.f : 13.5f;
-    const float Cup = (bSlide ? FMath::Lerp(Idle, Form == EForm::Veil ? -2.4f : -4.f, ReloadGrip)
+    const bool bVault = bLeftHand && Form == EForm::Vault;
+    const float Cup = bVault ? 15.8f + .7f * FMath::Clamp(Pressure, 0.f, 1.f)
+        : (bSlide ? FMath::Lerp(Idle, Form == EForm::Veil ? -2.4f : -4.f, ReloadGrip)
                               : Idle + 10.f * Hook) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
     // Unmirrored SK_Glove_L has opposite handedness along ForwardVector (roll) and UpVector (finger curl).
@@ -680,7 +696,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(1, FVector::ForwardVector, 4.0f * RollSign);
 
     // Index finger.
-    const float IndexCup = bInjector ? Cup - 8.f : Cup;
+    const float IndexCup = bVault ? Cup + 1.25f : bInjector ? Cup - 8.f : Cup;
     SetDelta(2, FVector::UpVector, CurlSign * IndexCup * 0.52f);
     SetDelta(3, FVector::UpVector, CurlSign * IndexCup * 0.85f);
     SetDelta(4, FVector::UpVector, CurlSign * IndexCup * 0.62f);
@@ -692,13 +708,13 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(7, FVector::UpVector, CurlSign * MiddleCup * 0.70f);
 
     // Ring finger.
-    const float RingCup = Form == EForm::Courier ? Cup + 2.7f : Cup;
+    const float RingCup = bVault ? Cup + 3.85f : Form == EForm::Courier ? Cup + 2.7f : Cup;
     SetDelta(8, FVector::UpVector, CurlSign * RingCup * 0.68f);
     SetDelta(9, FVector::UpVector, CurlSign * RingCup * 0.96f);
     SetDelta(10, FVector::UpVector, CurlSign * RingCup * 0.68f);
 
     // Pinky finger.
-    const float PinkyCup = bInjector ? Cup + 6.f : Form == EForm::Courier ? Cup + 4.25f : Cup;
+    const float PinkyCup = bVault ? Cup + 11.5f : bInjector ? Cup + 6.f : Form == EForm::Courier ? Cup + 4.25f : Cup;
     SetDelta(11, FVector::UpVector, CurlSign * PinkyCup * 0.66f);
     SetDelta(12, FVector::UpVector, CurlSign * PinkyCup * 0.90f);
     SetDelta(13, FVector::UpVector, CurlSign * PinkyCup * 0.62f);

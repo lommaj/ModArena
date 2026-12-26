@@ -102,6 +102,7 @@ struct FReel
     bool RotaryHold() const { return AltHold && FocusKey==CircuitPlay::Minigun+1; }
     int32 DrumSamples=0;
     bool BioHold() const { return AltHold && FocusKey==CircuitPlay::Vault+1; }
+    bool VaultSurface() const { return Circuit && BioHold() && !SurfaceArena.IsEmpty(); }
     int32 BeforeAmmo=0,LastAlt=INDEX_NONE,LastCells=0,Beams=0,PreviousCells=INDEX_NONE;
     uint32 AltLife=0;
     bool Held=false,Done=false,Snap=true;
@@ -468,7 +469,8 @@ struct FReel
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
             (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
-            (SurfaceArena.IsEmpty() || (PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
+            (SurfaceArena.IsEmpty() || (VaultSurface()?Source->Cue==5:
+                PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
             Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display && State &&
             ArenaCatalog::IsCircuit(State)==Circuit && Gear->Inventory.Selected==Slot && Gear->Local.Life==ArmedLife;
@@ -650,8 +652,7 @@ struct FReel
             const auto* Board=World.GetGameState<AArenaState>();
             if(!Board || Board->Layout!=SurfaceArena || Board->FreeRun || Seconds!=5 ||
                (SurfaceArena!=TEXT("Spillway") && SurfaceArena!=TEXT("PumpHouse")) ||
-               FocusKey<1 || FocusKey>9 || FocusKey==FluxKey || World.GetNetMode()!=NM_Standalone ||
-               !FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"))) return false;
+               FocusKey<1 || FocusKey>9 || FocusKey==FluxKey || World.GetNetMode()!=NM_Standalone) return false;
         }
         AltHold=FParse::Param(FCommandLine::Get(),TEXT("ReelAlternateHold"));
         if(FocusKey<0 || FocusKey>ArenaCatalog::MaxSlots || (AltHold && !FocusKey)) return false;
@@ -671,7 +672,7 @@ struct FReel
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
             if(!RailSurface && State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
-            if(Circuit && !SurfaceArena.IsEmpty()) return false;
+            if(!SurfaceArena.IsEmpty() && (Circuit?!VaultSurface():!Sustained)) return false;
             if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             const auto Rows=ArenaCatalog::Rows(Pack);
@@ -1120,11 +1121,12 @@ struct FReel
         if(CaptureFrame==0) SurfaceRound=State->RoundNumber;
         if(!Gear || Hero->Frozen || Gear->InventoryLife()!=ArmedLife || Gear->Local.Life!=ArmedLife ||
            State->RoundNumber!=SurfaceRound) return Stop(TEXT("surface life or round changed"));
-        const bool Legacy=FocusKey==2 || FocusKey==3;
+        const bool Legacy=!Circuit && (FocusKey==2 || FocusKey==3);
         const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
         const int32 MapWidth=Lance?4096:Legacy?512:2048;
         int32 Sleeves=0,Actions=0;
         FVector Stroke=FVector::ZeroVector;
+        double Collar=0.;
         FLinearColor Signal=FLinearColor::Transparent;
         float Backing=0.f;
         const auto& Item=ArenaCatalog::View(State,FocusKey-1,ArenaCatalog::Kit(Hero));
@@ -1142,13 +1144,22 @@ struct FReel
                     return Stop(TEXT("incorrect sleeve attachment"));
                 ++Sleeves;
             }
-            if(FocusKey==1 && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
                    FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action")){
                 ++Actions;
                 Stroke=Stock->GetRelativeLocation();
+                if(VaultSurface()){
+                    const auto& Pose=Stock->GetRelativeTransform();
+                    const FVector Pivot(0,0,-1.62);
+                    const FVector Up=Pose.GetRotation().GetAxisZ();
+                    Collar=FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z));
+                    if(!Pose.IsValid() || !Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
+                       !Pose.TransformPosition(Pivot).Equals(Pivot,.01) || Stock->IsCollisionEnabled())
+                        return Stop(TEXT("invalid Vault collar pivot"));
+                }
             }
             if(!Stock || !Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->GetStaticMesh()) continue;
             ++Collectors;
@@ -1187,6 +1198,13 @@ struct FReel
                 }
                 Params.AddIgnoredComponent(Blocker);
             }
+        }
+        if(VaultSurface() && CaptureFrame>=45){
+            if(Gear->ConfirmedSlot()!=CircuitPlay::Vault || Gear->DisplaySlot()!=CircuitPlay::Vault ||
+               Item.Form!=ArenaCatalog::EForm::Vault || Actions!=1 || !Signal.Equals(FLinearColor(float(Gear->LoadCue().Count),0,0)))
+                return Stop(TEXT("invalid Vault surface assembly"));
+            UE_LOG(LogTemp,Display,TEXT("REEL vault f=%d life=%u actions=%d angle=%.4f cells=%.4f"),
+                CaptureFrame,ArmedLife,Actions,Collar,Signal.R);
         }
         if(FocusKey==1){
             UE_LOG(LogTemp,Display,TEXT("REEL optic f=%d mode=%s life=%u round=%d arms=%d actions=%d stroke=%.4f,%.4f,%.4f signal=%.4f,%.4f,%.4f backing=%.4f"),
@@ -1468,7 +1486,8 @@ struct FReel
             FocusGear->Inventory.Selected==FocusKey-1 && FocusGear->ConfirmedSlot()==FocusKey-1 &&
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
-        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || (Frame>=60 && Frame<200);
+        // The charge proof owns both button edges and checks its display through frame 299.
+        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || (Frame>=60 && Frame<200);
         const bool Tap=SurfaceWindow && Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){

@@ -26,14 +26,16 @@ param(
 )
 $ErrorActionPreference='Stop'
 $railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $WeaponKey -eq 1
+$vaultSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 3 -and $AlternateHold -and !$Sustain
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
 }
 if($SurfaceArena){
-    if($Modes.Count -ne 1 -or (!$railSurface -and ($Modes[0] -ne 'ArenaDM' -or $WeaponKey -notin 1,2,3,5,6,7,8,9)) -or
-       $Seconds -ne 5 -or !$Sustain -or $AlternateHold -or $Knife){
-        throw 'SurfaceArena requires five seconds of sustained fire using ArenaDM keys 1..9 except 4, or Instagib/InstaFreeze key 1'
+    $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1,2,3,5,6,7,8,9
+    if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
+       (!$vaultSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
+        throw 'SurfaceArena requires five seconds of Sustain for ArenaDM keys 1..9 except 4 or rail key 1, or Circuit key 3 with AlternateHold alone'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -58,7 +60,7 @@ $urls=@{
 }
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
-if($SurfaceArena){$urls[$Modes[0]]=$urls[$Modes[0]].Replace('Arena=Foundry',"Arena=$SurfaceArena")}
+if($SurfaceArena){$urls[$Modes[0]]=$urls[$Modes[0]] -replace '\?Arena=[^?]+',"?Arena=$SurfaceArena"}
 
 # The regular take verifier checks frame files and the side stream. In this
 # mode also require a fresh selection, accepted primary presses in Live,
@@ -598,7 +600,12 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     if($Playlist -eq 'Instagib'){$mesh='SM_LanceSleeve'}
     if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
-    $lens=if($Playlist -eq 'Instagib'){53}else{76}
+    $vault=$Playlist -eq 'Circuit'
+    if($vault){
+        if($Key -ne 3 -or $Cycle){throw 'Only the Vault alternate can use Circuit surface evidence'}
+        $mesh='SM_Vault158'
+    }
+    $lens=if($vault){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
     $begin=if($Cycle){32}else{45}
@@ -624,7 +631,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
             $shot=[int]$Matches[1]
             # Input opens at 60 and closes after 199. Allow up to three ticks for release.
             if(($Cycle -and ($shot -lt 58 -or $shot -gt 59 -or $first -ge 0)) -or
-               (!$Cycle -and ($shot -lt 60 -or $shot -gt 202))){throw "Shot outside surface input window f=$shot in $Log"}
+               ($vault -and (($first -lt 0 -and $shot -notin 113,114,115) -or ($first -ge 0 -and $shot -ne 230))) -or
+               (!$Cycle -and !$vault -and ($shot -lt 60 -or $shot -gt 202))){throw "Shot outside surface input window f=$shot in $Log"}
             if($shot -ne $next){throw "Expected shot f=$shot immediately before its post-actor sample in $Log"}
             if($first -lt 0){$first=$shot; $life=$Matches[2]}
             if($Matches[2] -ne $life){throw "Inventory life changed at surface shot f=$shot in $Log"}
@@ -642,7 +650,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         }
         # Only Tide and Nova still bind the legacy collection of small maps.
         $maps=[int]$Matches[1]
-        if($maps -lt 4 -or ($maps -ne 4 -and $Key -notin 2,3)){
+        if($maps -lt 4 -or ($maps -ne 4 -and ($vault -or $Key -notin 2,3))){
             throw "Unexpected $mesh texture count $maps at surface frame $next in $Log"
         }
         $direct+=[int]$Matches[2]
@@ -670,6 +678,37 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     }
     if($next -ne $frames -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
     if($direct -ne ($samples*[int]($Arena -eq 'Spillway'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
+    if($vault){
+        # The hold verifier credits each input, ammo debit and pre-tick display.
+        # Pair its next-tick read with the actual rendered meter and collar.
+        $poses=@(Select-String -LiteralPath $Log -Pattern 'REEL vault ')
+        if($poses.Count -ne $samples -or $last -ne 230){throw "Incomplete Vault surface cycle in $Log"}
+        $levels=@{}
+        foreach($line in (Select-String -LiteralPath $Log -Pattern 'REEL cells ')){
+            if($line.Line -cnotmatch "REEL cells f=(\d+) life=$life charging=\d red=(\d)\s*$"){throw "Unpaired Vault cells in $Log"}
+            $levels[([int]$Matches[1]-1)]=[int]$Matches[2]
+        }
+        $angle=0.
+        $cells=0
+        for($f=0;$f -lt $frames;++$f){
+            if($levels.ContainsKey($f)){$cells=$levels[$f]}
+            if($f -lt $begin){continue}
+            if($poses[$f-$begin].Line -cnotmatch "REEL vault f=$f life=$life actions=1 angle=(-?\d+\.\d+) cells=$cells\.0000\s*$"){
+                throw "Unmatched Vault pose or charge at f=$f in $Log"
+            }
+            # Two 60-degree indexes at .43 s per release. Allow one tick of
+            # uncertainty on the first advancement, never a reversal.
+            $tick=if($f -ge $last){$f-$last}else{$f-$first}
+            $base=if($f -ge $last){60.}else{0.}
+            $low=[math]::Max(0.,[math]::Min(1.,$tick/25.8))
+            $high=[math]::Max(0.,[math]::Min(1.,($tick+1)/25.8))
+            $now=[double]$Matches[1]
+            if($now -lt $angle-.01 -or $now -lt $base+60*$low*(2-$low)-.01 -or $now -gt $base+60*$high*(2-$high)+.01){
+                throw "Wrong Vault collar angle at f=$f in $Log"
+            }
+            $angle=$now
+        }
+    }
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
     "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"

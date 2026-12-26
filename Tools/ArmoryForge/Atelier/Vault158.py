@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
 from Pulse158 import fastener
+from SurfaceDetail158 import finish
 from Vortex158 import connected
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
@@ -42,11 +43,11 @@ def gel_layers():
     # the bottom, leaving a darker core for the floating inclusions.
     swirl = np.sin(x*2.3+arc*1.7)+.6*np.sin(4.3*x-arc*3.5)+.2*np.sin(13*x+7*arc)
     depth = 9.18-.035*x-np.abs(arc)+.12*swirl
-    pool = np.exp(-np.maximum(depth,0.)*.78)
+    pool = np.exp(-np.maximum(depth,0.)*.99)
     cloud = .53+.18*np.sin(x*.8+arc*.47)+.11*swirl+.1*rng.normal(size=pool.shape)
     seal = np.clip((np.abs(x-12.3)-6.2)*.38,0.,1.)
-    body = (.052+.095*cloud+.62*pool)*(1.-.47*seal)
-    light = (.032+.04*cloud+.78*pool)*(1.-.64*seal)
+    body = (.026+.076*cloud+.62*pool)*(1.-.47*seal)
+    light = (.018+.034*cloud+.78*pool)*(1.-.64*seal)
     color = np.stack((body*(.36+.52*pool),body,.002+.01*body),axis=-1)
     glow = np.stack((light*(.38+.5*pool),light,.003*light),axis=-1)
 
@@ -61,19 +62,19 @@ def gel_layers():
         core = np.clip((1.-d)*7.,0.,1.)
         rim = np.exp(-((d-.86)/.13)**2)
         glint = np.exp(-((u-.29)**2+(v+.49)**2)/.034)
-        lens = .48*core*np.clip(.45+v,0.,1.)
-        shine = weight*(lens+rim*(.38+.63*v*v+.23*v)+glint*1.4)
+        lens = .42*core*np.clip(.32+v,0.,1.)
+        shine = weight*(lens+rim*(.42+.58*v*v+.21*v)+glint*1.2)
         for layer in (color,glow):
-            layer[ix] *= (1.-.77*weight*core)[...,None]
+            layer[ix] *= (1.-.9*weight*core)[...,None]
             layer[ix] += shine[...,None]*(.82,1.,.026)+weight*glint[...,None]*(.23,.18,.65)
 
     # Vary the apparent distance of the pinpricks. Place the large beads
     # separately to keep them clear of the two saddles in the held view.
     for _ in range(390):
         bubble(rng.uniform(-2,27),rng.uniform(0,9.4),rng.uniform(.045,.149),rng.uniform(.18,.72))
-    for bead in [(1.,4.,.36),(4.88,3.24,.33),(5.9,6.23,.57),(7.6,1.46,.49),
-                 (8.28,4.15,.33),(9.3,7.45,.34),(10.82,5.17,.82),(12.55,2.24,.48),
-                 (13.87,6.81,.47),(15.4,4.44,.57),(16.67,1.61,.32),(17.7,7.32,.64),
+    for bead in [(1.,4.,.36),(4.88,3.24,.33),(5.9,6.23,.69),(7.6,1.46,.49),
+                 (8.28,4.15,.33),(9.3,7.45,.34),(10.82,5.85,.97),(12.55,2.24,.48),
+                 (13.87,6.81,.47),(15.4,4.67,.66),(16.67,1.61,.32),(17.7,7.32,.64),
                  (18.62,3.58,.37),(19.78,5.64,.48),(24.87,6.45,.42)]:
         bubble(*bead,1.)
     for name,layer in [('Gel depth',color),('Gel light',glow)]:
@@ -100,7 +101,7 @@ def gel_material(mat):
         link(a,n.inputs[0])
         if isinstance(b,float):
             n.inputs[1].default_value = b
-        else:
+        elif b is not None:
             link(b,n.inputs[1])
         return n.outputs[0]
 
@@ -129,8 +130,17 @@ def gel_material(mat):
     noise.inputs['Scale'].default_value = .48
     noise.inputs['Detail'].default_value = 2.3
     link(pos,noise.inputs['Vector'])
-    rough = math('ADD',math('MULTIPLY',noise.outputs['Fac'],.21,-840,-345),.052,-640,-345)
-    link(rough,glass.inputs['Roughness'])
+    # A satin band across the convex shoulder softens the direct sun streak
+    # over the beads. Leave the crown polished for a glancing highlight.
+    shoulder = node('MapRange',-830,-630)
+    shoulder.inputs['From Min'].default_value = 0.
+    shoulder.inputs['From Max'].default_value = 3.2
+    shoulder.inputs['To Min'].default_value = .2
+    shoulder.inputs['To Max'].default_value = .085
+    band = math('ABSOLUTE',math('SUBTRACT',z,7.,-1230,-690),None,-1030,-690)
+    link(band,shoulder.inputs['Value'])
+    rough = math('MULTIPLY',noise.outputs['Fac'],.19,-815,-335)
+    link(math('ADD',rough,shoulder.outputs[0],-640,-345),glass.inputs['Roughness'])
     bump = node('Bump',-450,-515)
     bump.inputs['Distance'].default_value = .017
     bump.inputs['Strength'].default_value = .65
@@ -138,9 +148,97 @@ def gel_material(mat):
     link(bump.outputs[0],glass.inputs['Normal'])
 
 
+def saddle_finish(mat):
+    """Brush along the band and bake wear around each clamp and its shoe."""
+    finish(mat,span=15.5,amount=.56,offset=(.29,.33,.49))
+    nt = mat.node_tree
+    link = nt.links.new
+    shader = next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED')
+    pos = next(n for n in nt.nodes if n.type=='TEX_COORD').outputs['Object']
+
+    def node(kind,x,y):
+        n = nt.nodes.new('ShaderNode'+kind)
+        n.location = (x,y)
+        return n
+
+    def op(kind,a,b,x,y):
+        n = node('Math',x,y)
+        n.operation = kind
+        for i,arg in enumerate((a,b)):
+            if isinstance(arg,float):
+                n.inputs[i].default_value = arg
+            elif arg is not None:
+                link(arg,n.inputs[i])
+        return n.outputs[0]
+
+    def remap(source,a,b,low,high,x,y):
+        n = node('MapRange',x,y)
+        for socket,value in zip(n.inputs, (source,a,b,low,high)):
+            if isinstance(value,float):
+                socket.default_value = value
+            else:
+                link(value,socket)
+        return n.outputs[0]
+
+    def mix(key,factor,tone,x,y,blend='MIX'):
+        socket = shader.inputs[key]
+        base = socket.links[0].from_socket if socket.is_linked else (socket.default_value,)*3
+        link(forge.make_mix_rgba(nt.nodes,nt.links,factor,base,tone,blend,loc=(x,y)),socket)
+
+    # Distances in centimetres to the two rolled edges and the recessed
+    # fasteners. The rotor and handle fittings have no strap edge marks.
+    xyz = node('SeparateXYZ',-2550,-1240)
+    link(pos,xyz.inputs[0])
+    x,_,z = xyz.outputs
+    distances = []
+    edges = []
+    for index,(center,half) in enumerate(((2.13,1.64),(22.427,1.505))):
+        y = -1080-index*235
+        d = op('ABSOLUTE',op('SUBTRACT',x,center,-2340,y),None,-2140,y)
+        distances.append(d)
+        edges.append(op('ABSOLUTE',op('SUBTRACT',d,half,-1940,y),None,-1740,y))
+    edge = op('MINIMUM',*edges,-1520,-1100)
+    seat = op('MINIMUM',*distances,-1920,-1580)
+    dz = op('SUBTRACT',z,.814,-1930,-1810)
+    screw2 = op('ADD',op('MULTIPLY',seat,seat,-1710,-1580),op('MULTIPLY',dz,dz,-1710,-1810),-1500,-1580)
+    recess = remap(screw2,.14,1.46,.95,0.,-1270,-1600)
+    lip = remap(edge,.04,.245,.91,0.,-1280,-1040)
+    rim = remap(edge,.14,.76,.16,0.,-1280,-1320)
+
+    # Patchy brown oxides accumulate behind the burnished edge. Fine
+    # circumferential tool marks remain visible in the polished stretches.
+    streak = node('VectorMath',-2100,-2180)
+    streak.operation = 'MULTIPLY'
+    streak.inputs[1].default_value = (12.,.82,.82)
+    link(pos,streak.inputs[0])
+    def noise(coords,scale,detail,x,y):
+        n = node('TexNoise',x,y)
+        n.inputs['Scale'].default_value = scale
+        n.inputs['Detail'].default_value = detail
+        link(coords,n.inputs['Vector'])
+        return n.outputs['Fac']
+    brush = noise(streak.outputs[0],1.,2.1,-1850,-2100)
+    bloom = noise(pos,.65,4.5,-1620,-2130)
+    pits = noise(pos,2.6,2.7,-1390,-2170)
+    mottling = op('ADD',bloom,op('MULTIPLY',pits,.46,-1160,-2020),-940,-1850)
+    band = op('ADD',mottling,rim,-725,-1600)
+    oxide = remap(band,.775,.91,0.,.93,-512,-1470)
+    stain = op('MAXIMUM',oxide,recess,-302,-1370)
+    mix('Base Color',1.,remap(brush,.33,.67,.77,1.19,-690,-2000),-95,-1220,'MULTIPLY')
+    mix('Base Color',stain,(.061,.043,.026),141,-1210)
+    mix('Base Color',lip,(.69,.505,.234),365,-1110)
+    mix('Roughness',stain,(.585,)*3,-60,-1640)
+    mix('Roughness',lip,(.235,)*3,185,-1640)
+    mix('Metallic',stain,(.32,)*3,185,-2020)
+    bump = next(n for n in nt.nodes if n.type=='BUMP')
+    grain = bump.inputs['Height'].links[0].from_socket
+    dent = op('MULTIPLY',oxide,.35,-230,-2190)
+    link(op('SUBTRACT',grain,dent,0,-2180),bump.inputs['Height'])
+
+
 def palette():
     forge.MAT_DEFS.update({
-        'Brass': ((.684,.49,.285),.69,.211,.376,(.86,.729,.52),2.7,(2,4,2),(0,0,0),0,.049,'metal'),
+        'Brass': ((.681,.565,.346),.78,.211,.376,(.86,.729,.52),2.7,(2,4,2),(0,0,0),0,.049,'metal'),
         'Burnt': ((.327,.235,.146),.66,.213,.44,(.77,.61,.37),2.52,(1,3,2),(0,0,0),0,.051,'cast'),
         'Ivory': ((1.,.882,.638),.14,.232,.38,(.78,.72,.58),2.27,(1,3,2),(0,0,0),0,.042,'paint'),
         'Green': ((.756,.949,.12),.19,.19,.34,(.77,.88,.49),2.4,(1,3,2),(.49,.91,.025),.96,.02,'paint'),
@@ -151,6 +249,7 @@ def palette():
     mats = forge.build_procedural_materials(GLOW,3)
     for name in ('Ivory','Brass','Burnt','Char'):
         studio.scuff(mats[name],(.59,.53,.48))
+    saddle_finish(mats['Brass'])
     gel_material(mats['Gel'])
     return mats
 
