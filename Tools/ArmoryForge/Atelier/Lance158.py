@@ -24,13 +24,61 @@ def palette():
     defs = forge.MAT_DEFS
     defs['OpticGlass']=((.04,.07,.09),.54,.08,.18,(.16,.2,.22),2,(1,1,1),(0,.03,.05),.21,.004,'glass')
     defs.update({
-        'Graphite': ((.23,.25,.27),.72,.31,.56,(.58,.61,.64),2.8,(1,6,1),(0,0,0),0,.08,'paint'),
-        'Undersuit': ((.12,.135,.155),.03,.56,.8,(.19,.22,.24),5,(1,3,3),(0,0,0),0,.24,'knurl'),
+        'Graphite': ((.37,.38,.38),.58,.35,.59,(.81,.8,.76),2.8,(1,5,1),(0,0,0),0,.1,'paint'),
+        'DarkSteel': ((.49,.49,.47),.63,.31,.54,(.86,.84,.79),1.9,(1,6,1),(0,0,0),0,.09,'cast'),
+        'Gunmetal': ((.6,.6,.58),.76,.28,.45,(.91,.89,.84),1.6,(1,8,1),(0,0,0),0,.07,'metal'),
+        'Undersuit': ((.19,.185,.17),.01,.53,.78,(.34,.33,.3),3,(1,2,2),(0,0,0),0,.32,'knurl'),
         'Cool': ((.4,.66,.95),.1,.2,.3,(.7,.9,1),1,(1,1,1),(.12,.45,1),3,0,'ion'),
         'Ceramic': ((.19,.19,.2),.54,.28,.48,(.32,.34,.37),4,(2,3,1),(0,0,0),0,.06,'cast'),
-        'HotCopper': ((.91,.5,.2),.68,.23,.33,(1,.73,.36),1,(1,1,1),(1,.34,.08),1.44,.015,'metal'),
+        'HotCopper': ((.99,.57,.22),.54,.23,.33,(1,.73,.36),1,(1,1,1),(1,.37,.085),2.85,.015,'metal'),
     })
-    return forge.build_procedural_materials(GLOW, 3)
+    mats=forge.build_procedural_materials(GLOW, 3)
+    for name in ('Graphite','DarkSteel','Gunmetal','Ceramic','RawSteel','Undersuit'):
+        surface_detail(mats[name],name=='Undersuit')
+    return mats
+
+
+def surface_detail(material,cloth):
+    """Project the source tiles in local cm, then bake into the production UVs."""
+    tree=material.node_tree
+    nodes=tree.nodes
+    link=tree.links.new
+    coord=next(n for n in nodes if n.type=='TEX_COORD')
+    bsdf=next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+    tex=nodes.new('ShaderNodeTexImage')
+    tile=Path(__file__).parent/'Surfaces'/('Twill.png' if cloth else 'FieldSteel.png')
+    tex.image=bpy.data.images.load(str(tile),check_existing=True)
+    tex.projection='BOX'
+    tex.projection_blend=.18
+    mapping=nodes.new('ShaderNodeMapping')
+    span=24 if cloth else 32
+    mapping.inputs['Scale'].default_value=(1/span,)*3
+    mapping.inputs['Location'].default_value=(.36,.41,.38)
+    link(coord.outputs['Object'],mapping.inputs['Vector'])
+    link(mapping.outputs['Vector'],tex.inputs['Vector'])
+    # Use the same fibers and scuffs to break up specular highlights.
+    value=nodes.new('ShaderNodeRGBToBW')
+    link(tex.outputs['Color'],value.inputs[0])
+    def remap(minimum,maximum):
+        node=nodes.new('ShaderNodeMapRange')
+        node.inputs['From Min'].default_value=.006 if cloth else .025
+        node.inputs['From Max'].default_value=.071 if cloth else .152
+        node.inputs['To Min'].default_value=minimum
+        node.inputs['To Max'].default_value=maximum
+        link(value.outputs[0],node.inputs[0])
+        return node.outputs[0]
+    for key,factor in [('Base Color',remap(.26,3.5 if cloth else 2.1)),
+                       ('Roughness',remap(1.28,.69 if cloth else .58))]:
+        mix=nodes.new('ShaderNodeMixRGB')
+        mix.blend_type='MULTIPLY'
+        mix.inputs[0].default_value=.94
+        link(bsdf.inputs[key].links[0].from_socket,mix.inputs[1])
+        link(factor,mix.inputs[2])
+        link(mix.outputs[0],bsdf.inputs[key])
+    bump=next(n for n in nodes if n.type=='BUMP')
+    bump.inputs['Strength'].default_value=.65 if cloth else .42
+    bump.inputs['Distance'].default_value=.085 if cloth else .052
+    link(remap(0.,1.),bump.inputs['Height'])
 
 
 def shroud(b, a):
@@ -67,63 +115,79 @@ def shroud(b, a):
 def collar(b):
     b.cyl(16.5,0,0,4.8,6.9,mat='Ceramic',n=48)
     for x in (14.34,18.66):
-        b.cyl(x,0,0,.68,7.89,mat='DarkSteel',n=48,bevel=.12)
-    # Wound copper with a recessed luminous center on each loop.
+        b.cyl(x,0,0,.68,7.89,mat='Gunmetal',n=48,bevel=.16)
+    # Round copper shoulders frame a narrow, brighter flat on every turn.
+    # Bed the insert into the winding and keep it below the steel cheeks.
     for i in range(36):
         ang = tau*i/36
-        for r,w,depth,m in ((7.02,1.17,1.18,'Copper'),(7.62,.335,.115,'HotCopper')):
-            b.box(16.5,r*cos(ang),r*sin(ang),3.32 if m=='Copper' else 2.57,
-                  depth,w,m,.38 if m=='Copper' else .045,2,(ang,0,0))
+        for r,w,depth,length,m,edge,segments in (
+                (7.09,1.16,1.24,3.46,'Copper',.47,2),
+                (7.67,.50,.19,2.67,'HotCopper',.072,1)):
+            b.box(16.5,r*cos(ang),r*sin(ang),length,depth,w,m,edge,segments,(ang,0,0))
 
 
 def fastener(b,x,y,z):
     side = 1 if y>0 else -1
-    b.cyl(x,y,z,.095,.274,mat='Ceramic',axis='Y',n=12,bevel=.02)
-    b.cyl(x,y+side*.047,z,.095,.177,.08,mat='Gunmetal',axis='Y',n=6,bevel=.015)
+    # Dark seat extends into the curved skin. The hexagonal bore leaves
+    # a visible shadow even on the small screws at the display corners.
+    b.cyl(x,y-side*.115,z,.31,.303,mat='Graphite',axis='Y',n=12,bevel=.042)
+    b.cyl(x,y+side*.049,z,.12,.224,.107,'RawSteel',axis='Y',n=6,bevel=0,phase=tau/12)
 
 
-def displays(b,s):
+def displays(b,s,cant):
     for x,z,width,height,count in ((7.85,.8,8.12,4.2,10),(-16,0,2.85,4.77,6)):
         rear=x<0
+        if rear:
+            first=len(b.v)
         y=7.93 if rear else 7.64
-        b.box(x,s*(y-.5),z,width,1.58,height,'DarkSteel',.28)
+        b.box(x,s*(y-.5),z,width,1.58,height,'Gunmetal',.30)
         b.box(x,s*(y+.28),z,width-.63,.21,height-.62,'Graphite',.086)
         b.box(x,s*(y+.41),z,width-1.18,.16,height-1.18,'OpticGlass',.065)
         for j in range(count):
             d=j-(count-1)*.5
             b.box(x+(0 if rear else d*.565),s*(y+.517),z+(d*.488 if rear else 0),
-                  1.04 if rear else .34,.07,.29 if rear else 1.24,'Ion',.022,1)
+                  1.04 if rear else .245,.07,.26 if rear else 1.17,'Ion',.022,1)
         if not rear:
             for u in (-1,1):
                 for v in (-1,1):
                     fastener(b,x+u*3.54,s*(y+.395),z+v*1.62)
-    for x in (-17.45,-14.55):
+    for x in (-17.35,-14.65):
         for z in (-3.03,3.03):
             fastener(b,x,s*7.49,z)
+    for z in (-3.1,3.1):
+        b.box(-16,6.95*s,z,4.32,1.06,1.54,'Gunmetal',.22)
+    # Clock the wrist display and its bolts with the split cuff, so the
+    # wearer can read it without rolling the whole weapon away from aim.
+    a=radians(cant)
+    b.v[first:]=[(x,y*cos(a)-z*sin(a),y*sin(a)+z*cos(a)) for x,y,z in b.v[first:]]
     for x,z in ((1.6,3.32),(1.6,-3.32),(12.7,-2.55),(12.7,3.38)):
-        b.box(x,s*6.44,z,1.7,.51,.8,'Ceramic',.23,2,(0,.16,0))
+        b.box(x,s*6.44,z,1.83,.57,.94,'Ceramic',.20,2,(0,.16,0))
         fastener(b,x,s*6.72,z)
 
 def receiver(b):
     # True open sleeve for the pickup. Arm is a separate owner-only mesh.
     for x,length,r,inside,mat in (
         (5.2,17.8,7.04,5.97,'Graphite'),(6.7,13.7,7.24,6.93,'DarkSteel'),
-        (7.5,11,7.35,7.2,'Graphite'),(13.55,.65,7.52,6.7,'Gunmetal'),
+        (7.5,11,7.35,7.2,'DarkSteel'),(13.55,.65,7.52,6.7,'Gunmetal'),
         (-.96,1.1,7.39,6.6,'Gunmetal'),(-2.45,.93,7.23,6.7,'Ceramic'),
         (-3.8,.84,6.98,5.94,'Gunmetal'),(-4.52,1.05,6.61,5.87,'BlackRubber'),
         (-16,7.18,6.94,6.04,'BlackRubber'),(-16,6.19,7.34,6.82,'Graphite'),
         (-13.1,.7,7.44,6.88,'Gunmetal'),(-18.87,.66,7.46,6.89,'Gunmetal')):
         b.cyl(x,0,0,length,r,inside,mat,n=48,bevel=min(.076,(r-inside)*.34))
-    for ang in (20,200):
-        b.arc_band(-16,0,0,4.9,7.29,7.91,ang,ang+140,'Gunmetal',22,.13)
+    # Broad split plates with a separate rolled lip. The dark band between
+    # them shows at grazing angles, including the rear of the empty pickup.
+    # UE reflects Blender Y on import. Raise the display on the wearer's left.
+    cant=30
+    for ang in (20+cant,200+cant):
+        b.arc_band(-15.54,0,0,4.17,7.25,7.91,ang,ang+140,'Gunmetal',22,.18)
+        b.arc_band(-18.26,0,0,.78,7.24,7.75,ang+5,ang+135,'DarkSteel',20,.115)
+        b.arc_band(-13.76,0,0,.37,7.81,8.02,ang+12,ang+128,'RawSteel',18,.055)
     for s in (-1,1):
-        displays(b,s)
-        for z in (-3.1,3.1):
-            b.box(-16,6.99*s,z,4.1,1.0,1.43,'DarkSteel',.19)
+        displays(b,s,cant)
         b.box(-2.53,s*7.17,0,1.9,.34,1.74,'DarkSteel',.098)
         b.box(-2.53,s*7.36,0,1.1,.15,1.07,'Ceramic',.065)
     for angle in (39, 125, 216, 307):
-        b.arc_band(6.4,0,0,11.8,7.26,7.48,angle,angle+17,'DarkSteel',5,.04)
+        b.arc_band(6.4,0,0,11.8,7.26,7.48,angle,angle+17,'Gunmetal',5,.06)
         b.arc_band(7.1,0,0,8.65,7.42,7.57,angle+5,angle+12,'Ceramic',4,.04)
     for s in (-1,1):
         for j in range(5):
@@ -139,16 +203,25 @@ def receiver(b):
     # Over-center bridge keeps the empty rear cuff attached in world space.
     b.prism_xz([(-16,7.1),(-9,7.1),(-2,9.6),(13.7,9.6),(14.7,7.55),
                 (18.2,7.55),(16.8,10.84),(-2.6,10.84),(-9.5,8.38),(-16,8.38)],
-               -1.77,1.77,'DarkSteel',.18)
+               -2.05,2.05,'Gunmetal',.23)
     b.prism_xz([(-16,-7),(-3,-7),(0,-6.2),(0,-7.6),(-3,-8),(-16,-8)],
                -1.1,1.1,'Graphite',.145)
     for s in (-1,1):
-        b.cyl(7.32,1.04*s,8.19,11.9,.83,mat='Ceramic',n=18)
-        b.cyl(8.66,1.04*s,8.19,7.6,.94,mat='Gunmetal',n=18)
-        b.cyl(.46,1.04*s,8.19,3.54,.46,mat='RawSteel',n=16)
-        b.pipe([(-1,1.04*s,8.19),(-2,1.04*s,8.19),(-3,1.04*s,7.6),(-3.5,1.04*s,6.31)],.46,'Ceramic')
+        # The piston is tucked under the bridge. A stepped gland, dark seal
+        # and bright rod separate the parts in the narrow side opening.
+        y=1.28*s
+        b.cyl(7.32,y,8.24,11.9,1.01,mat='Ceramic',n=18,bevel=.09)
+        b.cyl(8.30,y,8.24,8.10,1.15,mat='Gunmetal',n=18,bevel=.12)
+        for x in (3.78,12.79):
+            b.cyl(x,y,8.24,.49,1.19,mat='DarkSteel',n=16,bevel=.085)
+        b.cyl(1.87,y,8.24,.72,1.10,mat='Gunmetal',n=16,bevel=.12)
+        b.cyl(1.20,y,8.24,.52,.79,mat='BlackRubber',n=16,bevel=.065)
+        b.cyl(.46,y,8.24,3.54,.55,mat='RawSteel',n=16)
+        b.pipe([(-1,y,8.24),(-2,y,8.24),(-3,y,7.6),(-3.5,y,6.45)],.53,'DarkSteel')
+        # Chamfered cheek follows the inclined bridge without raising the sightline.
+        b.box(-6.07,2.05*s,8.99,6.40,.23,.61,'DarkSteel',.085,1,(0,-.34,0))
         for x,z in ((-10.84,7.7),(1.34,10.2),(14.41,10.1)):
-            fastener(b,x,s*1.78,z)
+            fastener(b,x,s*2.05,z)
     b.box(6,0,10.89,10.7,1.42,.22,'Ceramic',.08)
     b.box(-11.7,0,8.47,3.45,2.25,.4,'Graphite',.12)
     for j in range(3):
@@ -162,7 +235,11 @@ def garment(arm):
             a=tau*j/36
             radius=r+.088*sin(a*5+x*.36)+.1*sin(2.5*x+2*sin(a*2))+.05*cos(3*a+x)+.04*cos(11*a+x*.13)
             radius += (.54*sin(1.21*x+1.57*sin(a*2+x*.25))+.23*sin(2.55*x+2*a))*min(1,t*4)*(1-t*t)
-            yield 3*t*t+radius*cos(a),-16*t*t+radius*sin(a)
+            # Compression between the two bands. Leave the cuff bore clear.
+            if -12 < x < -6:
+                radius += .31*sin(2.6*x+1.68*sin(2*a))-.09
+            # The equipped forearm follows the bore. Only the fabric folds vary.
+            yield radius*cos(a),radius*sin(a)
     arm.loft_x([(x,list(ring(x,5.62+.25*min(1,max(0,(-x-21)/18)))))
                 for x in range(-42,0)],'Undersuit',0)
     for angle in (.62,.86,2.34,2.52):
@@ -281,9 +358,15 @@ def main():
     if STUDY:
         render(objs,folder)
         return
-    forge.unwrap_combined_uv0(objs)
+    # Confine each mesh to its own atlas region. The large sleeve islands
+    # must never sample the hot coil or steel trim on coarser mip levels.
+    for obj,(u,v,w,h) in zip(objs,((0,0,.68,1),(.68,0,.32,.5),(.68,.5,.32,.5))):
+        forge.unwrap_combined_uv0([obj])
+        for loop in obj.data.uv_layers.active.data:
+            x,y=loop.uv
+            loop.uv=(u+.007+x*(w-.014),v+.007+y*(h-.014))
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'LanceSource.blend'),compress=True)
-    tex=forge.bake_weapon_pbr(NAME,objs,ROOT/'textures',res=2048,samples=12)
+    tex=forge.bake_weapon_pbr(NAME,objs,ROOT/'textures',res=4096,samples=12)
     for key,label in zip(('base_color','normal','orm','emissive'),('BaseColor','Normal','ORM','Emissive')):
         target=ROOT/'textures'/(label+'.png')
         Path(tex[key]).replace(target)

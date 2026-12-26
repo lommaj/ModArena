@@ -588,7 +588,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                         const auto Tip=Screen(ArenaView::Muzzle(Form));
                         if(!Old && Form==EForm::Sleeve){
                             const auto Cuff=Screen(ArenaGripPose::LanceCuff);
-                            if(!Tip.Equals(FVector2D(56.25,68.06),2.) || !Cuff.Equals(FVector2D(79.69,81.94),3.))
+                            if(!Tip.Equals(FVector2D(55.,63.),2.) || !Cuff.Equals(FVector2D(81.,90.),3.))
                                 AddError(FString::Printf(TEXT("Lance idle framing tip=%s cuff=%s"),*Tip.ToString(),*Cuff.ToString()));
                         }
                         const auto Anchor=Form==EForm::Wave?Screen({41.73,0,5.7}):Tip;

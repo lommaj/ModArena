@@ -326,15 +326,13 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         }
         break;
     case EForm::Sleeve:
-        // Leave the sight line clear and roll both gauges above the ammo HUD.
-        // The rear of the dedicated sleeve exits below frame before the near plane.
-        Out.Lens=80.f;
-        Out.Depth=.38f;
-        Out.Offset={10.,-.2+5.9*Wide,-2.85};
-        // Tuck the cuff inward on narrow screens but keep the full length
-        // of cloth behind it, including when the arm rises on a fall.
-        Out.Size=.64/ViewFit(Aspect,false);
-        Out.Tilt={-2.,-18.5,32.};
+        // Aim the complete straight sleeve up from the lower right. Keep the
+        // near cuff prominent and both charge displays above the ammo HUD.
+        Out.Lens=53.f;
+        Out.Depth=.30f;
+        Out.Offset={24./ViewFit(Aspect,false),-5.8+5.65*Wide,-2.7+1.97*Wide};
+        Out.Size=.87/ViewFit(Aspect,false);
+        Out.Tilt={6.4,3.-10.*Wide,40.};
         break;
     case EForm::Prism:
         Out.Lens=76.f;
@@ -2154,7 +2152,10 @@ struct FArenaViewModel
             Body=Make(NewObject<UProceduralMeshComponent>(Hero),Hero->Eyes);
             Ring=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
             Core=Make(NewObject<UProceduralMeshComponent>(Hero),Body.Get());
-            Collector=Make(NewObject<UStaticMeshComponent>(Hero),Body.Get());
+            // Keep the shared weapon atlas sharp only on the equipped camera mesh.
+            auto* LocalShell=NewObject<UStaticMeshComponent>(Hero);
+            LocalShell->bForceMipStreaming=true;
+            Collector=Make(LocalShell,Body.Get());
             Collector->ComponentTags.Add(TEXT("ArenaCollector"));
             constexpr const TCHAR* GripPath=TEXT("/Game/Rigs/Grip/SK_Glove_R");
             auto* Mesh=FPackageName::DoesPackageExist(GripPath)?LoadObject<USkeletalMesh>(nullptr,GripPath):nullptr;
@@ -2924,7 +2925,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const float ReadyLevel=Watched && Gear && Model.Mechanism.Tune.Recharge?Gear->RemoteCharge():
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             const float Energy=ReadySpill?ReadyLevel:0.f;
-            const FLinearColor Cool(.73f,.89f,1.f);
+            const bool Sleeve=Model.Form==EForm::Sleeve;
+            const FLinearColor Cool=Sleeve?FLinearColor(1.f,.935f,.82f):FLinearColor(.73f,.89f,1.f);
             const bool Quiet=Model.Form==EForm::M4A1S && SaltPresentation::QuietCarbine(this);
             const float SpillPulse=ContactTool || Model.Form==EForm::Knot || Model.Form==EForm::Wrench || Quiet?0.f:ChamberPulse;
             Fill->SetLightColor(FMath::Lerp(Cool,Accent,.39f*Energy+.56f*SpillPulse));
@@ -2933,14 +2935,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const float Spill=Model.Form==EForm::Tide?10.f:5.75f;
             // The integrated cuff masks the old rear fill. Bounce off the
             // flank of the housing so it remains legible in a dark corner.
-            const bool Sleeve=Model.Form==EForm::Sleeve;
             // The first-person primitive is depth-scaled in the renderer,
             // whereas the attached point light stays in world space. Place
             // the light behind the rendered heel, on its visible flank.
             const bool Glacier=Model.Form==EForm::Beam;
             const bool Eclipse=Model.Form==EForm::Eclipse;
-            FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
-            if(Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
+            FVector Lamp(-14,-9,14);
+            if(Sleeve || Glacier || Eclipse || Model.Form==EForm::Prism || Model.Form==EForm::Flux ||
                Model.Form==EForm::Tide || CircuitTrim ||
                Model.Form==EForm::Comet || Model.Form==EForm::Vortex || Model.Form==EForm::ImpactHammer ||
                Model.Form==EForm::Vault || Model.Form==EForm::Chorus || Model.Form==EForm::Translocator ||
@@ -2951,11 +2952,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 View.FOV=Eyes->FieldOfView;
                 View.FirstPersonFOV=Eyes->FirstPersonFieldOfView;
                 View.FirstPersonScale=Eyes->FirstPersonScale;
-                const auto LocalLamp=Ready.TransformPosition(Eclipse?FVector(-26.,-20.,13.):FVector(-29.,-16.,10.));
+                const auto LocalLamp=Ready.TransformPosition(Sleeve?FVector(-16.,-26.,22.):
+                    Eclipse?FVector(-26.,-20.,13.):FVector(-29.,-16.,10.));
                 Lamp=Ready.InverseTransformPosition(View.TransformWorldToFirstPerson(LocalLamp,false));
             }
             Fill->SetRelativeLocation(Lamp);
-            const float Ambient=Sleeve?7.1f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ReadySpill?1.35f+Spill*Energy:3.3f);
+            const float Ambient=Sleeve?3.8f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ReadySpill?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*SpillPulse);
         }
     }

@@ -72,6 +72,7 @@ Each case starts with a rested dynamic pose. The fixture drives the real motion 
 * The moving mount must shift at least half a pixel and at least 300 visible pixels must change by 32 or more levels from rest. Recovery must retain the same projected mount within 0.01 pixel.
 * The reticle check combines all three visible states against the clean background. The normal clearance, coverage and charge checks still apply.
 * The test projects every shell and moving ornament through the live first-person transform and the local player's viewport matrix. Edges that continue below the window are cut at the bottom of the screen before measuring the right margin. A margin below one pixel fails. The CSV adds `Pose`, `ShiftPx`, `Moved` and `RightPx`.
+* Starting with 1.5.8 PT75 the straight Lance forearm can enter through the lower right corner. For its private garment alone, measure the right margin over the upper 75% of the frame and require the entire terminal ring below the bottom edge. The metal cuff, receiver, rails and all other weapons retain the full-height check. Near-plane and wall tests still include every garment vertex. Older garment margins measured the full screen height and cannot be compared directly.
 
 ## PT10 baseline
 

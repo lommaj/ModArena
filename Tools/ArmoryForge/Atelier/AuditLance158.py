@@ -134,6 +134,19 @@ def audit(stage):
         body=body.bounds, jaws=jaws.bounds, arm=arm.bounds))
     report['fbx_sha256'] = {p.filename: p.sha256 for p in (body, jaws, arm)}
     report.update(grip_contacts(body, arm, errors))
+    # Measure the exported cloth behind the cuff, allowing for folds and seams.
+    centers = {}
+    for x in range(-42, -21):
+        ring = [v for v in arm.vertices if abs(v.x - x) < .01]
+        if len(ring) < 36:
+            errors.append(f'Missing forearm cross section at {x} cm')
+            continue
+        lo, hi = bounds(ring)
+        centers[x] = (Vector(lo[1:]) + Vector(hi[1:])).length / 2
+    report['sleeve_sections'] = len(centers)
+    report['sleeve_center_error_cm'] = round(max(centers.values(), default=0), 4)
+    if report['sleeve_center_error_cm'] > .75:
+        errors.append(f'Forearm bends off the bore axis at {max(centers, key=centers.get)} cm')
     low, high = jaws.bounds
     if abs(low[0] - 21) > .01 or abs(high[0] - 46) > .01 or low[2] < -6.101:
         errors.append('Jaw envelope differs from the A2 clearance diagram')

@@ -120,10 +120,13 @@ def mesh_import(source, package):
 def check_bounds(mesh, suffix):
     box = mesh.get_bounding_box()
     lo, hi = box.min.to_tuple(), box.max.to_tuple()
-    # All parts use the same origin in cm. The cloth slopes down behind the cuff.
+    # Same origin in cm. The sleeve follows the bore through the cuff.
     if suffix == '_Arm':
-        minimum, maximum = (-46, -10, -24), (7, 10, 7)
+        minimum, maximum = (-46, -8, -8), (7, 8, 8)
         require(lo[0] <= -37 and hi[0] >= -1, f'Arm reach {lo}, {hi}')
+        for axis in (1, 2):
+            require(lo[axis] <= -5 and hi[axis] >= 5 and abs(lo[axis] + hi[axis]) <= 2,
+                    f'Arm off bore axis: {lo}, {hi}')
     else:
         minimum, maximum = (-24, -9, -11), (48, 9, 11)
         if not suffix:
@@ -192,12 +195,14 @@ hero = instance('MI_AF_Hero_LanceSleeve', 'M_AF_HeroPBR', maps, dict(EmissiveSca
 cyan = (0.03, 0.72, 1.0)
 ion = instance('MI_AF_LanceSleeve_Ion', 'M_AF_Light', {}, dict(Metal=0.65, Rough=0.25),
                dict(Tint=(*cyan, 1), Signal=(*(v * 2.6 for v in cyan), 1)))
-# A shared emissive atlas leaks bright texels across folds on distant mip levels.
-# Use the same non-emissive weave as the player's glove on the detachable arm.
-woven = asset('/Game/Rigs/Grip/M_Grip_Woven', u.Material)
+# The cloth uses the same UV atlas as the chassis. Suppress all emission on
+# this mesh, including bleed from adjacent lights in distant mip levels.
+woven = instance('MI_AF_LanceSleeve_Arm', 'M_AF_HeroPBR', maps, dict(EmissiveScale=0.0), {})
 meshes = {'SM_LanceSleeve': part('', {chassis: hero, 'Ion': ion}),
           'SM_LanceSleeve_Action': part('_Action', {chassis: hero}),
           'SM_LanceSleeve_Arm': part('_Arm', {chassis: woven})}
-report = dict(meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))
+report = dict(meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()),
+              arm_material=woven.get_name(),
+              arm_emission=ed.get_material_instance_scalar_parameter_value(woven, 'EmissiveScale'))
 path = ready / ('sleeve_checked.json' if verify else 'sleeve_staged.json')
 path.write_text(json.dumps(report, indent=2, sort_keys=True, allow_nan=False), encoding='utf-8')

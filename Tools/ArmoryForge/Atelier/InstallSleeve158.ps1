@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Stage by default. After review, run with -UseVerified -Install to promote just these nine packages.
+# Stage by default. After review, run with -UseVerified -Install to promote the ten sleeve packages.
 [CmdletBinding()]
 param(
     [string]$Stage='D:/MA/Art158',
@@ -26,7 +26,6 @@ $inputs=@(
 )
 # M_AF_HeroPBR uses the Hero157 BFG10K textures for its default parameter values.
 $dependencies=@(
-    'Rigs/Grip/M_Grip_Woven.uasset'
     "$atelier/M_AF_HeroPBR.uasset"
     "$atelier/M_AF_Light.uasset"
     foreach($map in $maps){"$atelier/Hero157/T_BFG10K_$map.uasset"}
@@ -36,6 +35,7 @@ $packages=@(
     "$armory/Actions/SM_LanceSleeve_Action.uasset"
     "$armory/Actions/SM_LanceSleeve_Arm.uasset"
     "$surfaces/MI_AF_Hero_LanceSleeve.uasset"
+    "$surfaces/MI_AF_LanceSleeve_Arm.uasset"
     "$surfaces/MI_AF_LanceSleeve_Ion.uasset"
     foreach($map in $maps){"$surfaces/T_LanceSleeve_$map.uasset"}
 )
@@ -50,6 +50,7 @@ function Get-SleeveHashes([string]$Directory,[string[]]$Paths){
     return $hashes
 }
 function Test-SleeveHashes([string]$Directory,[string[]]$Paths,$Expected){
+    if($Expected.Count -ne $Paths.Count){throw "Stale or incomplete sleeve receipt for $Directory. Restage before install."}
     $actual=Get-SleeveHashes $Directory $Paths
     foreach($rel in $Paths){
         if($actual[$rel] -ne $Expected[$rel]){throw "SHA256 mismatch for $Directory/$rel"}
@@ -100,8 +101,11 @@ foreach($report in 'sleeve_staged.json','sleeve_checked.json'){
 }
 $results=Get-Content -LiteralPath "$ready/sleeve_checked.json" -Raw | ConvertFrom-Json -AsHashtable
 if($results.meshes.Count -ne 3 -or $results.lod0_triangles -le 0){throw 'Incomplete mesh audit'}
+if($results.arm_material -cne 'MI_AF_LanceSleeve_Arm' -or $results.arm_emission -ne 0){
+    throw 'Missing or emissive sleeve arm material'
+}
 if(!$UseVerified){$data | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $receipt -Encoding utf8}
-Write-Host "Verified 9 packages and $($results.lod0_triangles) LOD0 triangles. See $ready/sleeve_checked.json"
+Write-Host "Verified $($packages.Count) packages and $($results.lod0_triangles) LOD0 triangles. See $ready/sleeve_checked.json"
 if(!$Install){return}
 
 $csv="$root/Docs/Art/Armory.csv"
@@ -113,10 +117,13 @@ $null=[IO.Directory]::CreateDirectory($backup)
 if(!(Test-Path -LiteralPath "$backup/Armory.csv")){Copy-Item -LiteralPath $csv -Destination "$backup/Armory.csv"}
 foreach($rel in $packages){
     $target="$root/Content/$rel"
+    if($rows.ContainsKey($rel) -and ($rows[$rel].Source -cne 'Armory' -or $rows[$rel].License -cne $license)){
+        throw "Refusing to replace an unrelated inventory row: $rel"
+    }
     if(Test-Path -LiteralPath $target){
         $current=(Get-FileHash -LiteralPath $target).Hash
         if($current -eq $data.packages[$rel]){continue}
-        if($rows[$rel].License -ne $license -or $rows[$rel].SHA256 -ne $current){
+        if(!$rows.ContainsKey($rel) -or $rows[$rel].SHA256 -ne $current){
             throw "Refusing to overwrite unrelated or locally changed asset: $rel"
         }
         $null=[IO.Directory]::CreateDirectory((Split-Path -Parent "$backup/$rel"))
@@ -131,4 +138,4 @@ foreach($rel in $packages){
 }
 Test-SleeveHashes "$root/Content" $packages $data.packages
 $rows.Values | Sort-Object Package | Export-Csv -LiteralPath $csv -UseQuotes AsNeeded -Encoding utf8
-Write-Host 'Installed 9 sleeve packages and updated Docs/Art/Armory.csv.'
+Write-Host "Installed $($packages.Count) sleeve packages and updated Docs/Art/Armory.csv."

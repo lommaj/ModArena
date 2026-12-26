@@ -166,10 +166,13 @@ struct FEdgeCheck
         Points.Add(Pixel);
     }
     template<typename Indices>
-    bool Measure(const Indices& Faces,double& Margin)
+    bool Measure(const Indices& Faces,double& Margin,bool StraightSleeve=false)
     {
         if(!Faces.Num() || Faces.Num()%3) return false;
-        const double Width=Screen.Width(),Height=Screen.Height();
+        // Only the Lance garment enters through the lower right corner.
+        // Keep the full-height margin for its hard cuff, receiver and rails.
+        // The projection test also checks the cut end throughout insertion.
+        const double Width=Screen.Width(),Height=Screen.Height()*(StraightSleeve?.75:1.);
         for(const auto& V:Points) if(V.Y<=Height) Margin=FMath::Min(Margin,Width-V.X);
         for(int32 I=0;I<Faces.Num();I+=3){
             for(int32 J=0;J<3;++J){
@@ -389,7 +392,16 @@ class FRun final : public IAutomationLatentCommand
                 const auto& Positions=LOD.VertexBuffers.PositionVertexBuffer;
                 if(!Positions.GetVertexData() || !Positions.GetNumVertices()) return TEXT("missing shell vertices");
                 for(uint32 I=0;I<Positions.GetNumVertices();++I) Vertex(Transform,FVector(Positions.VertexPosition(I)));
-                if(CheckEdges && !Edge.Measure(LOD.IndexBuffer.GetArrayView(),Pixels.Right)) return TEXT("bad shell indices");
+                if(CheckEdges && Arm){
+                    bool HasHem=false;
+                    for(uint32 I=0;I<Positions.GetNumVertices();++I){
+                        if(Positions.VertexPosition(I).X>=-41.9f) continue;
+                        HasHem=true;
+                        if(Edge.Points[I].Y<=Edge.Screen.Height()) return TEXT("exposed sleeve hem");
+                    }
+                    if(!HasHem) return TEXT("missing sleeve hem");
+                }
+                if(CheckEdges && !Edge.Measure(LOD.IndexBuffer.GetArrayView(),Pixels.Right,Arm)) return TEXT("bad shell indices");
                 if(Action || Arm) continue;
                 const auto Pivot=View.TransformWorldToFirstPerson(Transform.GetLocation(),false);
                 FVector2D At;

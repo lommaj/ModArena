@@ -15,6 +15,7 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/HUD.h"
@@ -52,6 +53,7 @@ class FTake final : public IAutomationLatentCommand
     FString Folder;
     TArray<const ArenaCatalog::FRow*> Rows=Models();
     int32 Cut=0,Frame=-21;
+    double StreamingStart=0.;
     bool Moved=false;
     const bool RailReview=FParse::Param(FCommandLine::Get(),TEXT("RailgunReview"));
     const bool SpecialistReview=!RailReview && FParse::Param(FCommandLine::Get(),TEXT("SpecialistReview"));
@@ -119,6 +121,34 @@ public:
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
+        if(ReferenceViews && Frame==-3){
+            // Observe the player's streaming path without overriding it for captures.
+            TInlineComponentArray<UStaticMeshComponent*> Parts(P);
+            int32 Maps=0,Missing=0,Smallest=MAX_int32;
+            for(auto* Part:Parts){
+                if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->IsAttachedTo(P->Eyes)) continue;
+                for(auto* Material:Part->GetMaterials()){
+                    if(!Material) continue;
+                    TArray<UTexture*> Used;
+                    Material->GetUsedTextures(Used);
+                    for(auto* Texture:Used){
+                        auto* Map=Cast<UTexture2D>(Texture);
+                        if(!Map || !Map->GetPathName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/"))) continue;
+                        ++Maps;
+                        const int32 Mips=Map->GetNumResidentMips();
+                        const int32 Width=Mips?Map->GetSizeX() >> FMath::Max(0,Map->GetNumMips()-Mips):0;
+                        Smallest=FMath::Min(Smallest,Width);
+                        if(Width<FMath::Min(2048,Map->GetSizeX()) || !Width) ++Missing;
+                    }
+                }
+            }
+            if(!StreamingStart) StreamingStart=FPlatformTime::Seconds();
+            if(Missing && FPlatformTime::Seconds()-StreamingStart<5.) return false;
+            UE_LOG(LogTemp,Display,TEXT("ARMORY_TEXTURES item=%s maps=%d minWidth=%d incomplete=%d"),
+                Item.Collector,Maps,Maps?Smallest:0,Missing);
+            StreamingStart=0.;
+            if(Missing) return Fail(TEXT("first-person textures still low resolution"));
+        }
         if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil ||
            Item.Form==EForm::Warden || Item.Form==EForm::Kite || Injector)) ||
            (ReferenceViews && Item.Form==EForm::Weaver && (Frame==-2 || Frame==4 || Frame==9 || Frame==16)) ||
