@@ -16,6 +16,13 @@ Whenever creating or substantially revising 3D assets (weapons, characters, prop
 
 Never commit `D:\MA\Approval\` to Git, keep local media out of issues, and never upload approval media or create a GitHub Release before John explicitly approves shipping that version. Once a version ships, upload only `highlights\` to its GitHub Release page, then remove the temporary approval assets locally using `pwsh -NoProfile -ExecutionPolicy Bypass -File .\Tools\Clean-ApprovalAssets.ps1 -Version <version> -PurgeAll -Execute` (omit `-Execute` first for a dry-run preview; use `-KeepHighlights` if keeping `highlights\` locally).
 
+## Playable link to the latest
+
+Every milestone report must include:
+
+1. A verified `C:\Users\John\Desktop\ModArena Latest.lnk` shortcut pointing to the current compiled `ModArena.uproject` / `UnrealEditor.exe -game` Lobby build (`?Front=Setup`). Create or refresh it if missing or stale without overwriting pinned shipping shortcuts (`ModArena.lnk`, `ModArena Demo.lnk`, `ModArena Server.lnk`).
+2. Clickable `file:///` links to both the playable launcher (`C:\Users\John\Desktop\ModArena Latest.lnk`) and the latest `<3 MB` MP4 highlight/preview reel.
+
 ## Independent review
 
 For every new or revised deliverable in this project, ask a separate adversarial subagent to review the actual result before presenting it. Give the reviewer the user's requirements, relevant references and test evidence. For art, include matched close and gameplay-distance views. For code, include changes and test results. Request specific defects, likely causes and a way to verify each fix. Fix confirmed issues and have the reviewer check the revision. Report unresolved gaps. Use Blender studies and automated measurements for inspection and follow the MP4 rules above for game captures.
