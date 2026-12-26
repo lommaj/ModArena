@@ -294,7 +294,7 @@ struct FRelayFlameView
         // and keep the hottest accents at the nozzle and the front.
         const int32 Count=First?FMath::Clamp(int32(Length/(Quiet?40.:30.)),12,32):
             FMath::Clamp(int32(Length/(Quiet?31.:18.)),16,68);
-        const FColor Fuel=First?FColor(230,139,64):FColor::White;
+        const FColor Fuel=First?FColor(194,80,24):FColor::White;
         // Begin tangent to the third-person barrel, then converge onto
         // the actual contact. Protect near walls from backwards curves.
         if(First || Axis.Dot(Bore)<.5) Bore=Axis;
@@ -319,14 +319,21 @@ struct FRelayFlameView
             const FVector Swirl=R*FMath::Cos(Phase)+U*FMath::Sin(Phase);
             const FVector Velocity=Axis+Swirl*.24+FVector::UpVector*(T*.56);
             const float Front=First?float(FMath::SmoothStep(-72.,0.,D-Reach)):0.f;
-            const float Alpha=Gain*(First?.56f/(Count+1)+.046f*Front:.79f)*(Quiet?.66f:1.f);
+            // Near the target the last metres project onto the same few
+            // pixels as the burning player. Keep moving fuel concentrated
+            // at the muzzle and taper the far end as it reaches contact.
+            const float Near=First?1.f-float(FMath::SmoothStep(40.,200.,D)):0.f;
+            // Even the quiet stream must exceed the .006 sheet cutoff
+            // over 12 m at full flow. Keep the near value at .70.
+            const float Far=Quiet?.32f:.23f;
+            const float Alpha=Gain*(First?FMath::Lerp(Far,.70f,Near)/(Count+1)+.021f*Front:.79f)*(Quiet?.66f:1.f);
             const float Width=Size*(.88f+.16f*FMath::Sin(Phase*1.73))*(First?.64f:1.f);
             const float Extent=FMath::Max(Width*1.64f,float(Length/Count)*(First?1.85f:3.65f));
             const FVector Along=First?Axis:FMath::Lerp(Bore,Axis,FMath::SmoothStep(0.,60.,D));
             Batch.Puff(P,Along,Width,Extent,48+(int32(Now*30.+T*8)&7),Alpha,Fuel);
             if((I&1)==0){
                 Batch.Lick(P+Swirl*Size*.29,Velocity,Size*(First?.76:1.18),Now*3.7f+T,Alpha*.83f,I/2,Fuel);
-                if(!Quiet && D>80)
+                if(!Quiet && D>80 && (!First || Near>0.f))
                     Batch.Puff(P-Swirl*Size*.32,Velocity,Size*.92,Size*1.68,48+((I+int32(Now*34))&7),Alpha*.46f,FColor(255,116,35));
             }
             if(I%5==0) Batch.Puff(P,Batch.Up,Size*2.48,Size*2.48,57,Alpha*.22f,FColor(255,65,7));
@@ -532,12 +539,21 @@ bool FRelayFlameTimingTest::RunTest(const FString&)
             const float NozzleAlpha=Coverage(false)-Sum;
             TestTrue(TEXT("First-person pilot flame remains small but visible"),NozzleAlpha>.025f && NozzleAlpha<.10f);
             TestTrue(TEXT("Visible travelling fuel, bounded end-on opacity"),Sum>.02f && Sum<1.9f);
-            double Last=0;
+            const double Front=FMath::Min(Distance,65.+Seconds*FRelayFlameView::FrontSpeed);
+            double Last=0,Previous=Front,MaxGap=0;
             for(int32 I=0;I<Jet.Batch.Positions.Num();I+=4){
                 const FVector Center=(Jet.Batch.Positions[I]+Jet.Batch.Positions[I+2])*.5;
                 Last=FMath::Max(Last,Center.X-Tip.X);
+                // Core tiles 48-55 are emitted from the front back to the
+                // nozzle. Exclude smoke, the pilot light and side flames.
+                const double V=Jet.Batch.UVs[I].Y;
+                if(V>=.75 && V<.875){
+                    const double Here=Center.X-Tip.X;
+                    MaxGap=FMath::Max(MaxGap,Previous-Here);
+                    Previous=Here;
+                }
             }
-            const double Front=FMath::Min(Distance,65.+Seconds*FRelayFlameView::FrontSpeed);
+            TestTrue(TEXT("No missing core sheets in full or reduced effects"),FMath::Max(MaxGap,Previous)<=44.);
             TestTrue(TEXT("Drawn stream follows front speed"),Last<=Front+.01 && Last>=Front-44.);
         }
     }

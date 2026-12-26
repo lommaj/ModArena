@@ -392,14 +392,14 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
             else if(Flash)
             {
                 Material->SetVectorParameterValue(TEXT("Tint"),FLinearColor(.92f,.96f,1.f));
-                Material->SetScalarParameterValue(TEXT("Glow"),Dim?1.2f:9.f);
+                Material->SetScalarParameterValue(TEXT("Glow"),0.f);
+                Material->SetScalarParameterValue(TEXT("OpacityScale"),0.f);
             }
             else Material->SetScalarParameterValue(TEXT("Gain"),Dim?.3f:1.f);
             Face->SetMaterial(0,Material);
             if(Flash){
-                // A short fuse gives the first local throw time to prepare the
-                // translucent pass. No light or visible plume before impact.
-                Face->SetVisibility(false);
+                // Keep a transparent proxy in the scene. Registering it on
+                // the detonation frame can cost most of this short burst.
                 Face->PrecachePSOs();
                 if(!Dim){
                     auto* Light=NewObject<UPointLightComponent>(this);
@@ -487,6 +487,11 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         if(New || !DrawAt.Equals(Shell->GetComponentLocation(),.01))
             Shell->AddLocalRotation(FRotator(360.*Dt,130.*Dt,205.*Dt));
         Shell->SetWorldLocation(DrawAt);
+        if(Flash && !Plumes.IsEmpty()){
+            const FVector Axis=(Camera->GetCameraLocation()-DrawAt).GetSafeNormal();
+            Plumes[0]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromZ(Axis).ToQuat(),
+                DrawAt,FVector(.12)));
+        }
         return;
     }
     if(Shell)
@@ -546,7 +551,6 @@ void ASaltGrenade::Present(AArenaState* State,float Dt)
         }
         if(Flash){
             const float Fade=float(FMath::Square(1.-T));
-            Face->SetVisibility(true);
             Material->SetScalarParameterValue(TEXT("Glow"),Dim?3.f:12.f);
             Material->SetScalarParameterValue(TEXT("OpacityScale"),(Dim?1.f:2.4f)*Fade);
             for(const auto& Child:Face->GetAttachChildren()){

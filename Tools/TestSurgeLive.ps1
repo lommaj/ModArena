@@ -62,7 +62,7 @@ foreach($name in 'Outer','OuterShot','Charged','ChargedShot','Returned'){
 }
 foreach($row in 1,2){
     $idle=[Math]::Max($rows.Outer[$row],$rows.Returned[$row])
-    if($rows.Charged[$row] -lt 12 -or $rows.Charged[$row] -lt $idle+10){
+    if($idle -ge 12 -or $rows.Charged[$row] -lt 12 -or $rows.Charged[$row] -lt $idle+10){
         throw "No visible charge and return for row $row"
     }
 }

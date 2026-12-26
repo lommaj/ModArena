@@ -9,7 +9,7 @@ param(
     [string]$EncodeOnly,
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [ValidatePattern('^[A-Za-z0-9-]+$')][string]$Tag='158',
-    [Parameter(Mandatory)][ValidateSet('Service','Launch','Precision','Fire')][string]$Batch,
+    [Parameter(Mandatory)][ValidateSet('Service','Launch','Precision','Fire','Shared')][string]$Batch,
     [switch]$KeepFrames
 )
 $ErrorActionPreference='Stop'
@@ -58,8 +58,10 @@ if($EncodeOnly){
     }
     if((Get-FileHash -LiteralPath $module).Hash -cne $hash){throw 'Editor module changed during take'}
 }
-$count=270
-$expected="owner $Batch 3x90 HUD LMB"
+$shared=$Batch -eq 'Shared'
+$takes=if($shared){6}else{3}
+$count=90*$takes
+$expected=if($shared){'owner Shared 6x90 HUD Q LMB R Z'}else{"owner $Batch 3x90 HUD LMB"}
 $marker=@(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'Crew.txt')
 if($marker.Count -ne 1 -or (Get-Content -LiteralPath $marker[0].FullName -Raw) -cne $expected){
     throw "Incomplete $Batch proof. See $dir\Game.log"
@@ -69,21 +71,44 @@ $items=@{
     Launch=@('Mender','Bastion','Anchor')
     Precision=@('Swift','Kite','Tranquilizer')
     Fire=@('Weaver','Flamethrower','Incendiary')
+    Shared=@('TideCourier','TideWarden','TideAnchor','TideWeaver','KnotFront','KnotRear')
 }
 $record=Get-Content -LiteralPath "$dir\Game.log"
 $complete=@($record | Where-Object {$_ -cmatch 'RELAYCREW_COMPLETE '})
-if($complete.Count -ne 1 -or $complete[0] -cnotmatch "RELAYCREW_COMPLETE batch=$Batch version=(v[0-9.]+) iteration=PLAYTEST ([0-9]+) frames=270$"){
+if($complete.Count -ne 1 -or $complete[0] -cnotmatch "RELAYCREW_COMPLETE batch=$Batch version=(v[0-9.]+) iteration=PLAYTEST ([0-9]+) frames=$count$"){
     throw 'Missing crew version or completion evidence'
 }
 $build=$Matches[1]
 $iteration=$Matches[2]
 if($Tag -match '-PT(\d+)$' -and $Matches[1] -cne $iteration){throw 'Playtest label does not match capture'}
-$rows=@($record | Where-Object {$_ -cmatch 'RELAYCREW '})
-if($rows.Count -ne 3 -or ($record -match 'RELAYFILM failed|Fatal error:|Unhandled Exception:|Assertion failed:|Ensure condition failed:')){
+$rows=@($record | Where-Object {$_ -cmatch 'RELAY(CREW|SHARED) '})
+if($rows.Count -ne $takes -or ($record -match 'RELAYFILM failed|Fatal error:|Unhandled Exception:|Assertion failed:|Ensure condition failed:')){
     throw 'Missing, duplicate or failed shots'
 }
 $minimum=@{Wrench=2;Injector=2;RailPistol=2;Mender=3;Bastion=1;Anchor=1;Swift=3;Kite=1;Tranquilizer=2;Weaver=4;Flamethrower=4;Incendiary=1}
-for($i=0;$i -lt 3;++$i){
+for($i=0;$i -lt $takes;++$i){
+    if($shared){
+        $item=$items[$Batch][$i]
+        if($rows[$i] -cnotmatch "RELAYSHARED item=$item role=(\d+) switch=(\d+) first=(\d+) clip=(\d+) spare=(\d+) loss=(\d+) armor=(\d+) deaths=(\d+) mask=(-?\d+) reveal=(-?\d+) reload=(-?\d+) filled=(-?\d+) action10=(\d+) rack10=(\d+) reach10=(\d+) frames=90$"){
+            throw "Wrong shared item/order at cut $i"
+        }
+        $role,$swap,$first,$clip,$spare,$loss,$plate,$deaths,$mask,$reveal,$reload,$filled,$action,$rack,$reach=1..15 | ForEach-Object { [int]$Matches[$_] }
+        if($role -ne @(0,1,3,5,7,7)[$i] -or $swap -notin (9..14) -or $deaths -ne [int]($i -eq 5)){
+            throw "Wrong role, Q switch or death count for $item"
+        }
+        if($i -lt 4){
+            if($clip -ne 8 -or $spare -ne 31 -or $first -notin (41..46) -or $loss -ne 30 -or $plate -ne 24 -or $mask -ne -1 -or $reveal -ne -1 -or $reach -or
+               $reload -notin (77..82) -or ($filled-$reload) -notin (89..92) -or $action -lt 40 -or $rack -lt 40){
+                throw "Incomplete six-pellet damage, pump or R reload for $item"
+            }
+        }elseif($clip -or $spare -or $first -notin (121..126) -or $mask -notin (49..54) -or $reveal -ne $first -or $action -lt 80 -or $rack -or
+            $reload -ne -1 -or $filled -ne -1 -or $reach -lt 100 -or
+            ($i -eq 4 -and ($loss -ne 28 -or $plate -ne 27)) -or
+            ($i -eq 5 -and ($loss -ne 150 -or $plate -ne 100))){
+            throw "Incomplete disguise, thrust, cord motion or damage for $item"
+        }
+        continue
+    }
     $item=$items[$Batch][$i]
     if($rows[$i] -cnotmatch "RELAYCREW batch=$Batch item=$item slot=(\d) first=(\d+) accepted=(\d+) spent=(\d+) loss=(-?\d+) armor=(\d+) barrier=(\d+) motion=(\d+) signals=(\d+) charge=(\d+) status=(\d+) frames=90$"){
         throw "Wrong item/order for $Batch shot $i"

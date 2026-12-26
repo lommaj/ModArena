@@ -484,9 +484,19 @@ public:
         if(Beat==69){
             if(!Guard->GetCharacterMovement()->IsMovingOnGround()) return Fail(TEXT("defender airborne"));
             if(!Throw.IsValid()) return Fail(TEXT("early payload"));
-            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Throw.Get()))
-                if(Part->IsVisible() && Part->GetStaticMesh() && Part->GetStaticMesh()->GetName()==TEXT("Plane"))
+            int32 Prewarmed=0;
+            for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Throw.Get())){
+                if(!Part->IsVisible() || !Part->GetStaticMesh() || Part->GetStaticMesh()->GetName()!=TEXT("Plane")) continue;
+                auto* MID=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+                if(!Flash || !MID || MID->K2_GetScalarParameterValue(TEXT("OpacityScale"))!=0.f ||
+                   MID->K2_GetScalarParameterValue(TEXT("Glow"))!=0.f)
                     return Fail(TEXT("premature plume"));
+                for(const auto& Child:Part->GetAttachChildren())
+                    if(auto* Light=Cast<UPointLightComponent>(Child); Light && Light->IsVisible())
+                        return Fail(TEXT("premature flash light"));
+                ++Prewarmed;
+            }
+            if(Prewarmed!=(Flash?1:0)) return Fail(TEXT("flash proxy count"));
             Shot(Flash?TEXT("FlashBefore"):TEXT("SmokeBefore"));
         }
         if(Beat>=70 && BurstFrame<0){
