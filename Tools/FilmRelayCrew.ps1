@@ -50,7 +50,14 @@ if($EncodeOnly){
     $proc=[Diagnostics.Process]::Start($start)
     try{
         $proc.BeginOutputReadLine()
-        if(!$proc.WaitForExit(300000)){throw "Timeout. See $log"}
+        $watch=[Diagnostics.Stopwatch]::StartNew()
+        while(!$proc.WaitForExit(3000)){
+            if($watch.Elapsed.TotalSeconds -ge 300){throw "Timeout. See $log"}
+            if(Test-Path -LiteralPath $log){
+                $travel=@(Select-String -LiteralPath $log -Pattern 'LogNet: Browse: ')
+                if($travel.Count -gt 1){throw "Unexpected travel during $Batch. $($travel[-1].Line)"}
+            }
+        }
         if($proc.ExitCode){throw "Editor failed. See $log"}
     }finally{
         if(!$proc.HasExited){$proc.Kill($true);[void]$proc.WaitForExit(10000)}
@@ -74,6 +81,9 @@ $items=@{
     Shared=@('TideCourier','TideWarden','TideAnchor','TideWeaver','KnotFront','KnotRear')
 }
 $record=Get-Content -LiteralPath "$dir\Game.log"
+if($Batch -eq 'Shared' -and @($record -match 'RELAY_CHAT draft cancelled without class action').Count -ne 1){
+    throw 'Missing shared chat guard evidence'
+}
 $complete=@($record | Where-Object {$_ -cmatch 'RELAYCREW_COMPLETE '})
 if($complete.Count -ne 1 -or $complete[0] -cnotmatch "RELAYCREW_COMPLETE batch=$Batch version=(v[0-9.]+) iteration=PLAYTEST ([0-9]+) frames=$count$"){
     throw 'Missing crew version or completion evidence'

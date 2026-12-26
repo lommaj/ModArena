@@ -44,7 +44,7 @@ bool ARelayRunner::ConversionInput(APlayerController* PC,AArenaState* State)
     };
     const bool Allowed=State && State->Ready && !State->bLobbyOpen && !State->FreeRun &&
         State->Warmup<=0 && State->Winner<0 && !State->ReturnVote.Active() && State->Notice.IsEmpty() &&
-        !bMenu && !bFrontTravel && !bResultsFocus && !bListingMissing && SettingsTimer<=0 &&
+        !bMenu && !bTypingChat && !bFrontTravel && !bResultsFocus && !bListingMissing && SettingsTimer<=0 &&
         Health>0 && !Frozen && Scorecard() && (Scorecard()->Team==0 || Scorecard()->Team==1) &&
         FFortressMap::IsFortressLayout(State->Layout);
     const FKey Board=Bindings.Key(EKeys::Tab);

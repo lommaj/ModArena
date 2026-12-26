@@ -107,8 +107,11 @@ void ARelayMode::EmitFlame(ARelayRunner& Shooter,FVector Start,FVector Aim,int32
     }
     if(Glass) BreakWindow();
     const auto& Surface=Hits[Contact];
+    // A moving character carries its own joint-based burn. Keep the exact
+    // endpoint, but only paint a stationary surface flare on scenery.
+    const bool Wall=Surface.bBlockingHit && !Cast<AArenaRunner>(Surface.GetActor());
     Shooter.ShowFlame(Start,Surface.bBlockingHit?FVector(Surface.ImpactPoint):Start+Aim*Range,
-        Surface.bBlockingHit?FVector(Surface.ImpactNormal):FVector::ZeroVector);
+        Wall?FVector(Surface.ImpactNormal):FVector::ZeroVector);
     TArray<AActor*,TInlineAllocator<Sides+1>> Seen;
     for(int32 Lane=0;Lane<=Sides;++Lane){
         const auto& Hit=Hits[Lane];
@@ -386,7 +389,7 @@ struct FRelayFlameView
         }
     }
 
-    void Body(ARelayRunner& Owner,float Now,float Gain,bool Quiet)
+    void Body(ARelayRunner& Owner,float Now,float Gain,bool Quiet,float Direct)
     {
         auto* Rig=Owner.GetMesh();
         const FVector Root=Owner.GetActorLocation();
@@ -404,7 +407,8 @@ struct FRelayFlameView
             if(!Quiet && I<4) Batch.Puff(P+Axis*(T+1.),Up,53+T*35,74+T*39,32+int32(T*8),Gain*.42f*(1-T),FColor(61,58,55));
             // Let the shoulders carry the silhouette. Chest and pelvis
             // overlap in the same narrow column when viewed head-on.
-            const float Heat=Gain*(I==0?.35f:I==3?.55f:.85f);
+            const float Scale=I==1 || I==2?.68f:I==4 || I==5?.8f:.19f;
+            const float Heat=Gain*(I==0?.35f:I==3?.55f:.85f)*FMath::Lerp(1.f,Scale,Direct);
             Batch.Lick(P+Axis*.37,Axis,37+6*T,Now*3.74f+.23f*I,Heat*.94f,I);
             Batch.Lick(P+Axis*T,Axis,33+15*T,Now*2.9f+.32f*I,Heat*(1-T*T),I+2);
             Batch.Puff(P,Up,69,69,57,Heat*.34f,FColor(255,54,6));
@@ -464,7 +468,20 @@ void ARelayRunner::UpdateFlame(const AArenaState* State,float Dt)
     if(!Quiet) V.ResidualFlames(Now,First);
     V.Flare(Now,Quiet,First);
     const float Burn=FMath::Clamp(Remaining*3.f,0.f,1.f);
-    if(Burn>0 && !First) V.Body(*this,Now,Burn,Quiet);
+    if(Burn>0 && !First){
+        float Direct=0.f;
+        const auto* Source=Cast<ARelayRunner>(PC->GetViewTarget());
+        if(Source && Source->FlameView && Source->FlameView->Normal.IsNearlyZero(.001)){
+            const auto& Stream=*Source->FlameView;
+            const FVector Offset=Stream.End-GetActorLocation();
+            // Fade only the local overlap. Other observers still see
+            // the full body fire, as does the shooter after the jet stops.
+            if(FMath::Abs(Offset.Z)<115.)
+                Direct=(1.f-FMath::SmoothStep(.08f,.21f,Stream.Age))*
+                    float(1.-FMath::SmoothStep(55.,115.,Offset.Size2D()));
+        }
+        V.Body(*this,Now,Burn,Quiet,Direct);
+    }
     const float Impact=FMath::Clamp(1.f-V.ContactAge*2.2f,0.f,1.f);
     const FVector LightAt=Impact>0?V.Splash+V.Outward*43.:
         Jet?FMath::Lerp(V.Origin,V.End,.32):GetActorLocation()+FVector(0,0,49);
@@ -513,6 +530,11 @@ bool FRelayFlameTimingTest::RunTest(const FString&)
     TestEqual(TEXT("Splash count bounded"),Jet.Residue.Num(),6);
     Jet.ResidualFlames(1.f);
     TestTrue(TEXT("Surface clears"),Jet.Residue.IsEmpty());
+    FRelayFlameView BodyHit;
+    BodyHit.End=Jet.End;
+    BodyHit.Flow=.3f;
+    BodyHit.Contact(FVector::ZeroVector,1.f);
+    TestFalse(TEXT("A burn on a runner leaves no stationary wall flare"),BodyHit.bArrived);
 
     // Read the actual emitted vertices. The flame atlas multiplies their
     // opacity by the texture alpha, so the sum bounds stacked coverage.

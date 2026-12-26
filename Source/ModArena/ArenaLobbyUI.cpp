@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "Conversion/RelayMode.h"
 #include "ArenaLanDiscovery.h"
 #include "UI/ArenaUIStyle.h"
 #include "UI/ArenaBuildLabel.h"
@@ -1285,6 +1286,8 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
     if(S->Winner>=0 && !S->bLobbyOpen){
         bMenu=false; return ResultsInput(PC,S);
     }
+    // Let the chat editor consume Escape and letters before match shortcuts.
+    if(bTypingChat && !S->bLobbyOpen && !bMenu) return false;
     auto Key=[PC](FKey K){return PC->WasInputKeyJustPressed(K);};
     const bool Esc=Key(EKeys::Escape) || Key(EKeys::F10);
     if(FrontPage==10 && AwaitBinding.IsValid() && bFrontFocus && (S->bLobbyOpen || bMenu)){
@@ -1313,7 +1316,13 @@ bool AArenaRunner::FrontInput(APlayerController* PC,AArenaState* S)
             bMenu=true; OpenFrontPage(3); SetFrontFocus(true); return true;
         }
         if(S->Warmup>0) return true;
-        if(Key(EKeys::R) && S->Playlist!="SALTRUN" && GetNetMode()==NM_Standalone && !S->FreeRun){Rematch(); return true;}
+        // Live Relay uses R to reload. Match the gameplay shortcut in
+        // ArenaRunner and leave the separate results-screen action intact.
+        if(Key(EKeys::R) && S->Playlist!="SALTRUN" && !IsA<ARelayRunner>() &&
+           GetNetMode()==NM_Standalone && !S->FreeRun){
+            Rematch();
+            return true;
+        }
         return false;
     }
     if(!bFrontFocus){

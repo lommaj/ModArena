@@ -129,6 +129,10 @@ public:
     UFUNCTION(Server,Reliable) void ServerToggleFeign();
     UFUNCTION(Server,Reliable) void ServerPrimeGrenade(bool bStart);
     bool HasSecondaryWeapon() const { return RelayRole!=Relay::Kite; }
+    bool GrappleTakesSwapKey(const AArenaState& State) const
+    {
+        return (State.Rules.Switches&FArenaRules::OffhandGrapple)!=0 && Bindings.Key(EKeys::Q)==EKeys::Q;
+    }
     UPROPERTY(Replicated) int32 Metal=200;
     UPROPERTY(Replicated) int32 DisguiseTeam=-1;
     UPROPERTY(Replicated) uint8 DisguiseRole=255;

@@ -126,7 +126,9 @@ void ARelayHUD::DrawHUD()
     const TCHAR* Alt=P->RelayWeaponSlot?(I==Relay::Mender?TEXT("Treat / infect within 2 m"):
         I==Relay::Spy?TEXT("Strike from behind"):I==Relay::Engineer?TEXT("Service friendly gear"):
         I==Relay::Pyro?TEXT("Incendiary rocket"):TEXT("Backup shotgun")):Hint.Alternate;
-    Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+Alt,15,119,290,FLinearColor::White);
+    const FString Swap=P->GrappleTakesSwapKey(*State)?FString(TEXT("WHEEL")):P->Bindings.Hint(EKeys::Q);
+    const FString SwapHint=FString::Printf(TEXT("[%s]"),*Swap);
+    Label(P->Bindings.Hint(EKeys::RightMouseButton)+TEXT("   ")+FString(Alt).Replace(TEXT("[Q]"),*SwapHint),15,119,290,FLinearColor::White);
     const float Burn=P->BurningUntil-State->GetServerWorldTimeSeconds();
     if(Burn>0 && !Denied){
         Label(FString::Printf(TEXT("BURNING   %.1fs"),Burn),318,119,309,
@@ -168,7 +170,7 @@ void ARelayHUD::DrawHUD()
         Label(FString::Printf(TEXT("FOCUS  %d%%"),FMath::RoundToInt(P->FocusFraction()*100)),248,V/S+192,144,Accent,true);
     }
     if(P->HasSecondaryWeapon()){
-        Label(FString::Printf(TEXT("[Q] %s (%d/2)"),Active.Label,int32(P->RelayWeaponSlot)+1),445,Strip,185,Accent,true);
+        Label(FString::Printf(TEXT("%s %s (%d/2)"),*SwapHint,Active.Label,int32(P->RelayWeaponSlot)+1),445,Strip,185,Accent,true);
     }
     if(!P->bRoleMenu && State->bFromLobby && State->Ready && State->Warmup<=0 && !State->FreeRun &&
        !State->ReturnVote.Active() && FFortressMap::IsFortressLayout(State->Layout)){

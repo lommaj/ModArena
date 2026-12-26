@@ -846,6 +846,29 @@ struct FTake
         if(Beat<0){
             // Compensate the pipe's upward launch at this range. Aim once,
             // preserving the player's own recoil and all post-impact motion.
+            if(Shared && !I){
+                // Chat text must not switch slots, prime a grenade or open
+                // the role menu. Cancel the draft locally before the take.
+                auto Type=[&](FKey K,int32 At){
+                    if(Beat==At || Beat==At+1)
+                        PC.InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+                            Beat==At?IE_Pressed:IE_Released,Beat==At?1.f:0.f,false,FPlatformTime::Cycles64()));
+                };
+                Type(EKeys::T,-34);
+                Type(EKeys::Q,-30);
+                Type(EKeys::R,-26);
+                Type(EKeys::G,-22);
+                Type(EKeys::C,-18);
+                Type(EKeys::Escape,-10);
+                if(Beat==-14 && (!Hero.bTypingChat || Hero.ChatDraft.ToLower()!=TEXT("qrgc") ||
+                   Hero.RelayWeaponSlot || Hero.PrimeStartedAt>=0.f || Hero.bRoleMenu))
+                    return Fail(TEXT("chat consumed class input"));
+                if(Beat==-4){
+                    if(Hero.bTypingChat || !Hero.ChatDraft.IsEmpty() || Hero.bMenu || Hero.bRoleMenu || Hero.RelayWeaponSlot)
+                        return Fail(TEXT("chat cancel"));
+                    UE_LOG(LogTemp,Display,TEXT("RELAY_CHAT draft cancelled without class action"));
+                }
+            }
             const double Height=Shared?(CutPlan.Job==Relay::Spy?32.:18.):Tool?34.:CutPlan.Job==Relay::Warden?-18.:16.;
             PC.SetControlRotation((Target.GetActorLocation()+FVector(0,0,Height)-Hero.GetPawnViewLocation()).Rotation());
             ++Step; return;

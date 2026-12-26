@@ -466,6 +466,7 @@ void ARelayRunner::Tick(float Dt)
         if(bCancelBuild) PendingBuild=INDEX_NONE;
     }
     const bool WasChoosing=bRoleMenu;
+    const bool WasTyping=bTypingChat;
     bHandlingInput=false;
     bSawKiteInput=false;
     const int32 PreviousTeam=DressedTeam,PreviousStyle=DressedStyle;
@@ -521,10 +522,10 @@ void ARelayRunner::Tick(float Dt)
     if(PC && PC->IsLocalController() && State && FParse::Param(FCommandLine::Get(),TEXT("RelayMenuProof")))
         CheckRelayMenu(PC,*State);
 #endif
-    if(WasChoosing || bRoleMenu || bRoleRelease || bMenu || bFrontTravel || !State || State->bLobbyOpen ||
+    if(WasChoosing || bRoleMenu || bRoleRelease || WasTyping || bTypingChat || bMenu || bFrontTravel || !State || State->bLobbyOpen ||
        State->Winner>=0 || Health<=0 || Frozen || RelayRole!=Relay::Engineer ||
        (PC && PC->IsInputKeyDown(Bindings.Key(EKeys::Tab)))) PendingBuild=INDEX_NONE;
-    if(WasChoosing || bRoleMenu || bRoleRelease){
+    if(WasChoosing || bRoleMenu || bRoleRelease || WasTyping || bTypingChat){
         NextPulse=FMath::Max(0.f,NextPulse-Dt);
         return;
     }
@@ -532,7 +533,8 @@ void ARelayRunner::Tick(float Dt)
        bFrontTravel || Health<=0 || PC->IsInputKeyDown(Bindings.Key(EKeys::Tab))) return;
     if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::R))) ServerReloadKit();
     if(PC->WasInputKeyJustPressed(Bindings.Key(EKeys::E)) && SupportReady()) ServerSupport();
-    if(HasSecondaryWeapon() && (PC->WasInputKeyJustPressed(Bindings.Key(EKeys::Q)) ||
+    const bool SwapKey=!GrappleTakesSwapKey(*State) && PC->WasInputKeyJustPressed(Bindings.Key(EKeys::Q));
+    if(HasSecondaryWeapon() && (SwapKey ||
        PC->WasInputKeyJustPressed(EKeys::MouseScrollUp) || PC->WasInputKeyJustPressed(EKeys::MouseScrollDown))){
         ServerSelectWeaponSlot(1-RelayWeaponSlot);
     }
