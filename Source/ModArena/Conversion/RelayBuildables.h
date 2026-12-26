@@ -52,6 +52,10 @@ public:
     float ActionCooldown = 0.f;
     float RocketCooldown = 0.f;
     float TeleCooldown = 0.f;
+    UPROPERTY(Replicated) TObjectPtr<ARelayBuildable> Partner;
+    UPROPERTY(Replicated) double PadReadyAt=0.;
+    bool Linked(const AArenaState& State) const;
+    bool PadAvailable(const AArenaState& State) const;
 
     static int32 MetalCost(ERelayBuildKind InKind);
     static ARelayBuildable* Deploy(UWorld* World, ARelayRunner* Engineer, ERelayBuildKind InKind, const FVector& At, float Yaw);
@@ -69,6 +73,8 @@ private:
     ERelayBuildKind VisualKind=ERelayBuildKind::Sentry;
     float TurnYaw=0,TurnPitch=0;
     UFUNCTION(NetMulticast,Unreliable) void Breakdown();
+    UFUNCTION(NetMulticast,Unreliable) void ShowSupply(const TArray<FVector_NetQuantize10>& Recipients);
+    UFUNCTION(NetMulticast,Unreliable) void ShowTransit();
     uint8 BuiltVisualLevel = 0;
     void RebuildVisual(AArenaState* State);
     void TickSentry(float Dt, AArenaState* State);

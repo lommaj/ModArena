@@ -10,6 +10,12 @@
 // Buttons, axes and keys use PlayerInput. Orders follow the normal shop RPC.
 void ASaltRunner::CheckShopPointer(ASaltRunState& State,APlayerController& PC,float Dt)
 {
+    // The network transfer fixture uses keyboard focus. Keep the synthetic
+    // cursor clear so an offscreen viewport cannot override SelectedCard.
+    if(State.GetNetMode()==NM_Client && FParse::Param(FCommandLine::Get(),TEXT("SaltTransferProof"))){
+        TestShopPointer=FVector2D(-1,-1);
+        return;
+    }
     static int32 Step=0;
     static float Age=0,Wait=0;
     static FRotator Start;

@@ -1373,11 +1373,13 @@ void AArenaRunner::Tick(float Dt)
             bLocalGrappleWanted=false;
             bGrappling=false;
             ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector);
+            UpdateGrappleVisual(State);
         }else if(bGrappling && Input.bJumpPressed){
             // Classic Quake grapple-jump: pressing Space while hooked releases with an upward vault boost!
             bLocalGrappleWanted=false;
             bGrappling=false;
             ServerSetGrapple(false,FVector::ZeroVector,FVector::ForwardVector,true);
+            UpdateGrappleVisual(State);
             LaunchCharacter(FVector(0,0,420),false,false);
             Input.bJumpPressed=false;
         }

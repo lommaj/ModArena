@@ -10,6 +10,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 #include "ProceduralMeshComponent.h"
 
 namespace SaltTransferProof
@@ -18,12 +20,14 @@ namespace SaltTransferProof
 // Each client acknowledges the observed state on its own reliable pawn
 // channel. The server never advances a step just because time has passed.
 enum EStep : int32 {
-    Buy,Armor,Early,Live,Spend,Drop,Far,Wall,OldPhase,Swap,Stale,EquipSkip,DropSkip,Pair,Closer,Nearest,Exhausted,Reclaim,Done
+    Buy,Armor,KitBuy,KitRetry,Early,Live,Spend,Drop,Far,Wall,OldPhase,Swap,Stale,EquipSkip,DropSkip,Pair,Closer,Nearest,Exhausted,Reclaim,Done
 };
 struct FExpected { const TCHAR* Name; int32 Attack,Guard,Floor; int32 AttackPrimary,AttackSidearm,GuardPrimary,GuardSidearm; uint8 AttackSlot,GuardSlot; };
 static constexpr FExpected Stages[]={
     {TEXT("buy"),8,3,0,        -1,8,  3,0, 1,0},
     {TEXT("armor"),8,3,0,      -1,8,  3,0, 1,0},
+    {TEXT("kitbuy"),8,3,0,     -1,8,  3,0, 1,0},
+    {TEXT("kitretry"),8,3,0,   -1,8,  3,0, 1,0},
     {TEXT("early"),8,3,0,      -1,8,  3,0, 1,0},
     {TEXT("live"),8,3,0,       -1,8,  3,0, 1,0},
     {TEXT("spent"),8,3,0,      -1,8,  3,0, 1,0},
@@ -123,6 +127,7 @@ struct FRun
     double BuyStart=0;
     bool Started=false,Voted=false,Active=false,Finished=false;
     FKey Held;
+    bool KitShotRequested=false;
 
     bool Snapshot(ASaltRunState& State,ASaltRunner* A,ASaltRunner* B,ASaltRunner* Owner)
     {
@@ -135,7 +140,13 @@ struct FRun
         };
         if(!SlotsMatch(A,Expected.AttackPrimary,Expected.AttackSidearm,Expected.AttackSlot) ||
            !SlotsMatch(B,Expected.GuardPrimary,Expected.GuardSidearm,Expected.GuardSlot)) return false;
+        // Credits replicate publicly. Require both wallets to have caught up
+        // before checking the kit flag, which only the defender may receive.
         const int32 Plate=Step==Buy?0:SaltShop::ArmorCapacity;
+        const int32 AfterArmor=4000-(Step==Buy?0:SaltShop::ArmorCost);
+        if(A->Credits!=AfterArmor-SaltShop::DollarCost(SaltShop::Veil) ||
+           B->Credits!=AfterArmor-SaltShop::DollarCost(SaltShop::Skip)-(Step>=KitBuy?SaltShop::DefuseKitCost:0) ||
+           A->bHasDefuseKit || B->bHasDefuseKit!=(Step>=KitBuy && Owner!=A)) return false;
         auto Wallet=[&](ASaltRunner* P,bool Attacker){
             if(Owner && P!=Owner) return !P->Armor && !P->bUtilitySpent;
             return P->Armor==Plate &&
@@ -211,6 +222,7 @@ struct FRun
         Age+=Dt;
         if(Age>(Step==Live?29.f:10.f)) return Fail(TEXT("timeout"));
         if(!A || !B || State.PlayerArray.Num()!=2 || (!Mode && Me!=A && Me!=B)) return;
+        if(A->bHasDefuseKit || (Me==A && B->bHasDefuseKit)) return Fail(TEXT("attacker saw defuse kit"));
         if(Mode && Step==Done){
             State.Notice=TEXT("salt-xfer-done");
             State.ForceNetUpdate();
@@ -281,6 +293,13 @@ struct FRun
             // All accepted transfers must pass through the ordinary G/E input.
             if(Step==Buy){ Me->bBuyMenuOpen=true; Tap(Me==A?EKeys::Eight:EKeys::Four); }
             if(Step==Armor){ Me->bBuyMenuOpen=true; Tap(EKeys::Nine); }
+            // Card 10 has no number shortcut. Activate the selected card via
+            // PlayerInput on both sides, then repeat on the defender only.
+            if(Step==KitBuy || (Step==KitRetry && Me==B)){
+                Me->bBuyMenuOpen=true;
+                Me->SelectedCard=SaltShop::CardDefuseKit;
+                Tap(EKeys::Enter);
+            }
             if(Step==Early && Me==A) Me->ServerTransfer(0,BuySerial-1);
             if((Step==Spend || Step==Exhausted) && Me==A) Tap(EKeys::V);
             if((Step==Drop && Me==A) || (Step==DropSkip && Me==B) || (Step==Pair && Me==B)) Tap(EKeys::G);
@@ -314,9 +333,32 @@ struct FRun
                 if(Step==Nearest) Reply=TEXT("Collected");
                 if(Step==Exhausted) Reply=TEXT("Utility spent until next round");
             }
+            if(Step==KitBuy && Me==A) Reply=TEXT("Defenders only");
+            if(Step==KitRetry && Me==B) Reply=TEXT("Defuse kit equipped");
             if(Reply && Me->ShopNotice!=Reply) return;
             if(!Snapshot(State,A,B,Me)) return;
+            if(Step==KitBuy || Step==KitRetry){
+                if(Me->SelectedCard!=SaltShop::CardDefuseKit || Me->bBuyMenuOpen!=(Me==A || Step==KitRetry))
+                    return Fail(TEXT("defuse card selection or menu focus"));
+                if(Step==KitRetry){
+                    if(FParse::Param(FCommandLine::Get(),TEXT("SaltKitCapture"))){
+                        if(FScreenshotRequest::IsScreenshotRequested()) return;
+                        if(!KitShotRequested){
+                            FScreenshotRequest::RequestScreenshot(
+                                FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()/TEXT("Kit.png")),false,false);
+                            KitShotRequested=true;
+                            return;
+                        }
+                    }
+                    Me->DismissBuyMenu(*PC);
+                }
+            }
             Me->ServerProofAck();
+        }
+        if(Step==KitBuy || Step==KitRetry){
+            UE_LOG(LogTemp,Display,TEXT("SALT_KIT step=%s role=%s cash=%d,%d held=%d,%d reply=%s"),
+                Expected.Name,Role,A->Credits,B->Credits,int32(A->bHasDefuseKit),int32(B->bHasDefuseKit),
+                Me && !Me->ShopNotice.IsEmpty()?*Me->ShopNotice:TEXT("-"));
         }
         UE_LOG(LogTemp,Display,TEXT("SALT_TRANSFER step=%s role=%s a=%d d=%d drops=%d"),Expected.Name,Role,
             A->Kit,B->Kit,State.Drops.Num());

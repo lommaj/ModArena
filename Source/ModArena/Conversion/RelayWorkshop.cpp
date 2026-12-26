@@ -63,9 +63,13 @@ void ARelayBuildable::Present(AArenaState& State,float Dt)
     const float Worn=1.f-Health/float(FMath::Max(MaxHealth,1));
     const FLinearColor Paint=Team?FLinearColor(.022f,.22f,.65f):FLinearColor(.65f,.042f,.015f);
     const bool Critical=Health*3<MaxHealth || (Kind==ERelayBuildKind::Sentry && (Ammo==0 || (Level==3 && Rockets==0)));
-    const FLinearColor Status=Critical?FLinearColor(1,.044f,.008f)*(3.f+1.6f*FMath::Sin(float(Now*7.))):
+    FLinearColor Status=Critical?FLinearColor(1,.044f,.008f)*(3.f+1.6f*FMath::Sin(float(Now*7.))):
         Progress<1?FLinearColor(2,.59f,.04f):Kind==ERelayBuildKind::TeleExit?
             FLinearColor(3,1.15f,.12f):FLinearColor(.08f,2.2f,3.2f);
+    if(!Critical && Progress>=1 && (Kind==ERelayBuildKind::TeleEntrance || Kind==ERelayBuildKind::TeleExit)){
+        if(!Linked(State)) Status=FLinearColor(.07f,.10f,.12f);
+        else if(!PadAvailable(State)) Status*=.18f;
+    }
     if(Coat){
         Coat->SetVectorParameterValue(TEXT("Tint"),Paint*(1.f-Worn*.76f));
         Coat->SetScalarParameterValue(TEXT("Rough"),.28f+.57f*Worn);

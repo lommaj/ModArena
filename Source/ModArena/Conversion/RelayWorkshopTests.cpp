@@ -85,12 +85,38 @@ bool FWorkshopCheck::RunTest(const FString&)
     Builder->Health=80;
     Supply->Tick(.016f);
     TestTrue(TEXT("Supply pulse"),Builder->Health==90 && Builder->Metal==115);
+    Supply->Tick(.25f);
+    TestTrue(TEXT("Station respects the one-second service interval"),Builder->Health==90 && Builder->Metal==115);
+    const FVector ServedAt=Builder->GetActorLocation();
+    auto* Partition=NewObject<UBoxComponent>(S);
+    Partition->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Partition->SetCollisionResponseToAllChannels(ECR_Block);
+    Partition->SetBoxExtent(FVector(6,36,65));
+    Partition->SetWorldLocation((Supply->GetActorLocation()+ServedAt)*.5);
+    Partition->RegisterComponent();
+    Supply->Tick(.76f);
+    TestTrue(TEXT("Station cannot supply through a map partition"),Builder->Health==90 && Builder->Metal==115);
+    Partition->DestroyComponent();
+    Builder->SetActorLocation(Supply->GetActorLocation()+FVector(0.,261.,0.));
+    Supply->Tick(1.01f);
+    TestTrue(TEXT("Station excludes out-of-range recipients"),Builder->Health==90 && Builder->Metal==115);
+    Builder->SetActorLocation(ServedAt);
+    Supply->Tick(1.01f);
+    TestTrue(TEXT("Station resumes after a clear service interval"),Builder->Metal==140);
     Builder->Metal=200;
     auto* In=Place(Kind::TeleEntrance,{4800,580,0});
     Builder->Metal=200;
     auto* Out=Place(Kind::TeleExit,{5100,790,0});
     if(!In || !Out){AddError(TEXT("Pad placement"));return false;}
-    In->ReadyAt=Out->ReadyAt=0;
+    In->ReadyAt=0;
+    In->Tick(.016f);
+    TestFalse(TEXT("An assembling exit is not paired"),In->Linked(*S));
+    Out->ReadyAt=0;
+    const int32 OwnerId=Out->OwnerPlayerId;
+    Out->OwnerPlayerId=OwnerId+1;
+    In->Tick(.016f);
+    TestFalse(TEXT("Another engineer's exit cannot pair"),In->Linked(*S));
+    Out->OwnerPlayerId=OwnerId;
     const FVector Entry=In->GetActorLocation()+FVector(0,0,80);
     Builder->SetActorLocation(Entry);
     auto* Wall=NewObject<UBoxComponent>(S);
@@ -112,9 +138,20 @@ bool FWorkshopCheck::RunTest(const FString&)
     TestTrue(TEXT("Exposed building receives splash"),Gun->Health<216);
     In->Tick(.016f);
     TestTrue(TEXT("Obstructed exit preserves cooldown and position"),In->TeleCooldown==0 && Builder->GetActorLocation().Equals(Entry));
+    TestTrue(TEXT("Blocked transfer never starts a cooldown"),In->Linked(*S) && Out->Linked(*S) &&
+        In->PadReadyAt==0. && Out->PadReadyAt==0.);
     Wall->DestroyComponent();
     In->Tick(.016f);
     TestTrue(TEXT("Paired transfer"),In->TeleCooldown>0 && FVector::Dist2D(Builder->GetActorLocation(),Out->GetActorLocation())<2);
+    const double Until=In->PadReadyAt;
+    TestTrue(TEXT("Both ends share a five-second recharge"),!In->PadAvailable(*S) && !Out->PadAvailable(*S) &&
+        Until==Out->PadReadyAt && FMath::IsNearlyEqual(Until-S->GetServerWorldTimeSeconds(),5.,.01));
+    const FVector Destination=Builder->GetActorLocation();
+    Builder->SetActorLocation(Entry);
+    In->Tick(.2f);
+    TestTrue(TEXT("Recharge prevents an immediate repeat"),Builder->GetActorLocation().Equals(Entry) &&
+        In->PadReadyAt==Until && In->TeleCooldown>4.f);
+    Builder->SetActorLocation(Destination);
     auto Spawn=[&](int32 Id,FVector At){
         auto* Controller=World->SpawnActor<AArenaTeamController>();
         if(!Controller->Prepare(Id,1-Side,TEXT("Target"))) return (ARelayRunner*)nullptr;

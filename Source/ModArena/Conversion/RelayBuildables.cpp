@@ -61,6 +61,8 @@ void ARelayBuildable::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
     DOREPLIFETIME(ARelayBuildable, Rockets);
     DOREPLIFETIME(ARelayBuildable, ReadyAt);
     DOREPLIFETIME(ARelayBuildable, FiringSerial);
+    DOREPLIFETIME(ARelayBuildable, Partner);
+    DOREPLIFETIME(ARelayBuildable, PadReadyAt);
 }
 
 int32 ARelayBuildable::MetalCost(ERelayBuildKind InKind)
@@ -296,6 +298,7 @@ void ARelayBuildable::TickDispenser(float Dt, AArenaState* State)
     if (ActionCooldown > 0.f) return;
     ActionCooldown = 1.0f;
     const FVector At = GetActorLocation();
+    TArray<FVector_NetQuantize10> Served;
     for (AArenaRunner* Cand : Mode->Players)
     {
         if (!IsValid(Cand) || Cand->Health <= 0 || !Cand->Scorecard() || Cand->Scorecard()->Team != Team) continue;
@@ -305,6 +308,7 @@ void ARelayBuildable::TickDispenser(float Dt, AArenaState* State)
         if(GetWorld()->LineTraceTestByChannel(At,Cand->GetActorLocation(),ECC_Visibility,Clear)) continue;
         auto* Recipient=Cast<ARelayRunner>(Cand);
         if(!Recipient) continue;
+        Served.Emplace(Cand->GetActorLocation());
         Recipient->RefillKit(false);
         if (Cand->Health < Recipient->MaxHP())
         {
@@ -317,6 +321,46 @@ void ARelayBuildable::TickDispenser(float Dt, AArenaState* State)
             RC->ForceNetUpdate();
         }
     }
+    if(!Served.IsEmpty()) ShowSupply(Served);
+}
+
+void ARelayBuildable::ShowSupply_Implementation(const TArray<FVector_NetQuantize10>& Recipients)
+{
+    if(GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender() || GUsingNullRHI) return;
+    auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State || State->bLobbyOpen || State->Winner>=0 || Health<=0) return;
+    auto* FX=FArenaNiagaraPool::SharedForState(State);
+    if(!FX) return;
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Reduced=Viewer && (Viewer->bReduced || Viewer->bStableView || Viewer->EffectsPreset==0);
+    const FLinearColor Tint=Team?FLinearColor(.14f,.62f,1.f):FLinearColor(1.f,.34f,.12f);
+    for(const auto& At:Recipients)
+        FX->SpawnAbilityPulse(State,GetActorLocation(),At,Tint,.85f,TEXT("DispenserBeam"),Reduced);
+}
+
+void ARelayBuildable::ShowTransit_Implementation()
+{
+    if(GetNetMode()==NM_DedicatedServer || !FApp::CanEverRender() || GUsingNullRHI) return;
+    auto* State=GetWorld()->GetGameState<AArenaState>();
+    if(!State || State->bLobbyOpen || State->Winner>=0 || Health<=0) return;
+    const auto* PC=GetWorld()->GetFirstPlayerController();
+    const auto* Viewer=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
+    const bool Reduced=Viewer && (Viewer->bReduced || Viewer->bStableView || Viewer->EffectsPreset==0);
+    const FLinearColor Tint=Kind==ERelayBuildKind::TeleExit?FLinearColor(1.f,.62f,.16f):FLinearColor(.16f,.78f,1.f);
+    if(auto* FX=FArenaNiagaraPool::SharedForState(State))
+        FX->SpawnAbilityPulse(State,GetActorLocation()+FVector(0,0,4),FVector::UpVector,Tint,.9f,TEXT("TeleVortex"),Reduced);
+}
+
+bool ARelayBuildable::Linked(const AArenaState& State) const
+{
+    return IsValid(Partner) && Partner->Partner==this && Partner->Team==Team &&
+        Partner->OwnerPlayerId==OwnerPlayerId && Online(State) && Partner->Online(State);
+}
+
+bool ARelayBuildable::PadAvailable(const AArenaState& State) const
+{
+    return Linked(State) && State.GetServerWorldTimeSeconds()>=FMath::Max(PadReadyAt,Partner->PadReadyAt);
 }
 
 void ARelayBuildable::TickTeleporter(float Dt, AArenaState* State)
@@ -325,18 +369,26 @@ void ARelayBuildable::TickTeleporter(float Dt, AArenaState* State)
     auto* Mode = GetWorld()->GetAuthGameMode<ARelayMode>();
     if (!Mode || State->Winner >= 0 || State->bLobbyOpen) return;
     TeleCooldown = FMath::Max(0.f, TeleCooldown - Dt);
-    if (TeleCooldown > 0.f) return;
-
     ARelayBuildable* ExitPad = nullptr;
     for (TActorIterator<ARelayBuildable> It(GetWorld()); It; ++It)
     {
-        if (It->OwnerPlayerId == OwnerPlayerId && It->Kind == ERelayBuildKind::TeleExit && It->Online(*State))
+        if (It->OwnerPlayerId == OwnerPlayerId && It->Team==Team && It->Kind == ERelayBuildKind::TeleExit && It->Online(*State))
         {
             ExitPad = *It;
             break;
         }
     }
-    if (!ExitPad) return;
+    if(Partner!=ExitPad){
+        if(IsValid(Partner) && Partner->Partner==this) Partner->Partner=nullptr;
+        Partner=ExitPad;
+        if(ExitPad){
+            ExitPad->Partner=this;
+            ExitPad->PadReadyAt=PadReadyAt;
+            ExitPad->ForceNetUpdate();
+        }
+        ForceNetUpdate();
+    }
+    if (!ExitPad || TeleCooldown>0.f) return;
 
     const FVector InAt = GetActorLocation();
     const FVector OutAt = ExitPad->GetActorLocation() + FVector(0, 0, 96);
@@ -369,6 +421,11 @@ void ARelayBuildable::TickTeleporter(float Dt, AArenaState* State)
             Mode->HurtPlayer(Enemy,500,Cand,nullptr,true,true,true,EArenaFatalSource::Explosion);
         Cand->Feedback(11);
         TeleCooldown = 5.0f;
+        PadReadyAt=ExitPad->PadReadyAt=State->GetServerWorldTimeSeconds()+TeleCooldown;
+        ShowTransit();
+        ExitPad->ShowTransit();
+        ForceNetUpdate();
+        ExitPad->ForceNetUpdate();
         break;
     }
 }
@@ -393,7 +450,7 @@ void ARelayBuildable::Tick(float Dt)
         }
     }
     if(GetNetMode()!=NM_DedicatedServer && !GUsingNullRHI) Present(*State,Dt);
-    if(GetNetMode()!=NM_DedicatedServer && FApp::CanEverRender() && !GUsingNullRHI && Health>0 && !State->bLobbyOpen && State->Winner<0)
+    if(Kind==ERelayBuildKind::Sentry && GetNetMode()!=NM_DedicatedServer && FApp::CanEverRender() && !GUsingNullRHI && Health>0 && !State->bLobbyOpen && State->Winner<0)
     {
         if(FArenaNiagaraPool* FX=FArenaNiagaraPool::SharedForState(State))
         {
@@ -405,25 +462,6 @@ void ARelayBuildable::Tick(float Dt)
             FBuildableVFXTimer& Timer=BuildableVFXTimers().FindOrAdd(this);
             Timer.Primary-=Dt;
             Timer.Secondary-=Dt;
-            if(Kind==ERelayBuildKind::Dispenser && bOnline && Timer.Primary<=0.f)
-            {
-                Timer.Primary=0.45f;
-                const FVector Origin=GetActorLocation()+FVector(0,0,26);
-                for(TActorIterator<AArenaRunner> It(GetWorld());It;++It)
-                {
-                    AArenaRunner* Cand=*It;
-                    if(!IsValid(Cand) || Cand->Health<=0 || !Cand->Scorecard() || Cand->Scorecard()->Team!=Team) continue;
-                    if(FVector::DistSquared(Origin,Cand->GetActorLocation())>260.*260.) continue;
-                    FX->SpawnAbilityPulse(State,Origin,Cand->GetActorLocation(),TeamTint,0.85f,TEXT("DispenserBeam"),Reduced);
-                }
-            }
-            else if((Kind==ERelayBuildKind::TeleEntrance || Kind==ERelayBuildKind::TeleExit) && bOnline && Timer.Primary<=0.f)
-            {
-                Timer.Primary=0.75f;
-                const FLinearColor PadTint=Kind==ERelayBuildKind::TeleExit?FLinearColor(1.f,.62f,.16f):FLinearColor(.16f,.78f,1.f);
-                FX->SpawnAbilityPulse(State,GetActorLocation()+FVector(0,0,4),FVector::UpVector,PadTint,0.9f,TEXT("TeleVortex"),Reduced);
-            }
-            else if(Kind==ERelayBuildKind::Sentry)
             {
                 if(Health*3<MaxHealth && Timer.Primary<=0.f)
                 {
