@@ -1,4 +1,45 @@
-# Weapon surfaces · PT76 review and PT74 baseline
+# Weapon surfaces · 1.5.8
+
+## PT78 · d593345 · close shots in Arena deathmatch
+
+PT77 exposed three problems once the player fired at a target within arm's reach. Recheck at gameplay speed and against the bright and dim owner captures. The first PT78 round used QA01. QA02 added the stationary grenade exception and its regression test. Use the final QA02 recordings for the checklist.
+
+| Weapon | Correction | What remains |
+| --- | --- | --- |
+| Vortex | A rising flame could slice the fingers off the rendered hand. Move the flame along its camera ray when it approaches the eye, preserving angular size within a 3× cap. Limit the move at a close wall. | Very close enemy debris can cross the receiver for a few frames. Inspect the first hit in each arena. This is separate from the fire surface. |
+| Comet | Scale the projectile and its light into view as they leave the eye. The stationary fallback for a missing Salt grenade prop stays visible before its first tick. | Verify observer launches and wall bounces. Check the bore liner when the drum indexes. |
+| Eclipse | Scale nearby ion flares with distance while leaving the hit at the collision point. The effect reaches full size at 2.4 m. | A blue highlight can briefly obscure glove detail. Watch the aim point during the first hit and compare the later burst at range. |
+
+QA02 passed 103 tests with no test warnings and checked 49 reference captures, including 602 glove bindings. These presentation changes leave projectile simulation, damage and impulse unchanged. Keep all surface approvals open.
+
+## PT77 · 80358c1 · six Arena finishes
+
+Each assembly has four 2048 px maps for base color, occlusion/roughness/metalness, tangent normal and emission. Inspect the installed action as well as the body. Arc and Prism also carry a second set of UVs for the glass. This keeps the moving needle and changing charge signal independent of the surface bake.
+
+| Weapon | Minimum UV spacing between meshes at 2048 px | What to look for during play |
+| --- | ---: | --- |
+| Prism | 18.65 px | Check the transmission gradient across the four cyan panes, the separate bright rails, indigo shoulders and yellow enamel in direct sunlight. |
+| Arc | 18.98 px | Look for the dark seat around the curved meter glass. The brass, cobalt enamel and nickel terminals should catch light differently as the gauge moves. |
+| Flux | 18.72 px | Inspect the polished wheel tread and dark bearing recess against the ivory case. Foundry registered three contacts at frames 70, 100 and 290. This melee fixture repositions the player. Both lighting checks remain open. |
+| Comet | 19.11 px | Follow the enamel around the rotating lobes. The offset grain should keep scratches from repeating at each step. Check the steel at the joints. |
+| Vortex | 19.21 px | Use the second bake. Compare the worn orange shell with dark blued hardware, pale bands and the titanium return. Inspect the rear hoop against a bright sky. |
+| Eclipse | 18.78 px | Follow the curved shell from shadow into direct light. Check for repeating scratches across the bands and loss of detail under the ion flare. |
+
+The installed set passed the 1,733-package source inventory. QA02 passed 103 automation tests. QA02, SunB and ShadeB each validated 49 assemblies, 86 visible gloves and 602 hand bindings. The 72 Pump House motion cases covered 288 frames at 1280×540. Minimum clearance measured 1.28 cm at the near plane and 0.33 cm at walls. Projection checks passed 28,224 cases before the final Vortex finish revision. Its geometry stayed unchanged.
+
+### Reproduce the lighting comparison
+
+Use the Development Editor in game mode. Run the following twice per ranged weapon, replacing Spillway with PumpHouse on the second run and using a unique tag. Keys 5–9 select Comet, Vortex, Arc, Prism and Eclipse respectively.
+
+```powershell
+./Tools/FilmReactions.ps1 -Modes ArenaDM -WeaponKey 8 -Sustain -Seconds 5 -SurfaceArena Spillway -Tag daylight8
+```
+
+These are scripted Arena deathmatches with inventory granted and health replenished. They use normal field exposure and HUD, standard effects, D3D12, 1280×720, 60 Hz and 106° world / 76° weapon FOV. Check the actual shots in the log. In frames 45–299 inclusive require the correct mesh, four complete body maps, both hands and 255 direct-sun samples outdoors or zero indoors. Reject a scripted teleport, extra shot or wrong life. Keep the log with the full owner view and detail crops. The side camera follows the target with separate exposure and cannot establish the shooter's observer view.
+
+Arc and Prism have PT77 owner records for both lighting conditions. The other three ranged weapons returned for close-impact fixes. All five still need third-person and applicable pickup, drop and deployed views, reduced effects, performance checks, independent fidelity review and player approval. Treat the lighting records as owner evidence only.
+
+## PT74–76 history
 
 ## PT76 · ab21676 · material and lighting pass
 
