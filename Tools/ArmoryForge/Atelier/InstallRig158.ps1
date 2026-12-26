@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -49,6 +49,9 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=2,0,-9.5;grip_l=21,0,-7;muzzle=62,0,-1}
 }elseif($Id -ceq 'Duet158'){
     @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=23.5,0,1.61}
+}elseif($Id -ceq 'Knot158'){
+    if($rig.Keys -contains 'grip_l'){throw 'Knot must be one handed'}
+    @{grip_r=0,0,-5;muzzle=22,0,5}
 }elseif($Id -ceq 'Vault158'){
     @{grip_r=2,0,-9;grip_l=17,0,-7;muzzle=40.5,0,-1.62}
 }elseif($Id -ceq 'Wisp158'){
@@ -101,6 +104,7 @@ $packages=@(
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
+    if($Id -ceq 'Knot158'){"$surfaces/M_AF_Knot158_Paint.uasset"}
     if($Id -cin 'Pulse158','Vault158','Wisp158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
@@ -200,7 +204,7 @@ if($Id -ceq 'Chorus158' -and ($results.meshes[$stock].slots.Count -ne 3 -or
    $results.meshes[$stock].slots -cnotcontains 'IonLower' -or $results.meshes[$stock].slots -cnotcontains 'Ion')){
     throw 'Chorus needs both emitter slots'
 }
-if($Id -ceq 'Flux158'){
+if($Id -cin 'Flux158','Knot158'){
     $sockets=$results.meshes[$stock].sockets
     if($sockets.Count -ne 2 -or !$sockets.Contains('GripR') -or !$sockets.Contains('Muzzle') -or
        $results.meshes[$action].sockets.Count -ne 0){throw 'Invalid Flux socket inventory'}

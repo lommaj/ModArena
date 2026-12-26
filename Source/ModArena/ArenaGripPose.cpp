@@ -231,6 +231,15 @@ FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
     return Grip;
 }
 
+// Align the right glove's long grasp axis with the rigid knife tang.
+// Keep this correction local to the first-person pose in both modes.
+static FQuat KnotRotation()
+{
+    return (FQuat(FVector::RightVector, -FMath::Atan2(10., 22.)) *
+        FQuat(FVector::ForwardVector, FMath::DegreesToRadians(-69.)) *
+        FQuat(FVector::RightVector, UE_HALF_PI)).GetNormalized();
+}
+
 FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
 {
     if (!Mesh) return FVector::ZeroVector;
@@ -246,6 +255,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
+    if (Form==ArenaCatalog::EForm::Knot)
+        return FVector(0.,0.,-5.) - KnotRotation().RotateVector(FVector(1.415,1.11,-14.55));
     if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
@@ -492,6 +503,13 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
+    if (Inputs.bKnot)
+    {
+        // Seat the proximal pad on the olive scale behind the guard.
+        SetDelta(14, FVector::UpVector, 57.96f);
+        SetDelta(15, FVector::UpVector, -23.62f);
+        SetDelta(16, FVector::UpVector, -20.34f);
+    }
 
     // Compute exact parent-to-child FK, translating the root bone by Inputs.RootOffset so the
     // palm and trigger finger sit cleanly on each weapon's measured grip without moving the
@@ -502,7 +520,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     {
         const int32 Parent = Cache.FullParentIdx[B];
         FTransform CS = (Parent != INDEX_NONE) ? (Cache.FullRefLocal[B] * PosedCS[Parent]) : Cache.FullRefLocal[B];
-        if (B == Cache.RootBoneIdx && !Inputs.RootOffset.IsNearlyZero(1e-4))
+        if (!Inputs.bKnot && B == Cache.RootBoneIdx && !Inputs.RootOffset.IsNearlyZero(1e-4))
         {
             CS.AddToTranslation(Inputs.RootOffset);
         }
@@ -511,6 +529,27 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
             CS.SetRotation((BoneDeltaCS[B] * CS.GetRotation()).GetNormalized());
         }
         PosedCS[B] = CS;
+    }
+
+    if (Inputs.bKnot)
+    {
+        const FTransform Seat(KnotRotation(), Inputs.RootOffset);
+        for (auto& Bone : PosedCS) Bone = Bone * Seat;
+        if (Cache.bValid[0] && Cache.bValid[1])
+        {
+            // Only extend the cuff, anchored at the palm. Both 16 cm lunges
+            // bring an unextended sleeve end back into the viewport.
+            auto& Sleeve = PosedCS[Cache.SkeletonIndices[0]];
+            const FVector Palm = PosedCS[Cache.SkeletonIndices[1]].GetLocation();
+            const FVector Joint = Sleeve.InverseTransformPosition(Palm);
+            FVector Scale = Sleeve.GetScale3D();
+            const FVector Axis = Joint.GetAbs();
+            Scale[Axis.X >= Axis.Y && Axis.X >= Axis.Z ? 0 : Axis.Y > Axis.Z ? 1 : 2] *= 2.62;
+            Sleeve.SetScale3D(Scale);
+            const FQuat Bend(FVector::ForwardVector, FMath::DegreesToRadians(-34.));
+            Sleeve.SetRotation((Bend * Sleeve.GetRotation()).GetNormalized());
+            Sleeve.AddToTranslation(Palm - Sleeve.TransformPosition(Joint));
+        }
     }
 
     if (Cache.RootBoneIdx != INDEX_NONE && PosedCS.IsValidIndex(Cache.RootBoneIdx))
@@ -648,17 +687,20 @@ bool FArenaHandsAndGripsTest::RunTest(const FString&)
     }
     if (!TestEqual(TEXT("All five grip styles represented across catalog"), SeenStyles.Num(), 5)) return false;
 
-    // 2. Verify measured grip alignment lifts SK_Glove_R upward onto Modern Strike weapons (SM_Fold, SM_Knot, SM_SaltPrism).
+    // 2. Verify measured grip alignment lifts SK_Glove_R upward onto Modern Strike weapons (SM_Fold, SM_Knot158, SM_SaltPrism).
     if (UStaticMesh* FoldMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Fold")))
     {
         const FVector Off = ArenaGripPose::FirstPersonGloveOffset(FoldMesh, ArenaCatalog::EForm::Fold);
         TestTrue(TEXT("SM_Fold lifts glove up to meet high shotgun grip"), Off.Z > 4.0 && Off.Z <= 9.8);
     }
-    if (UStaticMesh* KnotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Knot")))
-    {
-        const FVector Off = ArenaGripPose::FirstPersonGloveOffset(KnotMesh, ArenaCatalog::EForm::Knot);
-        TestTrue(TEXT("SM_Knot lifts glove up to meet knife handle"), Off.Z > 4.0 && Off.Z <= 9.8);
-    }
+    UStaticMesh* KnotMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Pickups/Armory/SM_Knot158"));
+    if (!TestNotNull(TEXT("Shared Knot collector"), KnotMesh)) return false;
+    const FTransform KnifeGrip(ArenaGripPose::KnotRotation(),
+        ArenaGripPose::FirstPersonGloveOffset(KnotMesh, ArenaCatalog::EForm::Knot));
+    TestTrue(TEXT("Knife grasp seats on the world contact"),
+        KnifeGrip.TransformPosition(FVector(1.415,1.11,-14.55)).Equals(FVector(0.,0.,-5.),.001));
+    TestTrue(TEXT("Knife grip follows the tang"),
+        KnifeGrip.TransformVector(FVector::UpVector).Equals(FVector(22.,0.,10.).GetSafeNormal(),.001));
 
     // 3. Team cuff signal colors stay distinct across Red, Blue, and FFA.
     const FLinearColor RedSig = ArenaGripPose::TeamSignalColor(0, FLinearColor::Green);

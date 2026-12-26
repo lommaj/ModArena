@@ -183,7 +183,7 @@ bool FArmoryMotionTest::RunTest(const FString&)
                         AddError(TEXT("Lance jaws must slide back along the barrel"));
                     Travel=FMath::Max(Travel,Slide);
                 }
-                if(Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3)
+                if((Drive.Tune.Axis>=1 && Drive.Tune.Axis<=3) || Drive.Tune.Axis==6)
                 {
                     const double Error=(Pose.TransformPosition(Drive.Tune.Pivot)-Drive.Tune.Pivot).Size();
                     if(Error>.001) AddError(FString::Printf(TEXT("%s %d Hz at %d axle drift %.6f cm"),Row->Action,Hz,I,Error));

@@ -15,7 +15,7 @@ param(
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
     [switch]$Sustain,
-    # Circuit 3 auto + manual, 4 continuous beam, 8 fan + tight + grenades.
+    # Circuit 1 paired pickup + primary + alternate, 3 auto + manual, 4 continuous beam, 8 fan + tight + grenades, 11 rotary overdrive.
     [switch]$AlternateHold,
     [double]$Exposure=1.6
 )
@@ -23,8 +23,8 @@ $ErrorActionPreference='Stop'
 if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
-if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 3,4,8)){
-    throw 'AlternateHold requires Circuit WeaponKey 3, 4 or 8 without Sustain'
+if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 1,3,4,8,11)){
+    throw 'AlternateHold requires Circuit WeaponKey 1, 3, 4, 8 or 11 without Sustain'
 }
 $root=Split-Path -Parent $PSScriptRoot
 $urls=@{
@@ -41,7 +41,8 @@ if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.R
 
 function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM',[bool]$Alt=$false){
     $circuit=$Playlist -eq 'Circuit'
-    if($Alt -and (!$circuit -or  $Key -notin 3,4,8 -or $Continuous)){throw 'Unsupported alternate hold'}
+    if($Alt -and (!$circuit -or  $Key -notin 1,3,4,8,11 -or $Continuous)){throw 'Unsupported alternate hold'}
+    $rotary=$Alt -and $Key -eq 11
     $bio=$Alt -and $Key -eq 3
     $hammer=$circuit -and $Key -eq 10
     $beacon=$circuit -and $Key -eq 12
@@ -66,7 +67,59 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     $ammo=@(Select-String -LiteralPath $Log -Pattern 'REEL alternate ')
     $beam=@(Select-String -LiteralPath $Log -Pattern 'REEL beam ')
     $cells=@(Select-String -LiteralPath $Log -Pattern 'REEL cells ')
+    $drum=@(Select-String -LiteralPath $Log -Pattern 'REEL drum ')
+    if(!$rotary -and $drum.Count){throw "Unexpected Minigun markers in $Log"}
     $rockets=@(Select-String -LiteralPath $Log -Pattern 'REEL rocketKey ')
+    $paired=$Alt -and $Key -eq 1
+    $pairs=@(Select-String -LiteralPath $Log -Pattern 'REEL pair(Drop|Pose|Key) ')
+    if(!$paired -and $pairs.Count){throw "Unexpected paired Duet markers in $Log"}
+    if($paired){
+        if($shots.Count -ne 26 -or $items.Count -ne 26 -or $ammo.Count -ne 26 -or $pairs.Count -ne 41 -or
+           $beam.Count -or $cells.Count -or $buttons.Count -or $rockets.Count -or $phases.Count -or $Count -lt 296 -or
+           (Select-String -LiteralPath $Log -Pattern 'REEL refill ' -Quiet)){
+            throw "Incomplete paired Duet input in $Log"
+        }
+        $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (pair(Drop|Pose|Key)|shot|circuit|alternate) ')
+        $idx=0
+        $last=$start[0].LineNumber
+        if($events[0].Line -cnotmatch 'REEL pairDrop f=30 life=([1-9]\d*) phase=seed\s*$'){throw "Missing Duet drop in $Log"}
+        $life=$Matches[1]
+        $expect=@("pairDrop f=30 life=$life phase=seed","pairDrop f=50 life=$life phase=walk",
+            "pairDrop f=(?:5[1-9]|[6-8]\d|9[0-6]) life=$life phase=collected","pairDrop f=110 life=$life phase=rest")
+        for($j=0;$j -lt 26;++$j){
+            $heavyInput=[int]($j -ge 4)
+            $primary=1-$heavyInput
+            $time=if($heavyInput){180+4.125*($j-4)}else{114+14*$j}
+            if($j -le 4){$expect+="pairKey f=$time life=$life lmb=$primary rmb=$heavyInput"}
+            if($shots[$j].Line -cnotmatch 'REEL shot f=(\d+) '){throw "Missing Duet shot $j in $Log"}
+            $f=[int]$Matches[1]
+            if([Math]::Abs($time-$f) -gt .999 -or (!$heavyInput -and $time -ne $f) -or
+               ($j -gt 4 -and ($f-$prior) -notin 4,5)){throw "Wrong Duet cadence in $Log"}
+            $prior=$f
+            $expect+="shot f=$f key=1 slot=0 display=0 life=$life held=1 heavy=$heavyInput valid=1"
+            $expect+="circuit f=$f weapon=DUET action=duet volley=0"
+            $expect+="alternate f=$f life=$life rmb=$heavyInput ammo=-1 remaining=-1"
+            $left=$j%2
+            $expect+="pairPose f=$($f+1) life=$life flash=$($left+1) rightUm=(\d+) leftUm=(\d+)"
+            if(!$heavyInput){$expect+="pairKey f=$($f+2) life=$life lmb=0 rmb=0"}
+        }
+        $expect+="pairKey f=269 life=$life lmb=0 rmb=0"
+        $expect+="pairDrop f=295 life=$life phase=rest"
+        if($events.Count -ne $expect.Count){throw "Missing paired rig evidence in $Log"}
+        foreach($line in $expect){
+            $event=$events[$idx++]
+            if($event.LineNumber -le $last -or $event.LineNumber -ge $end[0].LineNumber -or
+               $event.Line -cnotmatch "REEL $line\s*$"){throw "Invalid paired event $idx in $Log"}
+            $last=$event.LineNumber
+            if($line.StartsWith('pairPose')){
+                $a=[int]$Matches[1]
+                $b=[int]$Matches[2]
+                if($line.Contains('flash=2')){$a,$b=$b,$a}
+                if($a -lt 1000 -or $a -gt 30010 -or $b -gt 500){throw "Wrong Duet slide at $idx in $Log"}
+            }
+        }
+        return
+    }
     if($Alt -and $Key -eq 8){
         # The full load, tightened pair and lob have different server
         # callbacks. Check actual inputs, chamber counts and spend for each.
@@ -127,7 +180,8 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         $edges=if($bio){@(30,0,180,230)}else{@(30,174)}
         if($buttons.Count -ne $edges.Count -or $ammo.Count -ne $shots.Count -or
            ($bio -and ($shots.Count -ne 2 -or $beam.Count -or $cells.Count -ne 12)) -or
-           (!$bio -and ($shots.Count -lt 30 -or $beam.Count -ne $shots.Count -or $cells.Count)) -or
+           ($rotary -and ($shots.Count -ne 44 -or $drum.Count -ne 181 -or $beam.Count -or $cells.Count -or $Count -lt 211)) -or
+           (!$bio -and !$rotary -and ($shots.Count -lt 30 -or $beam.Count -ne $shots.Count -or $cells.Count)) -or
            (Select-String -LiteralPath $Log -Pattern 'REEL refill ' -Quiet)){
             throw "Incomplete alternate hold in $Log"
         }
@@ -142,7 +196,8 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             if(!$edges[$j]){$edges[$j]=[int]$Matches[1]}
             if($edges[$j] -ne [int]$Matches[1]){throw "Incorrect hold duration in $Log"}
         }
-        $remaining=if($bio){24}else{45}
+        $remaining=if($bio){24}elseif($rotary){60}else{45}
+        $interval=if($rotary){3.3}else{3.9}
     }
     if(($circuit -and $items.Count -ne $shots.Count) -or (!$circuit -and $items.Count) -or
        (!$beacon -and $phases.Count) -or ($beacon -and ($shots.Count -ne 2 -or $phases.Count -ne 4)) -or
@@ -167,7 +222,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         if($Alt -and ($Matches[2] -ne $life -or
            ($bio -and ((!$index -and ($frame -lt 113 -or $frame -gt 115 -or $edges[1] -ne $frame+1)) -or ($index -and $frame -ne 230))) -or
            (!$bio -and ((!$index -and $frame -ne 30) -or $frame -ge 174 -or
-             ($index -and (($frame-$previous) -notin 3,4)) -or [Math]::Abs(($frame-30)-3.9*$index) -gt 1.01)))){
+             ($index -and (($frame-$previous) -notin 3,4)) -or [Math]::Abs(($frame-30)-$interval*$index) -gt 1.01)))){
             throw "Unexpected alternate timing or life in $Log"
         }
         $previous=$frame
@@ -198,6 +253,11 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
                    ($index -and ($release.LineNumber -ge $shot.LineNumber -or $press.LineNumber -ge $release.LineNumber))){
                     throw "Out of order Vault hold in $Log"
                 }
+            }elseif($rotary){
+                if($buttons[0].LineNumber -ge $shot.LineNumber -or $buttons[1].LineNumber -le $spend.LineNumber -or
+                   $drum[$frame-30].LineNumber -ge $shot.LineNumber -or $drum[$frame-29].LineNumber -le $spend.LineNumber){
+                    throw "Uncredited Minigun shot in $Log"
+                }
             }else{
                 $mark=$beam[$index]
                 if($buttons[0].LineNumber -ge $shot.LineNumber -or $buttons[1].LineNumber -le $mark.LineNumber -or
@@ -208,7 +268,37 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         }
         ++$index
     }
-    if($Alt -and !$bio -and ($previous -lt 170 -or $previous -ge 174)){throw "Short beam hold in $Log"}
+    if($rotary){
+        # 60 Hz pre-actor observations. Predict position by integrating
+        # acceleration once, full speed through the final drive window,
+        # then a free coast. A stalled or reversed action fails separately
+        # from input, ammo, accepted-shot and observer checks.
+        $speed=25.0/.055
+        $ramp=$speed/2850.0
+        $until=($previous-30)/60.0+.16
+        $line=$start[0].LineNumber
+        for($sample=0;$sample -le 180;++$sample){
+            $f=30+$sample
+            $row=$drum[$sample]
+            if($row.LineNumber -le $line -or $row.LineNumber -ge $end[0].LineNumber -or
+               $row.Line -cnotmatch "REEL drum f=$f life=$life milliDeg=(-?\d+)\s*$" -or
+               ($sample -eq 0 -and $row.LineNumber -ge $buttons[0].LineNumber) -or
+               ($sample -eq 145 -and $row.LineNumber -le $buttons[1].LineNumber)){
+                throw "Invalid Minigun observation at $f in $Log"
+            }
+            $line=$row.LineNumber
+            $t=$sample/60.0
+            $rise=[Math]::Min($t,$ramp)
+            $coast=[Math]::Clamp($t-$until,0.0,$speed/1600.0)
+            $expected=1425.0*$rise*$rise+$speed*([Math]::Min($t,$until)-$rise+$coast)-800.0*$coast*$coast
+            $seen=[int]$Matches[1]
+            $errorDeg=[Math]::Abs((($expected-$seen/1000.0+1980.0)%360.0)-180.0)
+            if([Math]::Abs($seen) -gt 180000 -or $errorDeg -gt .20){
+                throw "Incorrect mounted Minigun phase at $f in $Log"
+            }
+        }
+    }
+    if($Alt -and !$bio -and ($previous -lt 170 -or $previous -ge 174)){throw "Short continuous hold in $Log"}
     if($bio){
         # The pre-actor tick sees the previous input's completed material update.
         $signals=@(0,1,2,3,4,5,0,1,2,3,3,0)

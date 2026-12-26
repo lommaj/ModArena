@@ -76,7 +76,7 @@ void ASaltRunner::ObserveReloadProof(ASaltRunState* State,float Dt)
             for(auto* Part:Parts){
                 if(!Part->ComponentHasTag(TEXT("ArenaCollector")) || !Part->IsVisible() ||
                    Part->bOnlyOwnerSee!=Camera || !Part->GetStaticMesh() ||
-                   Part->GetStaticMesh()->GetFName()!=FName(TEXT("SM_Knot"))) continue;
+                   Part->GetStaticMesh()->GetFName()!=FName(TEXT("SM_Knot158"))) continue;
                 // Opponents at opposite spawn points can be outside the viewport.
                 if(!Camera && !Hero->BladeTickOption.IsSet()){
                     Hero->BladeTickOption=Hero->GetMesh()->VisibilityBasedAnimTickOption;

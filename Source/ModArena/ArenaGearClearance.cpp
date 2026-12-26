@@ -54,9 +54,29 @@ struct FReadback
     FVector2D Center,Origin,Gauge;
     FBox2D MeterBounds{ForceInit};
     FBox2D Banks[2]={FBox2D(ForceInit),FBox2D(ForceInit)};
+    // A box around the whole ring or both pods includes unlit chassis.
+    // Rasterize the projected LOD0 Ion faces for these separated displays.
+    TArray<uint8> Lit;
+    int32 Regions=0;
     double Gap=DBL_MAX,Near=DBL_MAX,Right=DBL_MAX,Shift=0;
     int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0,Moved=0;
     bool BadSize=false;
+
+    void MarkLight(const FVector2D& A,const FVector2D& B,const FVector2D& C,int32 Region)
+    {
+        const double Area=FVector2D::CrossProduct(B-A,C-A);
+        if(Area==0.) return;
+        // Vertices are already checked against the viewport. A pixel can
+        // contribute only once even where several bevel faces project onto it.
+        const int32 X0=int32(FMath::Min3(A.X,B.X,C.X)),X1=int32(FMath::Max3(A.X,B.X,C.X));
+        const int32 Y0=int32(FMath::Min3(A.Y,B.Y,C.Y)),Y1=int32(FMath::Max3(A.Y,B.Y,C.Y));
+        for(int32 Y=Y0;Y<=Y1;++Y) for(int32 X=X0;X<=X1;++X){
+            const FVector2D P(X+.5,Y+.5);
+            if(FVector2D::CrossProduct(B-A,P-A)*Area>=0. &&
+               FVector2D::CrossProduct(C-B,P-B)*Area>=0. &&
+               FVector2D::CrossProduct(A-C,P-C)*Area>=0.) Lit[Y*W+X]|=uint8(1<<Region);
+        }
+    }
 
     void Receive(int32 Width,int32 Height,const TArray<FColor>& Pixels)
     {
@@ -72,7 +92,7 @@ struct FReadback
         auto Diff=[](FColor A,FColor B){
             return FMath::Max3(FMath::Abs(A.R-B.R),FMath::Abs(A.G-B.G),FMath::Abs(A.B-B.B));
         };
-        int32 Changed[2]={};
+        int32 Changed[3]={};
         int32 Histogram[256]={};
         for(int32 Y=H/2-14;Y<H;++Y) for(int32 X=W/2-14;X<W;++X){
             const int32 I=Y*W+X;
@@ -81,20 +101,22 @@ struct FReadback
                 (Diff(A,Background)>44 || (Motion && (Diff(B,Background)>44 || Diff(Shot[Rest][I],Background)>44)))) ++Reticle;
             // Projected status lights may extend beyond the stock window.
             // Restrict measured changes to the actual display footprint.
-            const bool Meter=MeterBounds.bIsValid && MeterBounds.IsInsideOrOn(FVector2D(X+.5,Y+.5));
+            const bool Meter=Regions ? Lit[I]!=0 :
+                MeterBounds.bIsValid && MeterBounds.IsInsideOrOn(FVector2D(X+.5,Y+.5));
             if((!Meter && (FMath::Abs(X-Center.X)>.35*H || FMath::Abs(Y-Center.Y)>.26*H)) || Diff(A,Background)<30) continue;
             if(Motion && Diff(A,Shot[Rest][I])>=32) ++Moved;
             ++Coverage;
             ++Histogram[(54*A.R+183*A.G+19*A.B)>>8];
-            if(FMath::Square(X-Gauge.X)+FMath::Square(Y-Gauge.Y)<FMath::Square(.065*H)){
-                ++Core;
-                if((!MeterBounds.bIsValid || Meter) && Diff(A,B)>=16){
-                    ++Charge;
-                    if(Banks[0].bIsValid){
-                        const FVector2D Point(X+.5,Y+.5);
-                        for(int32 Bank=0;Bank<2;++Bank)
-                            if(Banks[Bank].IsInsideOrOn(Point) && !Banks[1-Bank].IsInsideOrOn(Point)) ++Changed[Bank];
-                    }
+            const bool InCore=FMath::Square(X-Gauge.X)+FMath::Square(Y-Gauge.Y)<FMath::Square(.065*H);
+            if(InCore) ++Core;
+            if((Regions ? Meter : InCore && (!MeterBounds.bIsValid || Meter)) && Diff(A,B)>=16){
+                ++Charge;
+                for(int32 Region=0;Region<Regions;++Region)
+                    if(Lit[I]==(1<<Region)) ++Changed[Region];
+                if(Banks[0].bIsValid){
+                    const FVector2D Point(X+.5,Y+.5);
+                    for(int32 Bank=0;Bank<2;++Bank)
+                        if(Banks[Bank].IsInsideOrOn(Point) && !Banks[1-Bank].IsInsideOrOn(Point)) ++Changed[Bank];
                 }
             }
         }
@@ -104,6 +126,10 @@ struct FReadback
             return 255;
         };
         Spread=Percentile(90)-Percentile(10);
+        if(Regions){
+            UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR light changes left=%d right=%d strip=%d"),Changed[0],Changed[1],Changed[2]);
+            for(int32 Region=0;Region<Regions;++Region) if(Changed[Region]<12) return false;
+        }
         if(Banks[0].bIsValid && (Changed[0]<12 || Changed[1]<12)){
             UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR bank changes upper=%d lower=%d"),Changed[0],Changed[1]);
             return false;
@@ -405,6 +431,11 @@ class FRun final : public IAutomationLatentCommand
                         const int32 Ion=Shell->GetMaterialIndex(TEXT("Ion"));
                         const int32 Lower=Banks?Shell->GetMaterialIndex(TEXT("IonLower")):INDEX_NONE;
                         if(Banks && (Lower==INDEX_NONE || Lower==Ion)) return TEXT("missing separate Chorus bank");
+                        const bool Duet=Entry.Form==EForm::Duet;
+                        Pixels.Regions=Duet?3:Entry.Form==EForm::Minigun?2:0;
+                        if(Pixels.Regions) Pixels.Lit.SetNumZeroed(Pixels.W*Pixels.H);
+                        FBox2D Focus(ForceInit);
+                        FVector2D Face[3];
                         for(const auto& Section:LOD.Sections){
                             if(Section.MaterialIndex!=Ion && (!Banks || Section.MaterialIndex!=Lower)) continue;
                             if(uint64(Section.FirstIndex)+3ull*Section.NumTriangles>uint64(Indices.Num()))
@@ -420,12 +451,26 @@ class FRun final : public IAutomationLatentCommand
                                    Pixel.Y<0. || Pixel.Y>=Edge.Screen.Height()) return TEXT("meter outside viewport");
                                 Pixels.MeterBounds+=Pixel;
                                 if(Banks) Pixels.Banks[Section.MaterialIndex==Lower?1:0]+=Pixel;
+                                if(Pixels.Regions){
+                                    // Duet has two rear lamps and a near-side strip. The
+                                    // far strip is occluded. Minigun has 24 separate tiles.
+                                    // Assign each axial tile wholly to the right arc.
+                                    const bool Rear=V.X<0.;
+                                    if(Duet ? Rear : V.Z>0. && FMath::Abs(V.Y)<.5) Focus+=Pixel;
+                                    Face[I%3]=Pixel;
+                                    if(I%3==2){
+                                        if(Duet && !Rear && V.Y>0.) continue;
+                                        const int32 Region=Duet ? (Rear?int32(V.Y>0.):2) : int32(V.Y>=-.5);
+                                        Pixels.MarkLight(Face[0],Face[1],Face[2],Region);
+                                    }
+                                }
                             }
                         }
                         if(!Pixels.MeterBounds.bIsValid || Pixels.MeterBounds.GetArea()<=0.) return TEXT("empty meter");
                         if(Banks && (!Pixels.Banks[0].bIsValid || !Pixels.Banks[1].bIsValid))
                             return TEXT("unprojectable Chorus bank");
-                        Pixels.Gauge=Pixels.MeterBounds.GetCenter();
+                        if(Pixels.Regions && !Focus.bIsValid) return TEXT("missing indicator focus");
+                        Pixels.Gauge=Pixels.Regions?Focus.GetCenter():Pixels.MeterBounds.GetCenter();
                     }
                     if(Motion) Pixels.Shift=(At-Pixels.Origin).Size();
                 }

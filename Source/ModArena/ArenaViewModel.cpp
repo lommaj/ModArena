@@ -146,7 +146,13 @@ FFraming Framing(EForm Form,double Aspect)
             Out.Support=Form==EForm::Skip?FVector(22.5,-0.6,-2.4):FVector(25.5,-1.0,-2.3);
         }
         break;
-    case EForm::Spark: case EForm::Deagle: case EForm::Veil: case EForm::Knot:
+    case EForm::Knot:
+        Out.Lens=74.f;
+        Out.Size=.894;
+        Out.Tilt={-2.,-20.5,31.};
+        Out.Offset={0.,-2.2+2.2*Wide,.53+1.36*Wide};
+        break;
+    case EForm::Spark: case EForm::Deagle: case EForm::Veil:
         Out.Lens=74.f;
         Out.Tilt={0.,-1.,5.};
         Out.Offset={3.,-.8+1.3*Wide,-.3};
@@ -344,7 +350,7 @@ FVector Muzzle(EForm Form)
     case EForm::Reach: return {60.50,0,0.23};
     case EForm::Fold: return {41.50,.49,.66};
     case EForm::Chime: return {40.00,.24,1.63};
-    case EForm::Knot: return {27.61,0,6.53};
+    case EForm::Knot: return {22.,0.,5.};
     case EForm::Veil: return {28.50,0,0.60};
     case EForm::Beam: return {65.12,0,-1.31};
     case EForm::Sleeve: return {46,0,0};
@@ -1308,6 +1314,7 @@ struct FArenaViewModel
         Inputs.RootOffset=(bAlignToWeapon && Collector.IsValid() && Collector->GetStaticMesh())
             ? ArenaGripPose::FirstPersonGloveOffset(Collector->GetStaticMesh(),Form)
             : FVector::ZeroVector;
+        Inputs.bKnot=bAlignToWeapon && Form==ArenaCatalog::EForm::Knot;
         Inputs.Flash=Flash;
         Inputs.Reveal=Reveal;
         Inputs.Run=Run;
@@ -1316,7 +1323,7 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        if(Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
+        if(Inputs.bKnot || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp ||
            Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
@@ -1891,8 +1898,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             default: break;
             }
             const bool Blade=Entry.Form==EForm::Knot;
-            const FRotator Rotation=Blade?FRotator(0,-4,-8):FRotator::ZeroRotator;
-            const FVector At=Blade?FVector(54,12,-10.5):FVector(54,0,-(Sight+2.9)*Fit);
+            const FRotator Rotation=Blade?FRotator(-5.,-21.,16.):FRotator::ZeroRotator;
+            const FVector At=Blade?FVector(51,13,-7.*Fit):FVector(54,0,-(Sight+2.9)*Fit);
             Ready.Blend(Hip,FTransform(Rotation,At,FVector(Fit)),WeaponFocus.Sights());
         }
     }
@@ -2145,6 +2152,18 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const auto& Accent=Model.Mechanism.Tune.Light;
         float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
         if(Dual) Level=2.1f+3.9f*ChamberPulse;
+        else if(Model.Form==EForm::Duet){
+            // In single-hand mode the rear dots track return to battery.
+            const float Recovery=Watched && Gear?ChamberPulse:FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
+            Level=FMath::Lerp(2.1f,.06f,Recovery);
+        }
+        if(Model.Form==EForm::Minigun){
+            // Keep the rear status band responsive even with motion off.
+            const float Recovery=Watched && Gear?FMath::Clamp(Gear->RemoteFlashTime()/.038f,0.f,1.f):
+                FMath::Clamp(NextPulse/FMath::Max(.001f,LocalPulsePeriod),0.f,1.f);
+            Level=.16f+3.4f*FMath::Max(ChamberPulse,Recovery);
+        }
+        if(Model.Form==EForm::Knot) Level=0.f;
         if(Model.Form==EForm::Pulse){
             // Red drives the seven UV-coded meter rows. The low glow reads
             // during recovery and the full display peaks only on discharge.

@@ -24,6 +24,7 @@ CONTACTS = {
     'ImpactHammer158': ((2, 0, -9), (18, 0, -6.5), (42, 0, 0)),
     'Minigun158': ((2, 0, -9.5), (21, 0, -7), (62, 0, -1)),
     'Duet158': ((0, 0, -6.5), (4, -1.5, -7.5), (23.5, 0, 1.61)),
+    'Knot158': ((0, 0, -5), None, (22, 0, 5)),
     'Vault158': ((2, 0, -9), (17, 0, -7), (40.5, 0, -1.62)),
     'Wisp158': ((3, 0, -9.5), (19, 0, -7.5), (41, 0, -.59)),
     'Chorus158': ((2, 0, -9), (19, 0, -6.5), (46.5, 0, -2.22)),
@@ -209,6 +210,25 @@ def charge_meter(sectors):
         ('light', 'Multiply', -210, 60, {'A': 'tint' if sectors else 'signal', 'B': 'gain'}, {}),
     ]
     outputs = dict(BASE_COLOR='base', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='light')
+    return checked_graph(name, graph, outputs)
+
+
+def field_paint():
+    # The identification stripe is pigment. Signal stays connected for
+    # compatibility with the shared dynamic trim, with zero light output.
+    graph = [
+        ('tint', 'VectorParameter', -500, -300, {}, dict(parameter_name='Tint', default_value=u.LinearColor(*rgb, 1))),
+        ('metal', 'ScalarParameter', -500, -140, {}, dict(parameter_name='Metal', default_value=.05)),
+        ('rough', 'ScalarParameter', -500, 0, {}, dict(parameter_name='Rough', default_value=.68)),
+        ('signal', 'VectorParameter', -750, 160, {}, dict(parameter_name='Signal', default_value=u.LinearColor(0, 0, 0, 1))),
+        ('off', 'Multiply', -430, 160, {'A': 'signal'}, dict(const_b=0.)),
+    ]
+    return checked_graph('M_AF_Knot158_Paint', graph,
+                         dict(BASE_COLOR='tint', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='off'))
+
+
+def checked_graph(name, graph, outputs):
+    package = surfaces + '/' + name
     if not verify:
         mat = tools.create_asset(name, surfaces, u.Material, u.MaterialFactoryNew())
         require(mat, f'Could not create {package}')
@@ -302,7 +322,7 @@ def part(suffix, materials):
     if not verify:
         mesh_import(stage / 'fbx' / (label + '.fbx'), package)
     mesh = asset(package, u.StaticMesh)
-    if rig_id == 'Flux158':
+    if rig_id in ('Flux158', 'Knot158'):
         require(not mesh.find_socket('GripL'), f'{label} unexpected support socket')
     slots = [str(slot.get_editor_property('material_slot_name')) for slot in mesh.get_editor_property('static_materials')]
     require(sorted(slots) == sorted(materials), f'{label} unexpected slots {slots}')
@@ -365,7 +385,11 @@ meter = sectors > 0 or rig_id == 'Pulse158'
 parent = charge_meter(sectors) if meter else asset(atelier + '/M_AF_Light', u.Material)
 pickup = 3. if sectors else 3.75 if meter else 2.6
 signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
-ion = instance(f'MI_AF_{rig_id}_Ion', parent, {}, dict(Metal=0.65, Rough=0.25),
+paint = rig_id == 'Knot158'
+if paint:
+    parent = field_paint()
+    signal = (0, 0, 0, 1)
+ion = instance(f'MI_AF_{rig_id}_Ion', parent, {}, dict(Metal=.05, Rough=.68) if paint else dict(Metal=0.65, Rough=0.25),
                dict(Tint=(*rgb, 1), Signal=signal))
 action_slots = {chassis: hero}
 if rig_id == 'Translocator158':

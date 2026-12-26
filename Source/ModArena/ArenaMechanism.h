@@ -20,7 +20,7 @@ struct FMechanism
 {
     struct FProfile
     {
-        int32 Axis=0; // 0 slide, 1/2/3 rotate around X/Y/Z, 4 jaw, 5 Arc fork
+        int32 Axis=0; // 0 slide, 1/2/3 rotate around X/Y/Z, 4 jaw, 5 Arc fork, 6 cord
         double Stroke=0, Period=1;
         FVector Pivot=FVector::ZeroVector;
         FLinearColor Light=FLinearColor::White;

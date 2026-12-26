@@ -41,6 +41,7 @@ struct FArenaGripInputs
     float Air = 0.f;
     bool bStable = false;
     bool bReduced = false;
+    bool bKnot = false;
 };
 
 struct FArenaGripBoneCache

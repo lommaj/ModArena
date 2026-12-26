@@ -286,6 +286,13 @@ FTransform FMechanism::ArcPose(int32 Piece,double Load)
 
 FTransform FMechanism::Pose(double Reload) const
 {
+    if(Tune.Axis==6){
+        // The blade stays rigid. Only the free ends trail the wrist,
+        // pass the resting angle and settle around their tie point.
+        const double Degrees=Age>=1.?0.:Tune.Stroke*FMath::Sin(2.*UE_PI*Age)*(1.-Age);
+        const FQuat Swing(FVector::RightVector,FMath::DegreesToRadians(Degrees));
+        return FTransform(Swing,Tune.Pivot-Swing.RotateVector(Tune.Pivot));
+    }
     if(Tune.Axis>=1 && Tune.Axis<=3){
         const FVector Axis=Tune.Axis==1?FVector::ForwardVector:Tune.Axis==2?FVector::RightVector:FVector::UpVector;
         // Scene components store a rotator. Compute the offset from that

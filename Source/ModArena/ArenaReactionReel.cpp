@@ -6,6 +6,8 @@
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GoreLab.h"
@@ -77,6 +79,8 @@ struct FReel
     bool Sustained=false;
     bool AltHold=false,TightInput=false;
     bool RocketHold() const { return AltHold && FocusKey==CircuitPlay::Wisp+1; }
+    bool RotaryHold() const { return AltHold && FocusKey==CircuitPlay::Minigun+1; }
+    int32 DrumSamples=0;
     bool BioHold() const { return AltHold && FocusKey==CircuitPlay::Vault+1; }
     int32 BeforeAmmo=0,LastAlt=INDEX_NONE,LastCells=0,Beams=0,PreviousCells=INDEX_NONE;
     uint32 AltLife=0;
@@ -146,14 +150,163 @@ struct FReel
         return false;
     }
 
+    // Inspect the actual private mesh after the prior tick. Logging its
+    // oriented side vector avoids guessing motion from successive shots.
+    bool ReadDrum(const AArenaRunner& Hero)
+    {
+        if(Frame>210) return true;
+        TInlineComponentArray<UStaticMeshComponent*> Parts(&Hero);
+        UStaticMeshComponent* Rotor=nullptr;
+        for(auto* Part:Parts){
+            if(!IsValid(Part) || !Part->bOnlyOwnerSee || !Part->IsRegistered() || !Part->IsVisible() ||
+               Part->bHiddenInGame || !Part->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
+            if(Rotor || !Part->GetStaticMesh() || Part->GetStaticMesh()->GetName()!=TEXT("SM_Minigun158_Action") ||
+               !Part->IsAttachedTo(Hero.Eyes) || Part->IsCollisionEnabled()) return false;
+            Rotor=Part;
+        }
+        if(!Rotor) return false;
+        const auto& Pose=Rotor->GetRelativeTransform();
+        const FVector Tip(62.,0.,-1.);
+        const FVector SideAxis=Pose.TransformVectorNoScale(FVector::RightVector);
+        if(Pose.ContainsNaN() || !Pose.TransformPosition(Tip).Equals(Tip,.001) ||
+           !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
+           !Pose.TransformVectorNoScale(FVector::ForwardVector).Equals(FVector::ForwardVector,.001)) return false;
+        const double Phase=FMath::RadiansToDegrees(FMath::Atan2(SideAxis.Z,SideAxis.Y));
+        UE_LOG(LogTemp,Display,TEXT("REEL drum f=%d life=%u milliDeg=%d"),
+            Frame,AltLife,int32(FMath::RoundToInt(Phase*1000.)));
+        ++DrumSamples;
+        return true;
+    }
+
+    bool PairedHold() const { return AltHold && FocusKey==CircuitPlay::Duet+1; }
+    bool Walking=false,Collected=false;
+    int32 PairSamples=0;
+    FVector DropAt=FVector::ZeroVector;
+    TWeakObjectPtr<UStaticMeshComponent> DropBody,DropSlide;
+
+    // Inspect the private camera hierarchy on the tick after acceptance.
+    // Both complete assemblies must have the correct handedness and only
+    // one flash card set can be expanded at a time.
+    bool PairPose(const AArenaRunner& Hero,bool Solo=false,bool Rest=false)
+    {
+        TInlineComponentArray<UStaticMeshComponent*> Parts(&Hero);
+        int32 Sides=0,Flashes=0;
+        double Slide[2]={};
+        for(auto* Stock:Parts){
+            if(!IsValid(Stock) || !Stock->bOnlyOwnerSee || !Stock->IsVisible() || Stock->bHiddenInGame ||
+               !Stock->ComponentHasTag(TEXT("ArenaCollector"))) continue;
+            auto* Body=Cast<UProceduralMeshComponent>(Stock->GetAttachParent());
+            if(!Stock->IsRegistered() || !Stock->GetStaticMesh() ||
+               Stock->GetStaticMesh()->GetName()!=TEXT("SM_Duet158") || !Body ||
+               !Body->IsVisible() || !Body->bOnlyOwnerSee || Body->GetAttachParent()!=Hero.Eyes ||
+               Stock->IsCollisionEnabled()) return false;
+            const bool Left=Body->GetRelativeLocation().Y<0.;
+            const int32 Bit=Left?2:1;
+            if((Sides&Bit) || Left!=(Body->GetRelativeScale3D().Y<0.)) return false;
+            Sides|=Bit;
+            int32 Actions=0,Hands=0,Cores=0;
+            for(USceneComponent* Child:Body->GetAttachChildren()){
+                auto* Mesh=Cast<UPrimitiveComponent>(Child);
+                if(!Mesh || !Mesh->IsRegistered() || !Mesh->IsVisible() || Mesh->bHiddenInGame || !Mesh->bOnlyOwnerSee) continue;
+                if(auto* Gun=Cast<UStaticMeshComponent>(Mesh); Gun && Gun->ComponentHasTag(TEXT("ArenaMechanism"))){
+                    if(!Gun->GetStaticMesh() || Gun->GetStaticMesh()->GetName()!=TEXT("SM_Duet158_Action") ||
+                       Gun->IsCollisionEnabled()) return false;
+                    ++Actions;
+                    Slide[int32(Left)]=-Gun->GetRelativeLocation().X;
+                }
+                if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && Mesh->IsA<UPoseableMeshComponent>()) ++Hands;
+                if(auto* Core=Cast<UProceduralMeshComponent>(Mesh); Core && Core->GetNumSections()){
+                    if(Core->GetNumSections()!=1 || !Core->GetRelativeLocation().Equals(FVector(23.5,0,1.61),.01))
+                        return false;
+                    ++Cores;
+                    if(!Core->GetRelativeScale3D().IsNearlyZero()) Flashes|=Bit;
+                }
+            }
+            if(Actions!=1 || Hands!=1 || Cores!=1) return false;
+        }
+        if(Solo) return Sides==1 && !Flashes;
+        if(Sides!=3) return false;
+        if(Rest) return !Flashes && FMath::Abs(Slide[0])<.01 && FMath::Abs(Slide[1])<.01;
+        const int32 FireSide=(Accepted-1)%2;
+        UE_LOG(LogTemp,Display,TEXT("REEL pairPose f=%d life=%u flash=%d rightUm=%d leftUm=%d"),
+            Frame,AltLife,Flashes,int32(FMath::RoundToInt(Slide[0]*10000.)),int32(FMath::RoundToInt(Slide[1]*10000.)));
+        ++PairSamples;
+        return Flashes==(1<<FireSide) && Slide[FireSide]>.1 && Slide[FireSide]<=3.001 && FMath::Abs(Slide[1-FireSide])<.05;
+    }
+
+    bool ReadPair(AArenaRunner& Hero,const UArenaGear& Gear,APlayerController& PC)
+    {
+        auto* State=Hero.GetWorld()->GetGameState<AArenaState>();
+        if(!State || !State->HasAuthority() || Hero.HasteTime>0.f) return false;
+        if(Frame==30){
+            if(!State->DroppedEnforcers.IsEmpty() || Gear.IsDualWielding() || !PairPose(Hero,true)) return false;
+            // Seed one ordinary dropped-item entry, not a death or a direct
+            // inventory grant. The player walks into the live pickup radius.
+            DropAt=Hero.GetActorLocation()+PC.GetControlRotation().Vector().GetSafeNormal2D()*145.-FVector(0,0,70.);
+            State->DroppedEnforcers.Add(DropAt);
+            State->ForceNetUpdate();
+            UE_LOG(LogTemp,Display,TEXT("REEL pairDrop f=30 life=%u phase=seed"),AltLife);
+        }
+        if(Frame==50){
+            if(State->DroppedEnforcers.Num()!=1 || Gear.IsDualWielding() || !PairPose(Hero,true)) return false;
+            TInlineComponentArray<UStaticMeshComponent*> Parts(State);
+            for(auto* Stock:Parts){
+                if(!IsValid(Stock) || !Stock->GetStaticMesh() || !Stock->IsVisible() ||
+                   Stock->GetStaticMesh()->GetName()!=TEXT("SM_Duet158") ||
+                   FVector::Dist(Stock->GetComponentLocation(),DropAt)>36.) continue;
+                if(DropBody.IsValid() || Stock->IsCollisionEnabled()) return false;
+                DropBody=Stock;
+                for(USceneComponent* Child:Stock->GetAttachChildren()){
+                    auto* Slide=Cast<UStaticMeshComponent>(Child);
+                    if(!Slide || !Slide->GetStaticMesh() || !Slide->IsVisible() ||
+                       Slide->GetStaticMesh()->GetName()!=TEXT("SM_Duet158_Action")) continue;
+                    if(DropSlide.IsValid() || Slide->IsCollisionEnabled()) return false;
+                    DropSlide=Slide;
+                }
+            }
+            if(!DropBody.IsValid() || !DropSlide.IsValid() || FVector::Dist(Hero.GetActorLocation(),DropAt)<=106.) return false;
+            Walking=true;
+            Press(PC,EKeys::W,true);
+            UE_LOG(LogTemp,Display,TEXT("REEL pairDrop f=50 life=%u phase=walk"),AltLife);
+        }
+        if(Walking){
+            if(Frame>50 && !PC.IsInputKeyDown(EKeys::W)) return false;
+            if(Gear.IsDualWielding()){
+                Walking=false;
+                Press(PC,EKeys::W,false);
+                if(!State->DroppedEnforcers.IsEmpty() || !DropBody.IsValid() || DropBody->IsVisible() ||
+                   !DropSlide.IsValid() || DropSlide->IsVisible() || Gear.Inventory.Charge[CircuitPlay::Duet]!=20)
+                    return false;
+                Collected=true;
+                UE_LOG(LogTemp,Display,TEXT("REEL pairDrop f=%d life=%u phase=collected"),Frame,AltLife);
+            }else PC.SetControlRotation((DropAt-Hero.GetActorLocation()).Rotation());
+        }
+        if(Frame>=96 && (!Collected || !Gear.IsDualWielding() || !Gear.HeldDuetLeft())) return false;
+        if(Frame==110 || Frame==295){
+            if(!PairPose(Hero,false,true)) return false;
+            UE_LOG(LogTemp,Display,TEXT("REEL pairDrop f=%d life=%u phase=rest"),Frame,AltLife);
+        }
+        return LastAlt!=Frame-1 || PairPose(Hero);
+    }
+
     bool AltInput(AArenaRunner& Hero,const UArenaGear& Gear,APlayerController& PC)
     {
         if(Frame<30) return false;
         if(Frame==30) AltLife=ArmedLife;
         if(!AltLife || AltLife!=ArmedLife || PC.IsInputKeyDown(EKeys::LeftMouseButton)!=(Held && !RightHeld) ||
            PC.IsInputKeyDown(EKeys::RightMouseButton)!=((Held && RightHeld) || TightInput) ||
+           (RotaryHold() && !ReadDrum(Hero)) ||
            ((BioHold() || RocketHold()) && !LoadDisplay(Hero,Gear))){++Stray;return false;}
         BeforeAmmo=Gear.Charges(FocusKey-1);
+        if(PairedHold()){
+            if(!ReadPair(Hero,Gear,PC)){
+                UE_LOG(LogTemp,Display,TEXT("REEL duetRejected f=%d walking=%d collected=%d sample=%d"),
+                    Frame,int32(Walking),int32(Collected),PairSamples);
+                ++Stray;
+                return false;
+            }
+            return (Frame>=114 && Frame<158 && (Frame-114)%14<2) || (Frame>=180 && Frame<269);
+        }
         if(RocketHold()){
             // Load all six, release a two-rocket cluster after a secondary
             // tap, then press secondary alone for the three grenades.
@@ -181,6 +334,10 @@ struct FReel
 
     void ReleaseFocus()
     {
+        if(Walking){
+            if(auto* PC=FocusController.Get()) Press(*PC,EKeys::W,false);
+            Walking=false;
+        }
         if(TightInput){
             if(auto* PC=FocusController.Get()) Press(*PC,EKeys::RightMouseButton,false);
             TightInput=false;
@@ -208,9 +365,11 @@ struct FReel
             BioHold()?(Held || Release) && VolleySlot==Slot && Count==(Release?3:5):
             Volley?(Held || ReleasedFrame==CaptureFrame) && VolleySlot==Slot &&
             Count>=1 && Count<=CircuitPlay::FTriggerState::MaxRocketLoad : Held && VolleySlot==INDEX_NONE;
-        const bool Expected=Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):Heavy==(AltHold && (!RocketHold() || Accepted>0));
+        const bool Expected=PairedHold()?Heavy==(Accepted>=4):Beacon()?(Disc==EDisc::Ready && !Heavy) || (Disc==EDisc::Deployed && Heavy):Heavy==(AltHold && (!RocketHold() || Accepted>0));
         const int32 Ammo=AltHold && Gear?Gear->Charges(FocusKey-1):0;
-        const bool Physical=RocketHold()?ArmedLife==AltLife && Accepted<3 && !TightInput &&
+        const bool Physical=PairedHold()?Gear && Collected && Gear->IsDualWielding() && ArmedLife==AltLife &&
+            PC->IsInputKeyDown(EKeys::LeftMouseButton)==!Heavy && PC->IsInputKeyDown(EKeys::RightMouseButton)==Heavy &&
+            Ammo==-1 && BeforeAmmo==-1:RocketHold()?ArmedLife==AltLife && Accepted<3 && !TightInput &&
             PC->IsInputKeyDown(EKeys::RightMouseButton)==(Accepted==2) &&
             PC->IsInputKeyDown(EKeys::LeftMouseButton)==(Accepted==0) &&
             BeforeAmmo-Ammo==(Accepted?2:6) && !Source->CircuitTrigger.LoadedCount &&
@@ -366,7 +525,9 @@ struct FReel
             UE_LOG(LogTemp,Display,TEXT("REEL %sEnd contacts=%d"),Hammer()?TEXT("hammer"):TEXT("flux"),Contacts);
             if(!Contacts) Why=Hammer()?TEXT("missing watched Hammer contact"):TEXT("missing watched Flux contact");
         }
-        if(AltHold && (RocketHold()?Accepted!=3 || PreviousCells!=0:
+        if(AltHold && (PairedHold()?Accepted!=26 || PairSamples!=26 || !Collected || Beams!=0:
+            RocketHold()?Accepted!=3 || PreviousCells!=0:
+            RotaryHold()?Accepted!=44 || DrumSamples!=181 || Beams!=0:
             BioHold()?Accepted!=2 || PreviousCells!=0:Beams!=Accepted || Beams<30))
             Why=TEXT("incomplete alternate hold");
         if(Beacon() && (Disc!=EDisc::Recovered || Accepted!=2)) Why=TEXT("incomplete beacon cycle");
@@ -393,7 +554,7 @@ struct FReel
             const auto* State=World.GetGameState<AArenaState>();
             if(!State || !State->bFromLobby || State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
-            if(AltHold && (Sustained || !Circuit || (!RocketHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
+            if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             if((!Circuit && ArenaCatalog::Profile(State)!=TEXT("arena")) ||
                FocusKey>(Circuit?ArenaCatalog::CircuitSize:ArenaCatalog::BaseSize)) return false;
@@ -778,10 +939,13 @@ struct FReel
         const bool Tap=Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){
-            if(Tap) RightHeld=RocketHold()?Frame>=282:AltHold || (Beacon() && Disc==EDisc::Deployed);
+            if(Tap) RightHeld=PairedHold()?Frame>=180:RocketHold()?Frame>=282:AltHold || (Beacon() && Disc==EDisc::Deployed);
             else ReleasedFrame=Frame;
             Held=Tap;
-            if(RocketHold()){
+            if(PairedHold()){
+                UE_LOG(LogTemp,Display,TEXT("REEL pairKey f=%d life=%u lmb=%d rmb=%d"),
+                    Frame,ArmedLife,int32(Held && !RightHeld),int32(Held && RightHeld));
+            }else if(RocketHold()){
                 UE_LOG(LogTemp,Display,TEXT("REEL rocketKey f=%d life=%u lmb=%d rmb=%d"),
                     Frame,ArmedLife,int32(Held && !RightHeld),int32(Held && RightHeld));
             }else if(AltHold) UE_LOG(LogTemp,Display,TEXT("REEL secondary f=%d life=%u down=%d"),Frame,ArmedLife,int32(Tap));
