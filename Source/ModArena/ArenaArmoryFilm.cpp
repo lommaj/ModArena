@@ -117,12 +117,15 @@ public:
                 if(!Part->ComponentHasTag(TEXT("ArenaMechanism")) || !Part->IsAttachedTo(P->Eyes)) continue;
                 if(!ArenaMechanismProof::Complete(Part->GetAttachParent()) || !Part->IsVisible() ||
                    !Part->bOnlyOwnerSee || Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
-                   Part->GetStaticMesh()->GetName()!=FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action"))
+                   Part->GetStaticMesh()->GetName()!=FPaths::GetCleanFilename(Item.Collector)+
+                        (Part->ComponentHasTag(TEXT("ArenaDial"))?TEXT("_Needle"):TEXT("_Action")))
                     return Fail(TEXT("incomplete private weapon"));
-                if(!Part->GetRelativeTransform().Equals(FTransform::Identity,.001)) Moved=true;
+                const auto Rest=Part->ComponentHasTag(TEXT("ArenaRightFork"))?
+                    ArenaView::FMechanism::ArcPose(ArenaView::FMechanism::Right,0.):FTransform::Identity;
+                if(!Part->GetRelativeTransform().Equals(Rest,.001)) Moved=true;
                 ++Count;
             }
-            if(Count!=1) return Fail(TEXT("stale or missing motion assembly"));
+            if(Count!=ArenaActionCount(Item.Collector)) return Fail(TEXT("stale or missing motion assembly"));
             if(Arms!=(Item.Form==EForm::Sleeve?1:0)) return Fail(TEXT("stale or missing Lance arm"));
             if(ReferenceViews){
                 if(Frame==2)
@@ -192,6 +195,65 @@ bool FArmoryMotionTest::RunTest(const FString&)
             Drive.Fire();
             Drive.Advance(.016f,0,false);
             TestTrue(TEXT("Reduced motion cancels the stroke"),Part->GetRelativeTransform().Equals(FTransform::Identity));
+        }
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaForkTest,"ModArena.Gear.ForkCycle",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaForkTest::RunTest(const FString&)
+{
+    using FDrive=ArenaView::FMechanism;
+    for(int32 Hz:{20,24,30,60,144}){
+        for(int32 PeriodMs:{50,37}){
+            FDrive Drive;
+            Drive.Bind(nullptr,ArenaCatalog::EForm::Arc);
+            TestEqual(TEXT("Arc uses the split fork"),Drive.Tune.Axis,5);
+            auto* LeftPart=NewObject<UStaticMeshComponent>();
+            auto* RightPart=NewObject<UStaticMeshComponent>();
+            auto* Pointer=NewObject<UStaticMeshComponent>();
+            Drive.Part=LeftPart;
+            Drive.RightFork=RightPart;
+            Drive.Dial=Pointer;
+            int32 NextMs=0;
+            for(int32 I=0;I<Hz;++I){
+                const double Time=double(I)/Hz;
+                if(I*1000>=NextMs*Hz){
+                    if(!(Hz==20 && I==3)) Drive.Fire();
+                    NextMs+=PeriodMs;
+                }
+                const float Load=Drive.Advance(1.f/Hz);
+                if(Time>.12 && Load<.999f) AddError(TEXT("Held channel lost fork pressure"));
+                const auto& A=LeftPart->GetRelativeTransform();
+                const auto& B=RightPart->GetRelativeTransform();
+                const auto& N=Pointer->GetRelativeTransform();
+                const FVector Hub(25.,-3.55,-1.41),Tip(54.5,-3.55,-1.41),Pin(-6.1,0.,-1.62);
+                const auto L=A.TransformPosition(Tip), R=B.TransformPosition(Tip);
+                TestTrue(TEXT("Both vertical pivots and meter axle stay fixed"),
+                    A.TransformPosition(Hub).Equals(Hub,.001) &&
+                    B.TransformPosition(Hub).Equals(FVector(25.,3.55,-1.41),.001) &&
+                    N.TransformPosition(Pin).Equals(Pin,.001));
+                TestTrue(TEXT("Paired tips keep beam centered"),
+                    ((L+R)*.5).Equals(FVector(54.5,0.,-1.41),.05) && L.Y<0. && R.Y>0.);
+                if(Load>.999f) TestTrue(TEXT("Full spread and pointer sweep"),
+                    FMath::Abs(R.Y-5.09391)<.001 && FMath::Abs(FMath::RadiansToDegrees(N.GetRotation().GetAngle())-64.)<.001);
+            }
+            for(int32 I=0;I<Hz/2;++I) Drive.Advance(1.f/Hz);
+            TestTrue(TEXT("Release returns both forks and dial to rest"),!Drive.Active &&
+                LeftPart->GetRelativeTransform().Equals(FTransform::Identity) &&
+                RightPart->GetRelativeTransform().Equals(FDrive::ArcPose(FDrive::Right,0.)) &&
+                Pointer->GetRelativeTransform().Equals(FTransform::Identity));
+            Drive.Fire();
+            Drive.Advance(.1f);
+            Drive.Advance(.016f,0.,false);
+            TestTrue(TEXT("Reduced effects cancel even during sustained fire"),!Drive.Active && Drive.ArcLoad==0.);
+            Drive.Fire(.05f,false);
+            Drive.Advance(1.f/Hz);
+            TestTrue(TEXT("Reduced remote Arc keeps its meter without movement"),Drive.ArcSignal>.5f &&
+                !Drive.Active && LeftPart->GetRelativeTransform().Equals(FTransform::Identity));
+            Drive.Advance(.16f);
+            TestEqual(TEXT("Remote meter returns to idle"),Drive.ArcSignal,0.f);
         }
     }
     return !HasAnyErrors();

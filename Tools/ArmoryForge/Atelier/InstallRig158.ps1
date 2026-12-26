@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,13 +28,19 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158' -or ($Id -and $Id -cne $rig.id)){
-    throw 'Expected rig.json id Pulse158 or Glacier158 matching the requested rig.'
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158' -or ($Id -and $Id -cne $rig.id)){
+    throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
 # Reviewed installs must also match the source contract even when no commandlet runs.
 $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=4,0,-10.6;grip_l=23,0,-5;muzzle=48.81,0,-1.86}
+}elseif($Id -ceq 'Prism158'){
+    @{grip_r=4,0,-14.84;grip_l=18,0,-13.37;muzzle=62.35,0,-2.42}
+}elseif($Id -ceq 'Arc158'){
+    @{grip_r=0,0,-9.5;grip_l=14,0,-10;muzzle=54.5,0,-1.41}
+}elseif($Id -ceq 'Eclipse158'){
+    @{grip_r=-3,0,-8.5;grip_l=12,0,-8;muzzle=46,0,-0.14}
 }else{
     @{grip_r=3,0,-13.73;grip_l=22,0,-12.26;muzzle=65.12,0,-1.31}
 }
@@ -48,6 +54,8 @@ foreach($key in $contacts.Keys){
 }
 $stock="SM_$Id"
 $action="$($stock)_Action"
+$moving=@($action)
+if($Id -ceq 'Arc158'){$moving+="$($stock)_Needle"}
 $scripts='ImportRig158.py','InstallRig158.ps1'
 $receipt="$Stage/rig_verified.json"
 $armory='Pickups/Armory'
@@ -57,7 +65,7 @@ $maps='BaseColor','ORM','Normal','Emissive'
 $inputs=@(
     'rig.json'
     "fbx/$stock.fbx"
-    "fbx/$action.fbx"
+    foreach($part in $moving){"fbx/$part.fbx"}
     foreach($map in $maps){"textures/$map.png"}
 )
 # M_AF_HeroPBR uses the Hero157 BFG10K textures for its default parameter values.
@@ -68,7 +76,7 @@ $dependencies=@(
 )
 $packages=@(
     "$armory/$stock.uasset"
-    "$armory/Actions/$action.uasset"
+    foreach($part in $moving){"$armory/Actions/$part.uasset"}
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
     if($Id -ceq 'Pulse158'){"$surfaces/M_AF_Pulse158_Meter.uasset"}
@@ -148,7 +156,7 @@ foreach($report in 'rig_staged.json','rig_checked.json'){
     if((Get-FileHash -LiteralPath "$ready/$report").Hash -ne $data.report){throw "Rig reload mismatch in $report"}
 }
 $results=Get-Content -LiteralPath "$ready/rig_checked.json" -Raw | ConvertFrom-Json -AsHashtable
-if($results.id -cne $Id -or $results.meshes.Count -ne 2 -or $results.lod0_triangles -le 0){
+if($results.id -cne $Id -or $results.meshes.Count -ne (1+$moving.Count) -or $results.lod0_triangles -le 0){
     throw 'Incomplete mesh audit'
 }
 if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -or
@@ -156,13 +164,19 @@ if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -o
    $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
     throw 'Incomplete Pulse meter audit'
 }
-foreach($mesh in $stock,$action){
+foreach($mesh in (@($stock)+$moving)){
     if(!$results.meshes.Contains($mesh) -or $results.meshes[$mesh].lods[0].triangles -ne $rig.triangles[$mesh]){
         throw "Unexpected LOD0 count for $mesh"
     }
     foreach($bounds in $rig.bounds[$mesh],$results.meshes[$mesh].bounds_cm){
         $front=[double]$bounds[1][0]
         $tip=[double]$rig.muzzle[0]
+        if($Id -ceq 'Arc158'){
+            if(![double]::IsFinite($front) -or
+               ($mesh -ceq $action -and [Math]::Abs($front-$tip-1.54) -gt .05) -or
+               ($mesh -cne $action -and $front -ge $tip)){throw "Invalid Arc electrode clearance for $mesh"}
+            continue
+        }
         if(![double]::IsFinite($front) -or $front -gt $tip+.05 -or ($mesh -ceq $stock -and $front -lt $tip-.05)){
             throw "Unexpected muzzle bound for $mesh"
         }

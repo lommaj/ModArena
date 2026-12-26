@@ -27,10 +27,10 @@ FMechanism::FProfile FMechanism::Profile(EForm Form)
 void FMechanism::Remove(USceneComponent* Parent)
 {
     if(!Parent) return;
-    for(USceneComponent* Child:Parent->GetAttachChildren()){
+    for(int32 I=Parent->GetNumChildrenComponents()-1;I>=0;--I){
+        auto* Child=Parent->GetChildComponent(I);
         if(!IsValid(Child) || !Child->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
         Child->DestroyComponent();
-        return;
     }
 }
 
@@ -42,22 +42,34 @@ UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshCompo
     if(!FPackageName::DoesPackageExist(Path)) return nullptr;
     auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
     if(!Mesh) return nullptr;
-    auto* Action=NewObject<UStaticMeshComponent>(Parent->GetOwner());
-    Action->ComponentTags.Add(TEXT("ArenaMechanism"));
-    Action->SetupAttachment(Parent);
-    Action->SetStaticMesh(Mesh);
-    Action->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Action->SetGenerateOverlapEvents(false);
-    Action->SetCanEverAffectNavigation(false);
-    Action->SetOwnerNoSee(Held);
-    Action->SetCastShadow(Stock->CastShadow);
-    Action->SetAffectDynamicIndirectLighting(false);
-    if(Camera){
-        Action->SetOnlyOwnerSee(true);
-        Action->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
-        Action->SetVisibleInRayTracing(false);
-        Action->SetLightingChannels(true,false,true);
+    UStaticMesh* Pointer=nullptr;
+    if(Stock->GetStaticMesh()->GetName()==TEXT("SM_Arc158")){
+        Pointer=LoadObject<UStaticMesh>(nullptr,ArenaArcNeedle);
+        if(!Pointer) return nullptr;
     }
+    auto Add=[&](UStaticMesh* Asset,int32 Piece){
+        auto* Component=NewObject<UStaticMeshComponent>(Parent->GetOwner());
+        Component->ComponentTags.Add(TEXT("ArenaMechanism"));
+        if(Piece==Right) Component->ComponentTags.Add(TEXT("ArenaRightFork"));
+        if(Piece==Needle) Component->ComponentTags.Add(TEXT("ArenaDial"));
+        Component->SetupAttachment(Parent);
+        Component->SetStaticMesh(Asset);
+        if(Piece==Right) Component->SetRelativeTransform(ArcPose(Right,0.));
+        Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Component->SetGenerateOverlapEvents(false);
+        Component->SetCanEverAffectNavigation(false);
+        Component->SetOwnerNoSee(Held);
+        Component->SetCastShadow(Stock->CastShadow);
+        Component->SetAffectDynamicIndirectLighting(false);
+        if(Camera){
+            Component->SetOnlyOwnerSee(true);
+            Component->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+            Component->SetVisibleInRayTracing(false);
+            Component->SetLightingChannels(true,false,true);
+        }
+        return Component;
+    };
+    auto* Action=Add(Mesh,Left);
     const int32 Slot=Stock->GetMaterialIndex(TEXT("Ion"));
     if(Slot!=INDEX_NONE){
         if(Held) Stock->CreateDynamicMaterialInstance(Slot);
@@ -65,6 +77,10 @@ UStaticMeshComponent* FMechanism::Mount(USceneComponent* Parent,UStaticMeshCompo
             Action->SetMaterialByName(TEXT("Ion"),Stock->GetMaterial(Slot));
     }
     Action->RegisterComponent();
+    if(Pointer){
+        Add(Mesh,Right)->RegisterComponent();
+        Add(Pointer,Needle)->RegisterComponent();
+    }
     return Action;
 }
 
@@ -77,7 +93,9 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     for(USceneComponent* Child:Parent->GetAttachChildren()){
         auto* Mesh=Cast<UStaticMeshComponent>(Child);
         if(!Mesh) continue;
-        if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) Part=Mesh;
+        if(Mesh->ComponentHasTag(TEXT("ArenaRightFork"))) RightFork=Mesh;
+        else if(Mesh->ComponentHasTag(TEXT("ArenaDial"))) Dial=Mesh;
+        else if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) Part=Mesh;
         if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))){
             const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
             if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
@@ -100,6 +118,11 @@ void FMechanism::Spin(float Dt,float Fraction)
 void FMechanism::Fire(float Cooldown,bool Animate)
 {
     if(!Part.IsValid()) return;
+    // A missed sample at 20 Hz can separate adjacent cues by 100 ms.
+    if(Tune.Axis==5){
+        ArcSignal=1.f;
+        ArcHold=Animate?.11:0.;
+    }
     if(Tune.MatchCadence){
         ShotPeriod=Cooldown>0.f?Cooldown:.100f;
         CycleElapsed=0.;
@@ -117,6 +140,20 @@ void FMechanism::Fire(float Cooldown,bool Animate)
         Start=FMath::Fmod(Start+Tune.Stroke*Age*(2.-Age),360.);
     Active=true;
     Age=0;
+}
+
+FTransform FMechanism::ArcPose(int32 Piece,double Load)
+{
+    const bool Meter=Piece==Needle;
+    const double Side=Piece==Right?1.:-1.;
+    const FVector Pivot=Meter?FVector(-6.1,0.,-1.62):FVector(25.,Side*3.55,-1.41);
+    const FQuat Turn(Meter?FVector::ForwardVector:FVector::UpVector,
+        FMath::DegreesToRadians((Meter?64.:Side*3.)*FMath::Clamp(Load,0.,1.)));
+    // Use an actual half-turn around the bore line for the opposite stalk.
+    // A negative scale would flip the winding and the normal map.
+    const FQuat Rotate=Piece==Right?Turn*FQuat(FVector::ForwardVector,UE_DOUBLE_PI):Turn;
+    const FVector Authored=Piece==Right?FVector(25.,-3.55,-1.41):Pivot;
+    return FTransform(Rotate,Pivot-Rotate.RotateVector(Authored));
 }
 
 FTransform FMechanism::Pose(double Reload) const
@@ -140,6 +177,20 @@ FTransform FMechanism::Pose(double Reload) const
 float FMechanism::Advance(float Dt,double Reload,bool Enabled)
 {
     if(!Part.IsValid()) return 0.f;
+    if(Tune.Axis==5){
+        if(!Active && ArcSignal<=0.f) return 0.f;
+        const double Step=FMath::Max(0.f,Dt);
+        ArcSignal=FMath::Max(0.f,ArcSignal-float(Step)/.14f);
+        const double Driven=Enabled?FMath::Min(ArcHold,Step):0.;
+        ArcHold=Enabled?ArcHold-Driven:0.;
+        ArcLoad=Enabled?FMath::Max(0.,FMath::Min(1.,ArcLoad+Driven/.075)-(Step-Driven)/Tune.Period):0.;
+        Active=ArcLoad>0. || ArcHold>0.;
+        Part->SetRelativeTransform(ArcPose(Left,ArcLoad));
+        if(RightFork.IsValid()) RightFork->SetRelativeTransform(ArcPose(Right,ArcLoad));
+        if(Dial.IsValid()) Dial->SetRelativeTransform(ArcPose(Needle,ArcLoad));
+        if(auto* Led=Emitter.Get()) Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*DialLevel(FMath::Max(ArcSignal,float(ArcLoad))));
+        return float(ArcLoad);
+    }
     const bool Rack=Enabled && Reload>.725 && Reload<.895;
     const bool Moving=Active || Rack || Racking;
     if(!Moving && Charge>=1.f) return 0.f;

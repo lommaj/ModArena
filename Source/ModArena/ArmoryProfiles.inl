@@ -5,9 +5,9 @@ case EForm::Nova: return {1, 72.0, 0.195, FVector(0, 0, -1.04), FLinearColor(1.0
 case EForm::Flux: return {2, 90.0, 0.34, FVector(20.0, 0, -3.84), FLinearColor(0.01764f, 0.93869f, 0.83880f), false};
 case EForm::Comet: return {1, 60.0, 0.525, FVector(0, 0, -1.61), FLinearColor(1.00000f, 0.07619f, 0.02122f), false};
 case EForm::Vortex: return {0, 3.7, 0.53, FVector(0, 0, 0), FLinearColor(1.00000f, 0.19120f, 0.01764f), false};
-case EForm::Arc: return {1, 60.0, 0.17, FVector(0, 0, -1.41), FLinearColor(0.06125f, 0.71569f, 1.00000f), false};
+case EForm::Arc: return {5, 3., .17, FVector(25.,-3.55,-1.41), FLinearColor(1.f,.715f,.39f), false};
 case EForm::Prism: return {0, 5.0, 0.72, FVector(0, 0, 0), FLinearColor(0.05613f, 0.94731f, 1.00000f), false};
-case EForm::Eclipse: return {1, 45.0, 0.28, FVector(0, 0, -0.14), FLinearColor(0.03560f, 1.00000f, 0.39676f), false};
+case EForm::Eclipse: return {1, 45., .28, FVector(0,0,-.14), FLinearColor(.035f,.83f,1.f), false};
 case EForm::BFG10K: return {0, 5.5, 0.2, FVector(0, 0, 0), FLinearColor(0.02122f, 1.00000f, 0.14413f), false};
 case EForm::Beam: return {0, 6.0, 0.64, FVector(0, 0, 0), FLinearColor(0.34191f, 0.28315f, 1.00000f), false};
 case EForm::Frost: return {0, 3.8, 0.55, FVector(0, 0, 0), FLinearColor(0.16827f, 0.79130f, 1.00000f), false};

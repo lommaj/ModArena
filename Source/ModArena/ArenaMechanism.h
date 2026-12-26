@@ -13,7 +13,7 @@ struct FMechanism
 {
     struct FProfile
     {
-        int32 Axis=0; // 0 slide, 1/2/3 rotate around X/Y/Z, 4 jaw
+        int32 Axis=0; // 0 slide, 1/2/3 rotate around X/Y/Z, 4 jaw, 5 Arc fork
         double Stroke=0, Period=1;
         FVector Pivot=FVector::ZeroVector;
         FLinearColor Light=FLinearColor::White;
@@ -28,6 +28,12 @@ struct FMechanism
     void Bind(USceneComponent* Parent,ArenaCatalog::EForm Form);
     void Fire(float Cooldown=0.f,bool Animate=true);
     void Spin(float Dt,float Fraction);
+    static FTransform ArcPose(int32 Piece,double Load);
+    static float DialLevel(float Load){ return .24f+1.21f*Load; }
+    static constexpr int32 Left=0, Right=1, Needle=2;
+    TWeakObjectPtr<UStaticMeshComponent> RightFork, Dial;
+    double ArcHold=0., ArcLoad=0.;
+    float ArcSignal=0.f;
     double RotorAngle=0., RotorSpeed=0.;
     // Return normalized light pulse. Magazine motion is driven by the existing reload clock.
     float Advance(float Dt,double Reload=0,bool Enabled=true);

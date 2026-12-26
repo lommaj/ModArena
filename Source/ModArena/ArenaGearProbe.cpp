@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "ArenaMechanismProof.h"
 #include "Misc/PackageName.h"
 
 #if WITH_EDITOR
@@ -57,7 +58,7 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
             if(Camera && !Model->IsVisible()) continue;
             if(!Alive || !Model->IsVisible() || bool(Model->bOnlyOwnerSee)!=Camera || bool(Model->bOwnerNoSee)==Camera ||
                (!Camera && Model->GetAttachParent()!=Root) || Model->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
-               Path!=FString(TEXT("/Game/Pickups/Armory/Actions/"))+FPackageName::GetShortName(Catalog[Slot].Collector)+TEXT("_Action")) return false;
+               !ArenaMechanismProof::Complete(Model->GetAttachParent())) return false;
             if(Camera) ++ViewActions; else ++Actions;
             continue;
         }
@@ -76,7 +77,8 @@ static bool CheckHand(AArenaRunner* Pawn,UProceduralMeshComponent* Root,int32 Sl
            Path!=Catalog[Slot].Collector) return false;
         ++Collectors;
     }
-    if(Actions!=Collectors || ViewActions!=Cameras) return false;
+    const int32 MovingParts=Alive?ArenaActionCount(Catalog[Slot].Collector):0;
+    if(Actions!=Collectors*MovingParts || ViewActions!=Cameras*MovingParts) return false;
     if(Hands!=int32(Alive) || Collectors!=int32(Alive) || Cameras!=int32(Alive && (Watching || Pawn->IsLocallyControlled()))) return false;
     if(!Alive) return true;
     const FName Tag(*(FString(TEXT("ArenaForm."))+Catalog[Slot].Action));

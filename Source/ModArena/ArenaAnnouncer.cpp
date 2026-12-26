@@ -74,6 +74,9 @@ bool LoadClipPCM(const FString& ClipId, TArray<int16>& OutPCM, int32& OutSampleR
     }
 
     const FString Path = FPaths::ProjectContentDir() / TEXT("Audio/Announcer") / (Key + TEXT(".wav"));
+    // Medal variants can be absent in the current voice pack. Let the
+    // caller use its existing fallback without issuing a failed read.
+    if (!FPaths::FileExists(Path)) return false;
     TArray<uint8> Raw;
     FCachedClip Loaded;
     if (FFileHelper::LoadFileToArray(Raw, *Path) && ParseWavPCM(Raw, Loaded.PCM, Loaded.SampleRate))

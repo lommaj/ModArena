@@ -37,6 +37,10 @@ namespace ArenaIceCaptureProof { void Observe(AArenaRunner& Local,AArenaState& S
 #include "Misc/SecureHash.h"
 #include "Net/UnrealNetwork.h"
 
+#if WITH_EDITOR
+namespace ArenaReactionReel { void ObserveShot(AArenaRunner* Source,bool Heavy); }
+#endif
+
 bool FArenaRules::Load(const FString& Profile,FString* OutCommunityPin,FArenaCommunityPlan* OutPlan)
 {
     Resources=ArenaResources::FPolicy{};
@@ -465,6 +469,9 @@ void AArenaRunner::ServerPulse_Implementation(bool Heavy)
         if(!Heavy && !Salt->TrySpendAmmo()) return;
     }else if(!UArenaGear::Commit(this,Heavy)) return;
     LastAccepted=ArenaCadence::Deadline(Now,LastAccepted,UArenaGear::Delay(this,Heavy));
+#if WITH_EDITOR
+    ArenaReactionReel::ObserveShot(this,Heavy);
+#endif
     Mode->Pulse(this,Heavy);
 }
 

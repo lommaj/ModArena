@@ -14,6 +14,9 @@ import unreal as u
 CONTACTS = {
     'Pulse158': ((4, 0, -10.6), (23, 0, -5), (48.81, 0, -1.86)),
     'Glacier158': ((3, 0, -13.73), (22, 0, -12.26), (65.12, 0, -1.31)),
+    'Prism158': ((4, 0, -14.84), (18, 0, -13.37), (62.35, 0, -2.42)),
+    'Arc158': ((0, 0, -9.5), (14, 0, -10), (54.5, 0, -1.41)),
+    'Eclipse158': ((-3, 0, -8.5), (12, 0, -8), (46, 0, -0.14)),
 }
 
 
@@ -43,6 +46,8 @@ def read_rig(path, expected_id):
     if name == 'Pulse158':
         require(rig['ion'][0] == 1, 'Pulse uses Signal.r as the meter level')
     names = {f'SM_{name}', f'SM_{name}_Action'}
+    if name == 'Arc158':
+        names.add('SM_Arc158_Needle')
     for field in ('bounds', 'triangles'):
         require(isinstance(rig[field], dict) and set(rig[field]) == names, f'Invalid {field} keys, expected {names}')
     for label in names:
@@ -57,6 +62,14 @@ def read_rig(path, expected_id):
 
 
 def check_tip(label, front, muzzle):
+    # Arc discharges between two round electrode tips. Only a single
+    # stalk is authored. Its reflected partner is instantiated in game.
+    if label == 'SM_Arc158_Action':
+        require(abs(front - (muzzle + 1.54)) <= .05, f'Arc electrode edge at X={front} cm')
+        return
+    if label in ('SM_Arc158', 'SM_Arc158_Needle'):
+        require(front < muzzle, f'{label} extends past electrode center')
+        return
     # Allow FBX rounding, but no forward extension past the muzzle by either mesh.
     require(front <= muzzle + 0.05 and (label.endswith('_Action') or abs(front - muzzle) <= 0.05),
             f'{label} tip at X={front} cm, expected muzzle at X={muzzle} cm')
@@ -312,6 +325,8 @@ ion = instance(f'MI_AF_{rig_id}_Ion', parent, {}, dict(Metal=0.65, Rough=0.25),
                dict(Tint=(*rgb, 1), Signal=(*(v * pickup for v in rgb), 1)))
 meshes = {f'SM_{rig_id}': part('', {chassis: hero, 'Ion': ion}),
           f'SM_{rig_id}_Action': part('_Action', {chassis: hero})}
+if rig_id == 'Arc158':
+    meshes['SM_Arc158_Needle'] = part('_Needle', {chassis: hero})
 report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))
 if meter:
     report['meter'] = dict(parent=parent.get_name(), uv_channel=1, rows=7, pickup_signal=pickup)

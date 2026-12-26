@@ -350,6 +350,14 @@ class FRun final : public IAutomationLatentCommand
                 if(Shot()==FReadback::Ready){
                     Pixels.Center=At;
                     Pixels.Gauge=At;
+                    if(Entry.Form==ArenaCatalog::EForm::Eclipse){
+                        const auto Moon=View.TransformWorldToFirstPerson(Transform.TransformPosition(FVector(-11.93,-2.72,2.69)),false);
+                        if(!PC.ProjectWorldLocationToScreen(Moon,Pixels.Gauge)) return TEXT("unprojectable Eclipse inlay");
+                    }
+                    if(Entry.Form==ArenaCatalog::EForm::Arc){
+                        const auto Dial=View.TransformWorldToFirstPerson(Transform.TransformPosition(FVector(-6.1,0.,.2)),false);
+                        if(!PC.ProjectWorldLocationToScreen(Dial,Pixels.Gauge)) return TEXT("unprojectable Arc dial");
+                    }
                     // Sample each rail's visible charge bars, keeping clearance
                     // and movement checks centered on the unmodified receiver.
                     if(Sleeve || Entry.Form==ArenaCatalog::EForm::Beam){
@@ -418,8 +426,9 @@ class FRun final : public IAutomationLatentCommand
                 if(Populated) ++Surfaces;
             }
         }
-        if(Parts!=6+Supports+Arms || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
-           Arms!=int32(Sleeve) || Shells!=1 || Actions!=1 || Surfaces!=int32(!Sleeve) || Fill!=1) return TEXT("incomplete model");
+        if(Parts!=5+Actions+Supports+Arms || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
+           Arms!=int32(Sleeve) || Shells!=1 || Actions!=ArenaActionCount(Entry.Collector) ||
+           Surfaces!=int32(!Sleeve) || Fill!=1) return TEXT("incomplete model");
         if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
         return nullptr;
     }

@@ -221,8 +221,17 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Nova:    Out.Support={20.,-3.0,-5.4}; break;
         case EForm::Comet:   Out.Support={22.,-2.8,-5.2}; break;
         case EForm::Vortex:  Out.Support={25.,-3.2,-5.4}; Out.Offset.Z-=0.6; Out.Offset.X+=0.8; break;
-        case EForm::Arc:     Out.Support={21.,-2.8,-5.2}; break;
-        case EForm::Eclipse: Out.Support={20.,-3.0,-4.6}; break;
+        case EForm::Arc:
+            Out.Support={15.60,-.75,-11.55};
+            Out.Tilt={-.8,-6.2,13.};
+            Out.Offset={8.75,3.7+3.*Wide,-1.72+1.5*Wide};
+            break;
+        case EForm::Eclipse:
+            Out.Support={12.,-2.5,-7.6};
+            Out.Tilt={-1.,-21.5,-9.};
+            Out.Offset={13.,3.55+2.5*Wide,-2.1+Wide};
+            Out.Size=.86;
+            break;
         case EForm::BFG10K:  Out.Support={23.,-3.4,-5.4}; break;
         default: break;
         }
@@ -1384,11 +1393,19 @@ struct FArenaViewModel
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
             break;
         case EForm::Needle: case EForm::Nexus:
-        case EForm::Chorus: case EForm::Pulse: case EForm::Tide: case EForm::Arc:
-        case EForm::Eclipse: case EForm::Nova: case EForm::Loop: case EForm::Frost:
+        case EForm::Chorus: case EForm::Pulse: case EForm::Tide:
+        case EForm::Nova: case EForm::Loop: case EForm::Frost:
         case EForm::Surge: case EForm::Courier: case EForm::Mender: case EForm::Kite:
             PalmRef={-0.8,0.5,-12.6};
             BaseWrist={30.-1.4*Handling.Pressure,26.,-90.+2.4*Handling.Pressure};
+            break;
+        case EForm::Arc:
+            PalmRef={-.8,.5,-12.6};
+            BaseWrist={8.-1.4*Handling.Pressure,18.,-32.-.4*Handling.Pressure};
+            break;
+        case EForm::Eclipse:
+            PalmRef={.74,-1.32,-8.08};
+            BaseWrist={30.-1.4*Handling.Pressure,23.5,-54.+2.4*Handling.Pressure};
             break;
         default: break;
         }
@@ -1870,7 +1887,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // With Haste, two consecutive frames can each carry a fresh Pulse
     // discharge. Testing only the rising edge would lose the second stroke.
     const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):
-        (Entry.Form==EForm::Pulse && Trigger) || Flash>Model.PreviousFlash+.0001f);
+        ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc) && Trigger) || Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
         GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
@@ -1968,6 +1985,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 .24f*FMath::Clamp((Watched && Gear?Gear->RemoteFlashTime():Flash)/.085f,0.f,1.f);
             Level=FMath::Clamp(.96f*Glow+6.1f*MeterPulse,.95f,6.f);
         }
+        if(Model.Form==EForm::Arc){
+            // Preserve load feedback in reduced FX, even with the needle at rest.
+            const float Period=LocalPulsePeriod>0.f?LocalPulsePeriod:.05f;
+            const float Load=Watched && Gear?Gear->RemoteDial():
+                FMath::Clamp(NextPulse/Period,0.f,1.f);
+            Level=ArenaView::FMechanism::DialLevel(FMath::Max(ChamberPulse,Load));
+        }
         if(Model.Mechanism.Tune.Recharge){
             // Each model has a single Ion slot. A discharge empties the
             // gauge even if motion is disabled. The player's actual cooldown
@@ -1997,19 +2021,20 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // whereas the attached point light stays in world space. Place
             // Glacier's light behind the rendered heel, on its visible flank.
             const bool Glacier=Model.Form==EForm::Beam;
+            const bool Eclipse=Model.Form==EForm::Eclipse;
             FVector Lamp=Sleeve?FVector(-4,-18,15):FVector(-14,-9,14);
-            if(Glacier){
+            if(Glacier || Eclipse){
                 FMinimalViewInfo View;
                 View.Location=FVector::ZeroVector;
                 View.Rotation=FRotator::ZeroRotator;
                 View.FOV=Eyes->FieldOfView;
                 View.FirstPersonFOV=Eyes->FirstPersonFieldOfView;
                 View.FirstPersonScale=Eyes->FirstPersonScale;
-                const auto LocalLamp=Ready.TransformPosition(FVector(-29.,-16.,10.));
+                const auto LocalLamp=Ready.TransformPosition(Eclipse?FVector(-26.,-20.,13.):FVector(-29.,-16.,10.));
                 Lamp=Ready.InverseTransformPosition(View.TransformWorldToFirstPerson(LocalLamp,false));
             }
             Fill->SetRelativeLocation(Lamp);
-            const float Ambient=Sleeve?7.1f:Glacier?4.6f:(ArenaGun?1.35f+Spill*Energy:3.3f);
+            const float Ambient=Sleeve?7.1f:Glacier?4.6f:Eclipse?3.f+4.f*Energy:(ArenaGun?1.35f+Spill*Energy:3.3f);
             Fill->SetIntensity(Ambient+5.4f*ChamberPulse);
         }
     }

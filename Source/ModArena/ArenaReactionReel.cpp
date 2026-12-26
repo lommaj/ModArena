@@ -52,6 +52,10 @@ struct FReel
     double DeadAt=-1.,LostSince=-1.,ChoseAt=0.,NextKey=6.,NextZone=0.,LastFire=0.;
     int32 Zone=0,Key=0,Hits=0,Deaths=0,Subjects=0,Teleports=0;
     uint32 ArmedLife=MAX_uint32;
+    int32 FocusKey=0,Accepted=0,Stray=0;
+    TWeakObjectPtr<APlayerController> FocusController;
+    TWeakObjectPtr<AArenaRunner> FocusOwner;
+    bool Sustained=false;
     bool Held=false,Done=false,Snap=true;
     FVector CamAt=FVector::ZeroVector;
     double StandingHips=0.;
@@ -84,10 +88,41 @@ struct FReel
         return Bones[(Zone+Subjects)%UE_ARRAY_COUNT(Bones)];
     }
 
+    void ReleaseFocus()
+    {
+        if(!FocusKey || !Held) return;
+        if(auto* PC=FocusController.Get()) Press(*PC,EKeys::LeftMouseButton,false);
+        Held=false;
+    }
+
+    // Observe server acceptance, including misses. A watched wound can come
+    // from a bot or an earlier projectile and cannot establish who fired.
+    void OnShot(AArenaRunner* Source,bool Heavy)
+    {
+        if(!FocusKey || Done || !Camera.IsValid() || Source->GetWorld()!=Camera->GetWorld()) return;
+        const auto* PC=Source->GetWorld()->GetFirstPlayerController();
+        if(!PC || PC->GetPawn()!=Source) return;
+        const auto* Gear=Source->FindComponentByClass<UArenaGear>();
+        const int32 Slot=Gear?Gear->ConfirmedSlot():INDEX_NONE;
+        const int32 Display=Gear?Gear->DisplaySlot():INDEX_NONE;
+        const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
+            CaptureFrame>=0 && CaptureFrame<MaxFrames && Held && !Heavy &&
+            Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display;
+        ++Accepted;
+        if(!Valid) ++Stray;
+        UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
+            CaptureFrame,FocusKey,Slot,Display,Gear?Gear->InventoryLife():0u,int32(Held),int32(Heavy),int32(Valid));
+    }
+
     void Stop(const TCHAR* Why)
     {
         if(Done) return;
         Done=true;
+        ReleaseFocus();
+        if(FocusKey){
+            UE_LOG(LogTemp,Display,TEXT("REEL focusEnd key=%d accepted=%d stray=%d"),FocusKey,Accepted,Stray);
+            if(!Accepted || Stray) Why=TEXT("invalid focused fire");
+        }
         UE_LOG(LogTemp,Display,TEXT("REEL finish frames=%d hits=%d deaths=%d subjects=%d teleports=%d reason=%s"),
             Frame,Hits,Deaths,Subjects,Teleports,Why);
         if(Side){Side->Close();delete Side;Side=nullptr;}
@@ -99,6 +134,15 @@ struct FReel
         if(!FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Folder) || FPaths::IsRelative(Folder)) return false;
         int32 Seconds=45;
         FParse::Value(FCommandLine::Get(),TEXT("ReelSeconds="),Seconds);
+        FParse::Value(FCommandLine::Get(),TEXT("ReelWeaponKey="),FocusKey);
+        if(FocusKey<0 || FocusKey>ArenaCatalog::BaseSize) return false;
+        Sustained=FocusKey && FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"));
+        if(FocusKey){
+            const auto* State=World.GetGameState<AArenaState>();
+            if(!State || !State->bFromLobby || State->Playlist!="DM" || ArenaCatalog::Profile(State)!=TEXT("arena")) return false;
+            UE_LOG(LogTemp,Display,TEXT("REEL focus key=%d weapon=%s sustain=%d"),
+                FocusKey,ArenaCatalog::Base[FocusKey-1].Label,int32(Sustained));
+        }
         MaxFrames=FMath::Clamp(Seconds,5,240)*60;
         IFileManager::Get().MakeDirectory(*(Folder/TEXT("fp")),true);
         Side=IFileManager::Get().CreateFileWriter(*(Folder/TEXT("side.bgra")));
@@ -329,14 +373,18 @@ struct FReel
     {
         if(Done || !World || World->WorldType!=EWorldType::Game) return;
         CaptureFrame=INDEX_NONE;
+        // Let the last focused frame reach actor input, acceptance and render
+        // before finishing. The normal multiweapon reel keeps its timing.
+        if(FocusKey && (Frame>=MaxFrames || Stray)) return Stop(TEXT("complete"));
         auto* Mode=World->GetAuthGameMode<AArenaMode>();
         auto* State=World->GetGameState<AArenaState>();
         auto* PC=World->GetFirstPlayerController();
         auto* Hero=PC?Cast<AArenaRunner>(PC->GetPawn()):nullptr;
-        if(!Mode || !State || !State->Ready || !PC) return;
+        if(!Mode || !State || !State->Ready || !PC){ReleaseFocus();return;}
         if(!Camera.IsValid() && !Prepare(*World)) return Stop(TEXT("setup"));
         const bool Ice=State->FreezeGame();
         if(State->Warmup>0 || !Hero || Hero->Health<=0 || !Hero->Eyes){
+            ReleaseFocus();
             if(Ice && Held){Press(*PC,EKeys::LeftMouseButton,false);Held=false;}
             if(++Warm>60*90) Stop(TEXT("no live player"));
             return;
@@ -390,12 +438,26 @@ struct FReel
         }else LostSince=-1.;
 
         // Every weapon in the mode's catalog, granted each life.
+        if(FocusKey && (FocusController.Get()!=PC || FocusOwner.Get()!=Hero)){
+            ReleaseFocus();
+            FocusController=PC;
+            FocusOwner=Hero;
+            ArmedLife=MAX_uint32;
+        }
         if(auto* Gear=Hero->FindComponentByClass<UArenaGear>(); Gear && !Ice){
             if(Gear->InventoryLife()!=ArmedLife){
+                ReleaseFocus();
                 ArmedLife=Gear->InventoryLife();
+                if(FocusKey) NextKey=0.;
                 int32 Granted=0;
                 for(uint8 Slot=0;Slot<ArenaCatalog::MaxSlots;++Slot) Granted+=Gear->Grant(Slot)?1:0;
                 UE_LOG(LogTemp,Display,TEXT("REEL armed f=%d life=%u granted=%d"),Frame,ArmedLife,Granted);
+            }
+            // A normal empty Commit selects the starter. Use the existing
+            // fixture grant only when depleted and record each refill.
+            if(FocusKey && Gear->Charges(FocusKey-1)==0){
+                if(!Gear->Grant(FocusKey-1) || Gear->Charges(FocusKey-1)==0) return Stop(TEXT("focus unavailable"));
+                UE_LOG(LogTemp,Display,TEXT("REEL refill f=%d key=%d"),Frame,FocusKey);
             }
         };
 
@@ -427,28 +489,40 @@ struct FReel
             const bool Sighted=LostSince<0.;
             Fire=Sighted && Error<2.5 && (!Remains || Now-DeadAt<1.6) && Now-ChoseAt>.15;
         }
-        const bool Tap=Fire && (Frame%8)<4;
+        // The optional focused take still uses normal selection and trigger
+        // input. Never fire a different item during a swap or after respawn.
+        const auto* FocusGear=FocusKey?Hero->FindComponentByClass<UArenaGear>():nullptr;
+        const bool Selected=!FocusKey || (FocusGear && FocusGear->Local.Life==ArmedLife &&
+            FocusGear->Inventory.Selected==FocusKey-1 && FocusGear->ConfirmedSlot()==FocusKey-1 &&
+            FocusGear->DisplaySlot()==FocusKey-1);
+        const bool Tap=Selected && Fire && (Sustained || (Frame%8)<4);
         if(Tap!=Held){Held=Tap;Press(*PC,EKeys::LeftMouseButton,Held);}
-        if(!Ice && Now>=NextKey){
+        if(!Ice && Now>=NextKey && (!FocusKey || !Selected)){
             static const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,
                 EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero,EKeys::Hyphen,EKeys::Equals};
             const int32 Count=ArenaCatalog::IsCircuit(State)?12:9;
-            for(int32 Tries=0;Tries<Count;++Tries){
+            if(FocusKey) Key=FocusKey-1;
+            else for(int32 Tries=0;Tries<Count;++Tries){
                 Key=(Key+1)%Count;
                 const auto& R=ArenaCatalog::View(State,Key,ArenaCatalog::Kit(Hero));
                 if(FCString::Strcmp(R.Category,TEXT("melee")) && FCString::Strcmp(R.Category,TEXT("beacon"))) break;
             }
             Press(*PC,Keys[Key],true);
             Press(*PC,Keys[Key],false);
-            NextKey=Now+3.5;
+            NextKey=Now+(FocusKey?.5:3.5);
         }
         Sample(*Mode,*State,*Hero,Now);
         Frame3rd(*World,*Hero,Dt);
         if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("outstanding screenshot"));
         FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("fp/F%05d.png"),Frame),false,false);
-        if(++Frame>=MaxFrames) Stop(TEXT("complete"));
+        if(++Frame>=MaxFrames && !FocusKey) Stop(TEXT("complete"));
     }
 };
+
+void ObserveShot(AArenaRunner* Source,bool Heavy)
+{
+    if(ActiveReel) ActiveReel->OnShot(Source,Heavy);
+}
 
 void ObserveFreeze(AArenaRunner* Victim,AArenaRunner* Source)
 {

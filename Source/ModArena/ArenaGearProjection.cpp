@@ -5,6 +5,7 @@
 #include "ArenaCatalog.h"
 #include "ArenaGripPose.h"
 #include "ArenaMechanismProof.h"
+#include "ArenaMechanism.h"
 #include "ArenaViewFit.h"
 #include "ArenaViewModel.h"
 #include "Camera/CameraComponent.h"
@@ -123,15 +124,18 @@ struct FMargins
 };
 
 static bool CheckShell(const FStaticMeshLODResources& Receiver,const FStaticMeshLODResources& Action,
-                       const FMatrix& Clip,double Ratio,double Near,FMargins& Stats)
+                       const FMatrix& Clip,double Ratio,double Near,FMargins& Stats,
+                       const FStaticMeshLODResources* Dial=nullptr,double Load=0.)
 {
     int32 Inside=0,Total=0;
     double MinDepth=DBL_MAX,Right=1;
     FBox2D Bounds(ForceInit);
     bool ClearAim=true;
     // Count each equipped weapon once, including the separate working end.
-    for(const auto* Piece:{&Receiver,&Action}){
-        const auto& LOD=*Piece;
+    for(int32 Piece=0;Piece<(Dial?4:2);++Piece){
+        const auto& LOD=Piece==0?Receiver:(Piece==3?*Dial:Action);
+        const FMatrix PartClip=Dial && Piece>0?
+            ArenaView::FMechanism::ArcPose(Piece-1,Load).ToMatrixWithScale()*Clip:Clip;
         const auto& Points=LOD.VertexBuffers.PositionVertexBuffer;
         const int32 Count=int32(Points.GetNumVertices());
         const FIndexArrayView Faces=LOD.IndexBuffer.GetArrayView();
@@ -140,7 +144,7 @@ static bool CheckShell(const FStaticMeshLODResources& Receiver,const FStaticMesh
         // All coordinates below are fractions of viewport height, relative to center.
         constexpr double Clear=.025;
         for(int32 I=0;I<Count;++I){
-            const FVector4 P=Clip.TransformFVector4(FVector4(FVector(Points.VertexPosition(I)),1.));
+            const FVector4 P=PartClip.TransformFVector4(FVector4(FVector(Points.VertexPosition(I)),1.));
             if(!(P.W>0) || P.ContainsNaN()) return false;
             MinDepth=FMath::Min(MinDepth,P.W);
             const double X=.5*Ratio*P.X/P.W,Y=-.5*P.Y/P.W;
@@ -260,6 +264,12 @@ bool FArenaGearProjection::RunTest(const FString&)
     }
     TArray<UStaticMesh*> Assembly=Meshes;
     Assembly.Append(Actions);
+    UStaticMesh* Pointer=nullptr;
+    if(Meshes.ContainsByPredicate([](const UStaticMesh* M){return M->GetOutermost()->GetName()==ArenaArcStock;})){
+        Pointer=LoadObject<UStaticMesh>(nullptr,ArenaArcNeedle);
+        if(!TestNotNull(ArenaArcNeedle,Pointer)) return false;
+        Assembly.Add(Pointer);
+    }
     auto* Arm=LoadObject<UStaticMesh>(nullptr,ArenaView::LanceArmPath);
     if(!TestNotNull(ArenaView::LanceArmPath,Arm)) return false;
     Assembly.Add(Arm);
@@ -381,9 +391,14 @@ bool FArenaGearProjection::RunTest(const FString&)
             bool Contact=false;
             for(const USceneComponent* Child:Mount->GetAttachChildren()){
                 if(Child!=Glove && Child->IsA<UPoseableMeshComponent>() && Child->IsVisible()){
-                    // FORGE-6 uses per-weapon palm-cup offsets within ~3.0 cm of (-1,0,-14.8).
-                    const FVector LegacyAnchor=Child->GetRelativeTransform().TransformPosition(FVector(-1,0,-14.8));
-                    Contact=LegacyAnchor.Equals(Frame.Support,3.2);
+                    // Inspect calibrated glove points on the fitted palms. The
+                    // imported left glove mirrors the authored Y coordinate.
+                    const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
+                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc;
+                    const FVector Palm=Plasma?FVector(.74,1.32,-8.08):
+                        Fork?FVector(-.8,-.5,-12.6):FVector(-1,0,-14.8);
+                    const FVector ContactPoint=Child->GetRelativeTransform().TransformPosition(Palm);
+                    Contact=ContactPoint.Equals(Frame.Support,(Plasma || Fork)?.05:3.2);
                 }
             }
             if(!Contact){AddError(FString::Printf(TEXT("Missing support contact %s"),Entry->Label));return false;}
@@ -566,8 +581,23 @@ bool FArenaGearProjection::RunTest(const FString&)
                     if(Inside<MinGlove){MinGlove=Inside;MinHand=Items[K]->Label;HandVertices=GripPoints.GetNumVertices();}
                     if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures<=3)
                         AddError(FString::Printf(TEXT("Core outside usable area %s %dx%d %.0f %s"),Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name));
-                    if(!CheckShell(Mesh->GetRenderData()->LODResources[0],Actions[K]->GetRenderData()->LODResources[0],
-                                   Clip,Ratio,Near,Stats) && ++ShellFailures<=6)
+                    const auto* Meter=Pointer && Items[K]->Form==ArenaCatalog::EForm::Arc?
+                        &Pointer->GetRenderData()->LODResources[0]:nullptr;
+                    const auto& Receiver=Mesh->GetRenderData()->LODResources[0];
+                    const auto& Action=Actions[K]->GetRenderData()->LODResources[0];
+                    if(Meter){
+                        // Check both moving tips and pointer throughout travel,
+                        // without counting extra poses as catalog entries.
+                        for(double Load:{.5,1.}){
+                            FMargins Moving;
+                            if(!CheckShell(Receiver,Action,Clip,Ratio,Near,Moving,Meter,Load) && ++ShellFailures<=6)
+                                AddError(FString::Printf(TEXT("Arc moving parts %.2f %dx%d %.0f %s"),Load,Size.X,Size.Y,Fov,*Pose.Name));
+                            Stats.Nearest=FMath::Min(Stats.Nearest,Moving.Nearest);
+                            Stats.Visible=FMath::Min(Stats.Visible,Moving.Visible);
+                            Stats.Right=FMath::Min(Stats.Right,Moving.Right);
+                        }
+                    }
+                    if(!CheckShell(Receiver,Action,Clip,Ratio,Near,Stats,Meter) && ++ShellFailures<=6)
                         AddError(FString::Printf(TEXT("Shell framing or reticle %s %dx%d %.0f %s"),*Mesh->GetName(),Size.X,Size.Y,Fov,*Pose.Name));
                 }
             }

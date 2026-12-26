@@ -206,7 +206,7 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool FireAlt=FArenaHeldFlash::IsBullet(Row->Form,Alternate) ||
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
     const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
-    const bool Present=Animate || Rail || Carbine;
+    const bool Present=Animate || Rail || Carbine || Row->Form==ArenaCatalog::EForm::Arc;
     auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter){
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.

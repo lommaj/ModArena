@@ -76,6 +76,7 @@ public:
     uint32 ShotSequence() const { return PresentedShots; }
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     float RemoteFlashTime() const { return HeldFlash.Remaining; }
+    float RemoteDial() const { return HeldAction.ArcSignal; }
     float RemoteCharge() const { return HeldAction.Charge; }
     float RemoteShotPeriod() const { return HeldAction.ShotPeriod; }
     uint8 ConfirmedSlot() const {return Equipped;}

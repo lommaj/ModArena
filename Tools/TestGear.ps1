@@ -48,7 +48,7 @@ if($Circuit){
     $meshes='Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown'
     $actions='duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'
 }else{
-    $meshes='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse'
+    $meshes='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc158','Prism','Eclipse158'
     $actions='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
 }
 $project=Split-Path $PSScriptRoot -Parent

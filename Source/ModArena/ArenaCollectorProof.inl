@@ -44,7 +44,8 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
     // Assert the exact authored slot family, including the original material.
     using ArenaCatalog::EForm;
     const bool Baked=Row.Form==EForm::Pulse || Row.Form==EForm::BFG10K || Row.Form==EForm::Bloom || Row.Form==EForm::Knot ||
-        Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve;
+        Row.Form==EForm::Prism || Row.Form==EForm::Wrench || Row.Form==EForm::Beam || Row.Form==EForm::Sleeve ||
+        Row.Form==EForm::Arc || Row.Form==EForm::Eclipse;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);
     if(Baked && MatCount!=2) return false;
@@ -70,7 +71,7 @@ static bool WorldPart(UProceduralMeshComponent* Root,USkeletalMeshComponent* Rig
             ++Actions;
         }else ++CollectorChildren;
     }
-    if(Actions!=int32(!Missing)) return false;
+    if(Actions!=(Missing?0:ArenaActionCount(Row.Collector))) return false;
     if(CollectorChildren!=(Missing?0:1)) return false;
     if(Missing) return true;
     auto* Shell=Cast<UStaticMeshComponent>(Root->GetChildComponent(0));

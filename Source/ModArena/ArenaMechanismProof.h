@@ -10,7 +10,7 @@ namespace ArenaMechanismProof
 inline bool Complete(const USceneComponent* Parent)
 {
     if(!IsValid(Parent)) return false;
-    const UStaticMeshComponent *Stock=nullptr,*Action=nullptr;
+    const UStaticMeshComponent *Stock=nullptr,*Action=nullptr,*Opposite=nullptr,*Dial=nullptr;
     for(const USceneComponent* Child:Parent->GetAttachChildren()){
         const auto* Mesh=Cast<UStaticMeshComponent>(Child);
         if(!Mesh) continue;
@@ -18,16 +18,26 @@ inline bool Complete(const USceneComponent* Parent)
             if(Stock) return false;
             Stock=Mesh;
         }else if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))){
-            if(Action) return false;
-            Action=Mesh;
+            const bool Fork=Mesh->ComponentHasTag(TEXT("ArenaRightFork"));
+            const bool Meter=Mesh->ComponentHasTag(TEXT("ArenaDial"));
+            if(Fork && Meter) return false;
+            auto& Dest=Fork?Opposite:(Meter?Dial:Action);
+            if(Dest) return false;
+            Dest=Mesh;
         }
     }
-    if(!IsValid(Action) || !IsValid(Stock) || !Action->IsRegistered() || !Stock->IsRegistered() ||
-       !Action->GetStaticMesh() || !Stock->GetStaticMesh() || Action->IsVisible()!=Stock->IsVisible() ||
-       Action->bOnlyOwnerSee!=Stock->bOnlyOwnerSee || Action->bOwnerNoSee!=Stock->bOwnerNoSee ||
-       Action->GetGenerateOverlapEvents() || Action->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
-       Action->CanEverAffectNavigation() || !Action->GetRelativeTransform().IsValid()) return false;
-    return Action->GetStaticMesh()->GetOutermost()->GetName()==
-        ArenaActionPath(Stock->GetStaticMesh()->GetName());
+    if(!IsValid(Stock) || !Stock->IsRegistered() || !Stock->GetStaticMesh()) return false;
+    auto Matches=[&](const UStaticMeshComponent* Part,const FString& Expected){
+        return IsValid(Part) && Part->IsRegistered() && Part->GetStaticMesh() &&
+            Part->GetStaticMesh()->GetOutermost()->GetName()==Expected && Part->IsVisible()==Stock->IsVisible() &&
+            Part->bHiddenInGame==Stock->bHiddenInGame &&
+            Part->bOnlyOwnerSee==Stock->bOnlyOwnerSee && Part->bOwnerNoSee==Stock->bOwnerNoSee &&
+            !Part->GetGenerateOverlapEvents() && Part->GetCollisionEnabled()==ECollisionEnabled::NoCollision &&
+            !Part->CanEverAffectNavigation() && Part->GetRelativeTransform().IsValid();
+    };
+    const FString Path=ArenaActionPath(Stock->GetStaticMesh()->GetName());
+    if(!Matches(Action,Path)) return false;
+    if(Stock->GetStaticMesh()->GetOutermost()->GetName()!=ArenaArcStock) return !Opposite && !Dial;
+    return Matches(Opposite,Path) && Matches(Dial,ArenaArcNeedle);
 }
 }

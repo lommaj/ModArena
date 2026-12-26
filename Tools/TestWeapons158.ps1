@@ -72,7 +72,7 @@ foreach ($array in $arrays) {
             'pulse' { 'Pulse' }
             'glacier' { 'Glacier' }
             'lance' { 'Lance' }
-            default { $stock -creplace '^SM_(Crew_)?','' }
+            default { $stock -creplace '^SM_(Crew_)?','' -creplace '158$','' }
         }
         $design = "$title ($alias)"
         $batch = if ($pack -ceq 'Base' -and $id -ceq 'pulse') { 1 } else { $catalogBatches[$pack] }
@@ -91,6 +91,12 @@ $view = Get-Content "$source/ArenaViewModel.h" -Raw
 $arm = [regex]::Match($view,'LanceArmPath\s*=\s*TEXT\("(/Game/[^"]+)"\)').Groups[1].Value
 if ($arm -cne '/Game/Pickups/Armory/Actions/SM_LanceSleeve_Arm') { throw 'Review the Lance first-person arm path' }
 Test-WeaponPackage $arm
+$arc = Get-Content "$source/ArenaActionPath.h" -Raw
+if(!$packages.Contains('/Game/Pickups/Armory/SM_Arc158') -or
+   !$arc.Contains('ArenaArcNeedle=TEXT("/Game/Pickups/Armory/Actions/SM_Arc158_Needle")')){
+    throw 'Review the Arc receiver and dial assembly'
+}
+Test-WeaponPackage '/Game/Pickups/Armory/Actions/SM_Arc158_Needle'
 
 $shared = [regex]::Matches($catalog,'if\(Sub==\d+\) return (Base|Salt)\[(\d+)\];')
 if ($shared.Count -ne 2) { throw 'Review Relay secondary weapon lookup' }
@@ -142,7 +148,7 @@ $art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw
 $projectiles = [regex]::Matches($art,'/Game/Projectiles/SM_Proj_\w+')
 if ($projectiles.Count -ne 5) { throw 'Review authored projectile models' }
 foreach ($projectile in $projectiles) { Test-WeaponPackage $projectile.Value }
-if ($packages.Count -ne 140) { throw 'Review expected 140 distinct Unreal packages' }
+if ($packages.Count -ne 141) { throw 'Review expected 141 distinct Unreal packages including the Arc needle' }
 
 # Check the bundled overrides against the release slot order. These fixtures do
 # not add new weapon meshes. Changes require a review of the plan's mappings.

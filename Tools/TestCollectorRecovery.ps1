@@ -55,7 +55,7 @@ if($text -match 'LogTemp: Error:|LogAutomationController: Error:|Fatal error:|En
 }
 # Keep these explicit so changing a catalog row requires independent review.
 $expected=foreach($group in @(
-    'arena pulse=Pulse158 fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc focus=Prism field=Eclipse bfg10k=BFG10K',
+    'arena pulse=Pulse158 fan=Tide burst=Nova orbit=Flux bounce=Comet splash=Vortex channel=Arc158 focus=Prism field=Eclipse158 bfg10k=BFG10K',
     'circuit duet=Duet loop=Loop vault=Vault chorus=Chorus needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp crown=Crown impacthammer=ImpactHammer minigun=Minigun translocator=Translocator',
     'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Glacier158','surge surge=Surge',
     'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Crew_Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol',

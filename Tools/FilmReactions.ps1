@@ -11,9 +11,13 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [switch]$KeepFrames,
+    [ValidateRange(0,10)][int]$WeaponKey=0,
+    [switch]$Sustain,
     [double]$Exposure=1.6
 )
 $ErrorActionPreference='Stop'
+if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'ArenaDM')){throw 'WeaponKey requires ArenaDM alone'}
+if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
 $root=Split-Path -Parent $PSScriptRoot
 $urls=@{
     ArenaDM ='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=DM?Front=Match?Profile=Foundry?TimeLimit=0'
@@ -24,6 +28,32 @@ $urls=@{
     Relay   ='/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Front=Match?TimeLimit=0'
     Salt    ='/Script/ModArena.SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Front=Match?Profile=Foundry'
 }
+# Zero on the keyboard selects BFG10K only in arenas with its pickup.
+if($WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
+
+function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous){
+    $label=@('PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE','BFG10K')[$Key-1]
+    $start=@(Select-String -LiteralPath $Log -Pattern 'REEL focus ')
+    $end=@(Select-String -LiteralPath $Log -Pattern 'REEL focusEnd ')
+    $shots=@(Select-String -LiteralPath $Log -Pattern 'REEL shot ')
+    if($start.Count -ne 1 -or $start[0].Line -cnotmatch "REEL focus key=$Key weapon=$label sustain=$([int]$Continuous)\s*$" -or
+       $end.Count -ne 1 -or !$shots.Count -or $end[0].Line -cnotmatch "REEL focusEnd key=$Key accepted=$($shots.Count) stray=0\s*$"){
+        throw "Missing or inconsistent accepted $label shot evidence in $Log"
+    }
+    $slot=$Key-1
+    $previous=-1
+    foreach($shot in $shots){
+        if($shot.LineNumber -le $start[0].LineNumber -or $shot.LineNumber -ge $end[0].LineNumber -or
+           $shot.Line -cnotmatch "REEL shot f=(\d+) key=$Key slot=$slot display=$slot life=\d+ held=1 heavy=0 valid=1\s*$"){
+            throw "Unexpected fire in $Log at line $($shot.LineNumber)"
+        }
+        $frame=[int]$Matches[1]
+        if($frame -le $previous -or $frame -ge $Count){throw "Invalid shot frame $frame in $Log"}
+        $previous=$frame
+    }
+    Write-Verbose "$label accepted shots $($shots.Count)"
+}
+
 function Invoke-ReelEncode([string]$OutputPath,[string[]]$Sources,[int]$Count){
     & $FFmpeg -n -nostdin -hide_banner -loglevel error -xerror @Sources -frames:v $Count -c:v h264_nvenc -preset p5 -cq 19 -b:v 0 -pix_fmt yuv420p $OutputPath
     if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $OutputPath -PathType Leaf)){
@@ -48,6 +78,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $frames=[int]$Matches[1]
     $hits=[int]$Matches[2]
     $deaths=[int]$Matches[3]
+    if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent}
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
     $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')
@@ -90,6 +121,8 @@ foreach($mode in $Modes){
         '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-FixedSeed',"-ReactionReel=$dir","-ReelSeconds=$Seconds","-ReelExposure=$Exposure",
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
+    if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
+    if($Sustain){$argv+='-ReelSustain'}
     $env:UE_SKIP_UBT_SDK_SETUP='1'
     $proc=Start-Process -FilePath "$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" -ArgumentList ($argv|ForEach-Object{'"{0}"' -f $_}) -WorkingDirectory $root -WindowStyle Hidden -PassThru
     if(!$proc.WaitForExit(1000*60*25)){ $proc.Kill(); throw "TIMEOUT $mode in $dir" }

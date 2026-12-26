@@ -234,6 +234,9 @@ FVector MeasureWeaponGrip(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
 FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form)
 {
     if (!Mesh) return FVector::ZeroVector;
+    // Keep the thumb clear of the control housing without moving world sockets.
+    if (Form==ArenaCatalog::EForm::Eclipse) return FVector(-4.85,-1.55,3.65);
+    if (Form==ArenaCatalog::EForm::Arc) return FVector(0.,-1.4,2.8);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
     // with index_03 trigger tip at (+5.62, +0.78, -12.52).

@@ -28,7 +28,7 @@ namespace ArenaLoadoutProof
 constexpr int32 Count=ArenaCatalog::Size;
 const TCHAR* const Meshes[Count]={
     TEXT("SM_Pulse158"),TEXT("SM_Tide"),TEXT("SM_Nova"),TEXT("SM_Flux"),TEXT("SM_Comet"),
-    TEXT("SM_Vortex"),TEXT("SM_Arc"),TEXT("SM_Prism"),TEXT("SM_Eclipse")
+    TEXT("SM_Vortex"),TEXT("SM_Arc158"),TEXT("SM_Prism"),TEXT("SM_Eclipse158")
 };
 
 const TCHAR* Model(const AArenaState* State,int32 Slot)
@@ -54,7 +54,8 @@ bool HasModel(AArenaRunner* P,const UArenaGear* Gear,int32 Slot)
            Part->GetStaticMesh()->GetName()!=Model(P->GetWorld()->GetGameState<AArenaState>(),Slot)) return false;
         ++Receivers;
     }
-    return Receivers==1 && Actions==1;
+    const FString Body=Model(P->GetWorld()->GetGameState<AArenaState>(),Slot);
+    return Receivers==1 && Actions==ArenaActionCount(TEXT("/Game/Pickups/Armory/")+Body);
 }
 
 bool FloorModel(AArenaState& S,int32 Slot,bool Available)
