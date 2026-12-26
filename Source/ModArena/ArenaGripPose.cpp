@@ -263,7 +263,8 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot || Form==ArenaCatalog::EForm::Wrench)
         return FVector(0.,0.,-5.) - ToolRotation(Form==ArenaCatalog::EForm::Wrench).RotateVector(FVector(1.415,1.11,-14.55));
-    if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault) return FVector(.85,-1.35,3.3);
+    if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault ||
+        Form==ArenaCatalog::EForm::Warden) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
     // with index_03 trigger tip at (+5.62, +0.78, -12.52).
@@ -635,7 +636,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // Tune palm-cup openness to the forend width (shotgun pump / heavy launcher slightly wider than SMG/rifle rail).
     using ArenaCatalog::EForm;
     const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom ||
-        Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
+        Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
     const bool bCloseGrip = bInjector || Form == EForm::Mender || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
@@ -688,6 +689,16 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 1.f, -16.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 30.f));
     SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 18.f));
+    if (Form == EForm::Warden && bLeftHand)
+    {
+        // Close the last two fingers around the tapered forward post.
+        SetDelta(8, FVector::UpVector, 3.85f * .68f);
+        SetDelta(9, FVector::UpVector, 3.85f * .96f);
+        SetDelta(10, FVector::UpVector, 3.85f * .68f);
+        SetDelta(11, FVector::UpVector, 9.f * .66f);
+        SetDelta(12, FVector::UpVector, 9.f * .90f);
+        SetDelta(13, FVector::UpVector, 9.f * .62f);
+    }
 
     TArray<FTransform> PosedCS;
     PosedCS.SetNumUninitialized(TotalBones);

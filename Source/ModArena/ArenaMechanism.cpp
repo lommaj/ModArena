@@ -13,6 +13,8 @@ static constexpr float PulseIdle=2.1f, PulsePeak=6.f;
 
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
+    // The Warden carousel advances one pocket for either projectile.
+    if(Form==EForm::Warden) return {1,60.,.52,FVector(0,0,-.38),FLinearColor(.035f,.8f,1.f),false};
     if(Form==EForm::Pulse) return {0,2.2,.105,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false,false,true};
     // Independent Glacier display. Keep the old travel and return timing.
     if(Form==EForm::Beam) return {0,6.,.64,FVector::ZeroVector,FLinearColor(.045f,.72f,1.f),false,true};
@@ -127,7 +129,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     }
     // These displays only consume the owner's utility state in the view model.
     // World meshes retain their authored symbol through firing and reloading.
-    if(Form==EForm::Chime || Form==EForm::Veil || Form==EForm::Wrench ||
+    if(Form==EForm::Chime || Form==EForm::Veil || Form==EForm::Wrench || Form==EForm::Warden ||
         (Form==EForm::Mender && Parent->ComponentHasTag(TEXT("ArenaForm.injector")))) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(LowerBank.IsValid()) SyncBanks(0.f);

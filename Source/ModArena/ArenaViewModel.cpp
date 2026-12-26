@@ -33,6 +33,11 @@ using ArenaCatalog::EForm;
 enum ECoat { Rubber, Graphite, Titanium, Porcelain, Signal, Flux, Glass, Count };
 
 // Owner feedback follows the confirmed result, independently of wrist motion.
+static FLinearColor ShieldSectors(float Fraction)
+{
+    return {12.f*FMath::Clamp(Fraction,0.f,1.f),0.f,0.f,1.f};
+}
+
 static FLinearColor ToolDisplay(bool Injector,Relay::EToolOutcome Outcome,float Pulse,bool Still)
 {
     using E=Relay::EToolOutcome;
@@ -394,12 +399,18 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         case EForm::Frost:        Out.Support={23.,-2.2,-3.6}; break;
         case EForm::Surge:        Out.Support={23.,-2.2,-3.6}; break;
         case EForm::Courier:      Out.Support={22.,-2.2,-3.4}; break;
-        case EForm::Warden:
-            // Keep the long rear pad ahead of the near plane during recoil.
+        case EForm::Warden:{
+            // Fixed front pad. Clear the reticle with the broad outer ring
+            // while keeping the shield and timing stripe above the HUD.
+            const double Tuck=1.-Wide;
             Out.Depth=.317f;
-            Out.Offset.Y=-1.35*(1.-Wide);
-            Out.Support={22.,-3.2,-4.6};
+            Out.Lens=74.f;
+            Out.Size=1.-.03*Tuck;
+            Out.Offset={6.8,8.2-5.4*Tuck,-.47-1.58*Tuck};
+            Out.Tilt={-7.4+1.2*Tuck,-9.2+3.65*Tuck,13.};
+            Out.Support={19.6,-.77,-10.65};
             break;
+        }
         case EForm::Mender:{
             // Keep both feeding tabs above the glove. The Injector returns separately above.
             const double Tuck=1.-Wide;
@@ -1440,6 +1451,14 @@ struct FArenaViewModel
     double LastPressure=0.;
     FVector BarrelTip=FVector::ZeroVector;
 
+    static bool TacticalGlove(ArenaView::EForm Item)
+    {
+        using ArenaView::EForm;
+        return Item==EForm::Spark || Item==EForm::Wave || Item==EForm::SaltPrism ||
+            Item==EForm::Fold || Item==EForm::Skip || Item==EForm::Chime ||
+            Item==EForm::Reach || Item==EForm::M4A1S || Item==EForm::Veil || Item==EForm::Deagle || Item==EForm::Knot;
+    }
+
     void UpdateGrip(float Flash,bool Stable,bool Reduced)
     {
         UpdateGrip(Flash,1.f,0.f,0.f,0.f,Stable,Reduced,-1,false);
@@ -1455,10 +1474,7 @@ struct FArenaViewModel
             LastGripForm=Form;
             // Mute the bright sci-fi wristwatch/LED signal bars on Modern Strike firearms
             // so realistic walnut/steel CS guns aren't flanked by glowing neon bracelets.
-            const bool bModernStrike=(Form==EForm::Spark || Form==EForm::Wave || Form==EForm::SaltPrism ||
-                Form==EForm::Fold || Form==EForm::Skip || Form==EForm::Chime ||
-                Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::Knot);
-            if(bModernStrike){
+            if(TacticalGlove(Form)){
                 const FLinearColor TacticalMatte(.055f,.062f,.068f,1.f);
                 GripSignal->SetVectorParameterValue(TEXT("Tint"),TacticalMatte);
                 GripSignal->SetVectorParameterValue(TEXT("Signal"),FLinearColor(.012f,.014f,.016f,1.f));
@@ -1534,6 +1550,7 @@ struct FArenaViewModel
     TWeakObjectPtr<UPoseableMeshComponent> Support;
     FArenaGripBoneCache SupportBones;
     bool bSupportIsLeft=false;
+    bool bTacticalSupport=false;
     ArenaView::EForm InsertForm=ArenaView::EForm::Count;
     ArenaView::EForm SupportForm=ArenaView::EForm::Count;
     float LastSupportPressure=-1.f;
@@ -1583,6 +1600,30 @@ struct FArenaViewModel
             Mount(Hand);
             Support=Hand;
             SupportForm=EForm::Count;
+            bTacticalSupport=false;
+        }
+        // Keep the cloth, binding and palm in the same value range as the
+        // trigger glove when the reload brings the whole sleeve into view.
+        const bool Tactical=bSupportIsLeft && TacticalGlove(Form);
+        if(Tactical!=bTacticalSupport){
+            bTacticalSupport=Tactical;
+            auto Finish=[this,Tactical](FName Name,FLinearColor Tint,float Rough,float Metal){
+                const int32 Slot=Support->GetMaterialIndex(Name);
+                if(Slot==INDEX_NONE) return;
+                if(!Tactical){
+                    Support->SetMaterial(Slot,nullptr);
+                    return;
+                }
+                if(auto* Surface=Support->CreateDynamicMaterialInstance(Slot)){
+                    Surface->SetVectorParameterValue(TEXT("Tint"),Tint);
+                    Surface->SetScalarParameterValue(TEXT("Rough"),Rough);
+                    Surface->SetScalarParameterValue(TEXT("Metal"),Metal);
+                }
+            };
+            Finish(TEXT("Binding"),{.026f,.032f,.04f},.76f,.035f);
+            Finish(TEXT("Leather"),{.024f,.034f,.045f},.79f,.06f);
+            Finish(TEXT("Woven"),{.022f,.03f,.038f},.79f,.03f);
+            Finish(TEXT("Titanium"),{.07f,.09f,.11f},.62f,.36f);
         }
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
         const bool bMender=Form==EForm::Mender && !bInjector;
@@ -1650,7 +1691,7 @@ struct FArenaViewModel
             PalmRef={0.,0.,-12.6};
             BaseWrist={.342-1.4*Handling.Pressure,71.841,-61.859+2.4*Handling.Pressure};
             break;
-        case EForm::Vortex: case EForm::ImpactHammer: case EForm::Vault:
+        case EForm::Vortex: case EForm::ImpactHammer: case EForm::Vault: case EForm::Warden:
             PalmRef={-.8,.5,-12.6};
             BaseWrist={5.74-1.4*Handling.Pressure,11.55+.03*Handling.Pressure,-33.29-.4*Handling.Pressure};
             break;
@@ -1664,7 +1705,7 @@ struct FArenaViewModel
             break;
         case EForm::Beam:
         case EForm::Bloom:
-        case EForm::Crown: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
+        case EForm::Crown: case EForm::Anchor: case EForm::Weaver:
         case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
@@ -1698,7 +1739,7 @@ struct FArenaViewModel
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
             (bInjector || bMender || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
-            Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
+            (Form==EForm::Wisp || Form==EForm::Warden)?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
         FVector PalmTarget=Pose.Palm;
         if(Form==EForm::Veil || Form==EForm::Deagle){
@@ -2299,7 +2340,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // palm onto the moving magazine or pump. ADS, bob and recoil move both.
     if(!Frame.Support.IsZero()){
         FVector ForeEnd=Frame.Support;
-        if((Entry.Form==EForm::Tide || Entry.Form==EForm::Fold || Entry.Form==EForm::Warden) &&
+        if((Entry.Form==EForm::Tide || Entry.Form==EForm::Fold) &&
            Model.Mechanism.Part.IsValid())
             ForeEnd+=Model.Mechanism.Part->GetRelativeLocation();
         if((Entry.Form==EForm::Chime || Entry.Form==EForm::Skip || Entry.Form==EForm::Reach || Entry.Form==EForm::M4A1S) && SaltViewer && SupportRelease>0.f)
@@ -2462,6 +2503,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
 #endif
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),
                 ArenaView::ToolDisplay(Model.Form==EForm::Mender,Outcome,Pulse,!FullMotion));
+        }
+        else if(Model.Form==EForm::Warden){
+            // The team barrier cooldown is private. Match the HUD clock.
+            const float BarrierCharge=Field && Viewer==this && Field->RelayRole==Relay::Warden?
+                Field->SupportFraction(State->Elapsed):.25f;
+            Model.Trim->SetVectorParameterValue(TEXT("Signal"),ArenaView::ShieldSectors(BarrierCharge));
         }
         else if(Model.Form==EForm::RailPistol){
             const float Aid=Field && Viewer==this?Field->RailSupportPulse(State->GetServerWorldTimeSeconds()):0.f;
@@ -2819,6 +2866,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaToolLightTest,"ModArena.Gear.RelayTools",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaToolLightTest::RunTest(const FString&)
 {
+    TestEqual(TEXT("Barrier just spent"),ArenaView::ShieldSectors(-.1f).R,0.f);
+    TestEqual(TEXT("Half barrier cooldown"),ArenaView::ShieldSectors(.5f).R,6.f);
+    TestEqual(TEXT("All twelve segments lit"),ArenaView::ShieldSectors(1.1f).R,12.f);
+    ArenaView::FMechanism Warden;
+    Warden.Tune=ArenaView::FMechanism::Profile(ArenaCatalog::EForm::Warden);
+    Warden.Age=1.;
+    const FVector Rim(24.,0.,5.62);
+    TestTrue(TEXT("One carousel step about the fixed bore"),
+        Warden.Pose(0.).TransformPosition(Rim).Equals(FVector(24.,-5.196152,2.62),.001));
     using E=Relay::EToolOutcome;
     for(bool Still:{false,true}){
         const auto Accent=ArenaView::FMechanism::Profile(ArenaCatalog::EForm::RailPistol).Light;

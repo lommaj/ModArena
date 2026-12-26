@@ -23,7 +23,7 @@ namespace RelayRolesProof
 struct FItem { const TCHAR* Action; const TCHAR* Path; };
 static constexpr FItem Items[]={
     {TEXT("swift"),TEXT("/Game/Pickups/Armory/SM_Swift")},
-    {TEXT("bastion"),TEXT("/Game/Pickups/Armory/SM_Bastion")},
+    {TEXT("bastion"),TEXT("/Game/Pickups/Armory/SM_Bastion158")},
     {TEXT("mender"),TEXT("/Game/Pickups/Armory/SM_Mender158")},
     {TEXT("anchor"),TEXT("/Game/Pickups/Armory/SM_Anchor")},
     {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite")},

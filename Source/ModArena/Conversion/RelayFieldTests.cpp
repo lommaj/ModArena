@@ -324,9 +324,14 @@ bool FRelayToolOutcomesTest::RunTest(const FString&)
     Patient->RelayRole=Relay::Courier;
     Patient->ReadyAt=State->Elapsed+8.f;
     Mode->Support(Owner);
-    TestTrue(TEXT("Actual shield and recharge light only the owner's rail cell"),
-        Owner->Barrier==25 && Owner->ReadyAt==State->Elapsed+Relay::Cooldown &&
-        Patient->ReadyAt==State->Elapsed+5.f && Patient->RailSupportPulse(CastTime)==0.f &&
+    // The Engineer is also a recipient when the personal shield needs filling.
+    // The existing recharge then shortens the newly started cooldown by 3 s.
+    TestEqual(TEXT("Actual personal shield"),int32(Owner->Barrier),25);
+    TestEqual(TEXT("Personal shield duration"),Owner->BarrierUntil,State->Elapsed+5.f);
+    TestEqual(TEXT("Self included in recharge"),Owner->ReadyAt,State->Elapsed+Relay::Cooldown-3.f);
+    TestEqual(TEXT("Teammate recharge"),Patient->ReadyAt,State->Elapsed+5.f);
+    TestEqual(TEXT("Recipient receives no rail light"),Patient->RailSupportPulse(CastTime),0.f);
+    TestTrue(TEXT("Accepted support lights the owner's rail cell"),
         FMath::IsNearlyEqual(Owner->RailSupportPulse(CastTime),1.f,.001f));
     TestTrue(TEXT("Support pulse uses server age, including late receipt"),
         FMath::IsNearlyEqual(Owner->RailSupportPulse(CastTime+.21),.5f,.001f) &&
@@ -338,9 +343,12 @@ bool FRelayToolOutcomesTest::RunTest(const FString&)
     Owner->ServerSelectWeaponSlot(0);
     TestTrue(TEXT("Switch plus a real Wrench-slot cast cannot replay a pistol signal"),
         Owner->Barrier==25 && Owner->RailSupportPulse(CastTime)==0.f);
+    // A full personal shield excludes the caster. Only a teammate needs aid.
     Owner->ReadyAt=0.f;
-    Owner->Barrier=0;
+    Patient->ReadyAt=State->Elapsed+8.f;
     Mode->Support(Owner);
+    TestEqual(TEXT("Ally-only cast spends the full cooldown"),Owner->ReadyAt,State->Elapsed+Relay::Cooldown);
+    TestEqual(TEXT("Ally-only cast grants recharge"),Patient->ReadyAt,State->Elapsed+5.f);
     TestTrue(TEXT("Fresh primary-slot cast"),Owner->RailSupportPulse(CastTime)>0.f);
     Owner->ResetKit();
     TestTrue(TEXT("Kit reset clears the signal and retains the cooldown"),
