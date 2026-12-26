@@ -1,6 +1,6 @@
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][int]$Port=17864,[switch]$Stress,[switch]$Stats,
     [switch]$SaltThrows,[switch]$ThrowDelay,[switch]$SaltReloads,[switch]$RenderSalt,[string]$SaltServerProject,
-    [switch]$Salt720p120,[switch]$SaltFrames,
+    [switch]$Salt720p120,[switch]$SaltFrames,[switch]$SaltReloadFilm,
     [switch]$PulseProof,[switch]$PulseDelay,[switch]$RenderPulse,
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
     [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$RelayCrew,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
@@ -10,6 +10,7 @@ $ErrorActionPreference='Stop'
 if($ThrowDelay -and !$SaltThrows){throw 'ThrowDelay requires SaltThrows'}
 $saltProof=$SaltThrows -or $SaltReloads
 if($Salt720p120){$RenderSalt=$true}
+if($SaltReloadFilm){$SaltFrames=$true}
 if($SaltFrames -and (!$RenderSalt -or !$SaltReloads -or $ClientBinary)){throw 'SaltFrames needs editor clients with RenderSalt and SaltReloads'}
 if($RenderSalt -and !$saltProof){throw 'RenderSalt requires SaltThrows or SaltReloads'}
 if($saltProof -and ($Mode -ne 'SALTRUN' -or $Arena -ne 'Saltworks' -or $Handoff -or $Stats -or ($SaltThrows -and $SaltReloads))){
@@ -148,6 +149,7 @@ try {
                 $argsList=$argsList.Replace(' -nullrhi '," -RenderOffscreen -d3d12 -windowed -ForceRes $size ").Replace('-NoShaderCompile','')
                 if(!$Salt720p120){$argsList=$argsList.Replace('t.MaxFPS 120','t.MaxFPS 60')}
                 if($SaltFrames -and $role -eq 'client1'){
+                    if($SaltReloadFilm){$argsList+=' -SaltReloadFilm'}
                     $frames=New-Item -ItemType Directory -Path "$($saltDir.FullName)\Frames"
                     $argsList+=' -SaltFrameDir="'+$frames.FullName+'"'
                 }

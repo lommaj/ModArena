@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "RelayWard.h"
 #include "../ArenaAnimInstance.h"
+#include "../ArenaActionPath.h"
 #include "../ArenaCatalog.h"
 #include "../ArenaGear.h"
 #include "../ArenaTeamBots.h"
@@ -312,13 +313,16 @@ struct FTake
             const TCHAR* Classes[]={TEXT("Courier"),TEXT("Warden"),TEXT("Mender"),TEXT("Anchor"),
                 TEXT("Kite"),TEXT("Weaver"),TEXT("Pyro"),TEXT("Spy")};
             const FString PackName=FString::Printf(TEXT("SM_Crew_%sPack"),Classes[I]);
-            int32 Packs=0,Stocks=0,Actions=0;
+            int32 Packs=0,Stocks=0,Actions=0,Feeds=0;
             for(const auto* Piece:TInlineComponentArray<UStaticMeshComponent*>(&Actor)){
                 if(!Piece->GetStaticMesh() || !Piece->IsVisible() || Piece->bOnlyOwnerSee) continue;
                 if(Piece->ComponentHasTag(TEXT("ArenaCollector")) && Piece->GetStaticMesh()->GetOutermost()->GetName()==Row.Collector) ++Stocks;
                 if(Piece->ComponentHasTag(TEXT("ArenaMechanism")) && Piece->GetStaticMesh()->GetName()==FPaths::GetCleanFilename(Row.Collector)+TEXT("_Action")) ++Actions;
+                if(Piece->ComponentHasTag(TEXT("ArenaMenderLower")) &&
+                   Piece->GetStaticMesh()->GetOutermost()->GetName()==ArenaMenderLower) ++Feeds;
             }
-            if(Stocks!=1 || Actions!=1) return Stop(TEXT("incomplete held assembly"));
+            if(Stocks!=1 || Actions!=1 || Feeds!=(FString(Row.Collector)==ArenaMenderStock?1:0))
+                return Stop(TEXT("incomplete held assembly"));
             for(const auto* Piece:TInlineComponentArray<UStaticMeshComponent*>(&Actor))
                 if(Piece->ComponentHasTag(TEXT("RelayPack")) && Piece->IsVisible() && Piece->GetStaticMesh() &&
                    Piece->GetStaticMesh()->GetName()==PackName &&

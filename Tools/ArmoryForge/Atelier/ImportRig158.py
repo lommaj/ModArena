@@ -27,6 +27,7 @@ CONTACTS = {
     'Knot158': ((0, 0, -5), None, (22, 0, 5)),
     'Wrench158': ((0, 0, -5), None, (32, 0, 0)),
     'Injector158': ((1, 0, -8), (18, 0, -5), (43, 0, 1.15)),
+    'Mender158': ((1, 0, -8), (18, 0, -5), (43, 0, 1.15)),
     'Chime158': ((1, 0, -8), (19, 0, -4.5), (40, .24, 1.63)),
     'Veil158': ((0, 0, -6.5), (4, -1.5, -7.5), (28.5, 0, .60)),
     'Skip158': ((1, 0, -7.5), (14, 0, -4.5), (33, .72, 1.645)),
@@ -81,6 +82,8 @@ def read_rig(path, expected_id):
         names.update((f'SM_{name}_Open', f'SM_{name}_Mag'))
     if name == 'Arc158':
         names.add('SM_Arc158_Needle')
+    if name == 'Mender158':
+        names.add('SM_Mender158_Lower')
     for field in ('bounds', 'triangles'):
         require(isinstance(rig[field], dict) and set(rig[field]) == names, f'Invalid {field} keys, expected {names}')
     for label in names:
@@ -123,6 +126,9 @@ def check_tip(label, front, muzzle):
         require(front < muzzle, f'{label} extends past electrode center')
         return
     # Allow FBX rounding, but no forward extension past the muzzle by either mesh.
+    if label == 'SM_Mender158_Lower':
+        require(front < muzzle, 'Mender lower slider must stay behind the fixed tip')
+        return
     require(front <= muzzle + 0.05 and (label.endswith('_Action') or abs(front - muzzle) <= 0.05),
             f'{label} tip at X={front} cm, expected muzzle at X={muzzle} cm')
 
@@ -515,6 +521,8 @@ if utility or rig_id in ('Skip158', 'Reach158', 'M4A1S158', 'Deagle158'):
             'Reload faces must partition the stock')
 if rig_id == 'Arc158':
     meshes['SM_Arc158_Needle'] = part('_Needle', {chassis: hero})
+if rig_id == 'Mender158':
+    meshes['SM_Mender158_Lower'] = part('_Lower', {chassis: hero})
 report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))
 if rig_id == 'Translocator158':
     report['action_ion'] = rig['action_ion']

@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -66,7 +66,7 @@ $contacts=if($Id -ceq 'Pulse158'){
 }elseif($Id -ceq 'Wrench158'){
     if($rig.Keys -contains 'grip_l'){throw 'Wrench must be one handed'}
     @{grip_r=0,0,-5;muzzle=32,0,0}
-}elseif($Id -ceq 'Injector158'){
+}elseif($Id -cin 'Injector158','Mender158'){
     @{grip_r=1,0,-8;grip_l=18,0,-5;muzzle=43,0,1.15}
 }elseif($Id -ceq 'Knot158'){
     if($rig.Keys -contains 'grip_l'){throw 'Knot must be one handed'}
@@ -102,6 +102,7 @@ $utility=$Id -cin 'Chime158','Veil158'
 $split=$utility -or $Id -cin 'Skip158','Reach158','M4A1S158','Deagle158'
 if($split){$moving+="$($stock)_Open","$($stock)_Mag"}
 if($Id -ceq 'Arc158'){$moving+="$($stock)_Needle"}
+if($Id -ceq 'Mender158'){$moving+="$($stock)_Lower"}
 $scripts='ImportRig158.py','InstallRig158.ps1'
 $receipt="$Stage/rig_verified.json"
 $armory='Pickups/Armory'

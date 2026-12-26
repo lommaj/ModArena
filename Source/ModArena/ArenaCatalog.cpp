@@ -74,7 +74,7 @@ const FRow Salt[]={
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,95,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,18,30,false,TEXT("/Game/Pickups/Armory/SM_Swift")},
     {TEXT("BASTION"),TEXT("bastion"),0,680,{1,.68f,.12f},EForm::Warden,TEXT("warden"),8000,0,0,85,95,false,TEXT("/Game/Pickups/Armory/SM_Bastion")},
-    {TEXT("MENDER"),TEXT("mender"),0,115,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,22,36,false,TEXT("/Game/Pickups/Armory/SM_Mender")},
+    {TEXT("MENDER"),TEXT("mender"),0,115,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,22,36,false,TEXT("/Game/Pickups/Armory/SM_Mender158")},
     {TEXT("ANCHOR"),TEXT("anchor"),0,780,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,95,105,false,TEXT("/Game/Pickups/Armory/SM_Anchor")},
     {TEXT("KITE"),TEXT("kite"),0,480,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,62,75,false,TEXT("/Game/Pickups/Armory/SM_Kite")},
     {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},

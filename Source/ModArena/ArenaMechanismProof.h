@@ -10,7 +10,7 @@ namespace ArenaMechanismProof
 inline bool Complete(const USceneComponent* Parent)
 {
     if(!IsValid(Parent)) return false;
-    const UStaticMeshComponent *Stock=nullptr,*Action=nullptr,*Opposite=nullptr,*Dial=nullptr;
+    const UStaticMeshComponent *Stock=nullptr,*Action=nullptr,*Opposite=nullptr,*Dial=nullptr,*Feed=nullptr;
     for(const USceneComponent* Child:Parent->GetAttachChildren()){
         const auto* Mesh=Cast<UStaticMeshComponent>(Child);
         if(!Mesh) continue;
@@ -20,8 +20,9 @@ inline bool Complete(const USceneComponent* Parent)
         }else if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))){
             const bool Fork=Mesh->ComponentHasTag(TEXT("ArenaRightFork"));
             const bool Meter=Mesh->ComponentHasTag(TEXT("ArenaDial"));
-            if(Fork && Meter) return false;
-            auto& Dest=Fork?Opposite:(Meter?Dial:Action);
+            const bool Lower=Mesh->ComponentHasTag(TEXT("ArenaMenderLower"));
+            if((Fork && Meter) || (Lower && (Fork || Meter))) return false;
+            auto& Dest=Lower?Feed:(Fork?Opposite:(Meter?Dial:Action));
             if(Dest) return false;
             Dest=Mesh;
         }
@@ -37,7 +38,10 @@ inline bool Complete(const USceneComponent* Parent)
     };
     const FString Path=ArenaActionPath(Stock->GetStaticMesh()->GetName());
     if(!Matches(Action,Path)) return false;
-    if(Stock->GetStaticMesh()->GetOutermost()->GetName()!=ArenaArcStock) return !Opposite && !Dial;
+    const FString Package=Stock->GetStaticMesh()->GetOutermost()->GetName();
+    if(Package==ArenaMenderStock) return !Opposite && !Dial && Matches(Feed,ArenaMenderLower);
+    if(Feed) return false;
+    if(Package!=ArenaArcStock) return !Opposite && !Dial;
     return Matches(Opposite,Path) && Matches(Dial,ArenaArcNeedle);
 }
 }

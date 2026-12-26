@@ -392,7 +392,16 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Offset.Y=-1.35*(1.-Wide);
             Out.Support={22.,-3.2,-4.6};
             break;
-        case EForm::Mender:       Out.Support={22.,-2.2,-3.4}; break;
+        case EForm::Mender:{
+            // Keep both feeding tabs above the glove. The Injector returns separately above.
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Size=.98;
+            Out.Offset={2.+4.*Tuck,3.1-5.2*Tuck,-2.05-2.75*Tuck};
+            Out.Tilt={-6.1+2.*Tuck,-10.5+5.*Tuck,8.5+3.*Tuck};
+            Out.Support={31.41,-1.112,-9.436};
+            break;
+        }
         case EForm::Anchor:       Out.Support={24.,-3.2,-5.0}; break;
         case EForm::Kite:         Out.Support={22.,-1.8,-3.0}; break;
         case EForm::Weaver:
@@ -1448,8 +1457,9 @@ struct FArenaViewModel
         FArenaGripInputs Inputs;
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
-        Inputs.bCloseGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S);
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
+        const bool bMender=bAlignToWeapon && Form==ArenaCatalog::EForm::Mender && !bInjector;
+        Inputs.bCloseGrip=bMender || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
         Inputs.bDeagle=bInjector || (bAlignToWeapon && Form==ArenaCatalog::EForm::Deagle);
         Inputs.bChime=Inputs.bCloseGrip || Inputs.bFold || Inputs.bDeagle || (bAlignToWeapon && Form==ArenaCatalog::EForm::Chime);
         Inputs.Style=(Form==ArenaCatalog::EForm::Wisp || Inputs.bChime)?
@@ -1458,6 +1468,7 @@ struct FArenaViewModel
             ? ArenaGripPose::FirstPersonGloveOffset(Collector->GetStaticMesh(),Form)
             : FVector::ZeroVector;
         if(bInjector) Inputs.RootOffset={1.587,-1.342,7.78};
+        else if(bMender) Inputs.RootOffset={1.15,-1.342,7.28};
         Inputs.bKnot=bAlignToWeapon && Form==ArenaCatalog::EForm::Knot;
         Inputs.bWrench=bAlignToWeapon && Form==ArenaCatalog::EForm::Wrench;
         Inputs.Flash=Flash;
@@ -1557,6 +1568,7 @@ struct FArenaViewModel
             SupportForm=EForm::Count;
         }
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
+        const bool bMender=Form==EForm::Mender && !bInjector;
         const float CurPressure=float(Handling.Pressure);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
@@ -1582,8 +1594,8 @@ struct FArenaViewModel
                 const FVector Axis=Joint.GetAbs();
                 double Length=(Form==EForm::Veil || Form==EForm::Deagle)?2.15:(bInjector || Form==EForm::Reach)?2.29:
                     Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
-                if(Compact){
-                    const bool Quiet=Form==EForm::M4A1S;
+                if(Compact || (bMender && bSupportIsLeft)){
+                    const bool Quiet=Form==EForm::M4A1S || bMender;
                     const bool Long=Form==EForm::Reach;
                     const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
                     const double Seat=Quiet?5.76:Long?5.64:Form==EForm::Skip?5.4:5.48;
@@ -1661,13 +1673,13 @@ struct FArenaViewModel
             break;
         default: break;
         }
-        if(bInjector){
+        if(bInjector || bMender){
             PalmRef={0.,0.,-12.6};
             BaseWrist={.342-1.4*Handling.Pressure,71.841,-61.859+2.4*Handling.Pressure};
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
-            (bInjector || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
+            (bInjector || bMender || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
             Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();

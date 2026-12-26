@@ -125,17 +125,21 @@ struct FMargins
 
 static bool CheckShell(const FStaticMeshLODResources& Receiver,const FStaticMeshLODResources& Action,
                        const FMatrix& Clip,double Ratio,double Near,FMargins& Stats,
-                       const FStaticMeshLODResources* Dial=nullptr,double Load=0.)
+                       const FStaticMeshLODResources* Dial=nullptr,double Load=0.,
+                       const FStaticMeshLODResources* Feed=nullptr)
 {
     int32 Inside=0,Total=0;
     double MinDepth=DBL_MAX,Right=1;
     FBox2D Bounds(ForceInit);
     bool ClearAim=true;
     // Count each equipped weapon once, including the separate working end.
-    for(int32 Piece=0;Piece<(Dial?4:2);++Piece){
-        const auto& LOD=Piece==0?Receiver:(Piece==3?*Dial:Action);
-        const FMatrix PartClip=Dial && Piece>0?
-            ArenaView::FMechanism::ArcPose(Piece-1,Load).ToMatrixWithScale()*Clip:Clip;
+    for(int32 Piece=0;Piece<(Dial?4:Feed?3:2);++Piece){
+        const auto& LOD=Piece==0?Receiver:(Piece==3?*Dial:Piece==2 && Feed?*Feed:Action);
+        FMatrix PartClip=Clip;
+        if(Dial && Piece>0)
+            PartClip=ArenaView::FMechanism::ArcPose(Piece-1,Load).ToMatrixWithScale()*Clip;
+        if(Feed && ((Piece==1 && Load>0.) || (Piece==2 && Load<0.)))
+            PartClip=FTransform(FVector(-3.3*FMath::Abs(Load),0.,0.)).ToMatrixWithScale()*Clip;
         const auto& Points=LOD.VertexBuffers.PositionVertexBuffer;
         const int32 Count=int32(Points.GetNumVertices());
         const FIndexArrayView Faces=LOD.IndexBuffer.GetArrayView();
@@ -264,6 +268,12 @@ bool FArenaGearProjection::RunTest(const FString&)
     }
     TArray<UStaticMesh*> Assembly=Meshes;
     Assembly.Append(Actions);
+    UStaticMesh* LowerTab=nullptr;
+    if(Meshes.ContainsByPredicate([](const UStaticMesh* M){return M->GetOutermost()->GetName()==ArenaMenderStock;})){
+        LowerTab=LoadObject<UStaticMesh>(nullptr,ArenaMenderLower);
+        if(!TestNotNull(ArenaMenderLower,LowerTab)) return false;
+        Assembly.Add(LowerTab);
+    }
     UStaticMesh* Pointer=nullptr;
     if(Meshes.ContainsByPredicate([](const UStaticMesh* M){return M->GetOutermost()->GetName()==ArenaArcStock;})){
         Pointer=LoadObject<UStaticMesh>(nullptr,ArenaArcNeedle);
@@ -422,7 +432,8 @@ bool FArenaGearProjection::RunTest(const FString&)
                 if(Child!=Glove && Child->IsA<UPoseableMeshComponent>() && Child->IsVisible()){
                     // Inspect calibrated glove points on the fitted palms. The
                     // imported left glove mirrors the authored Y coordinate.
-                    const bool Centered=Entry->Form==ArenaCatalog::EForm::Chorus || Entry->Form==ArenaCatalog::EForm::Wisp;
+                    const bool Centered=Entry->Form==ArenaCatalog::EForm::Chorus || Entry->Form==ArenaCatalog::EForm::Wisp ||
+                        Entry->Form==ArenaCatalog::EForm::Mender;
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
                     const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
                         Entry->Form==ArenaCatalog::EForm::ImpactHammer || Entry->Form==ArenaCatalog::EForm::Vault;
@@ -621,19 +632,22 @@ bool FArenaGearProjection::RunTest(const FString&)
                         &Pointer->GetRenderData()->LODResources[0]:nullptr;
                     const auto& Receiver=Mesh->GetRenderData()->LODResources[0];
                     const auto& Action=Actions[K]->GetRenderData()->LODResources[0];
-                    if(Meter){
-                        // Check both moving tips and pointer throughout travel,
-                        // without counting extra poses as catalog entries.
-                        for(double Load:{.5,1.}){
+                    const auto* Feed=LowerTab && Mesh->GetOutermost()->GetName()==ArenaMenderStock?
+                        &LowerTab->GetRenderData()->LODResources[0]:nullptr;
+                    if(Meter || Feed){
+                        // Negative load selects the second Mender cassette.
+                        // Count each catalog entry once, including both feeds.
+                        for(double Load:{-1.,-.5,.5,1.}){
+                            if(!Feed && Load<0.) continue;
                             FMargins Moving;
-                            if(!CheckShell(Receiver,Action,Clip,Ratio,Near,Moving,Meter,Load) && ++ShellFailures<=6)
-                                AddError(FString::Printf(TEXT("Arc moving parts %.2f %dx%d %.0f %s"),Load,Size.X,Size.Y,Fov,*Pose.Name));
+                            if(!CheckShell(Receiver,Action,Clip,Ratio,Near,Moving,Meter,Load,Feed) && ++ShellFailures<=6)
+                                AddError(FString::Printf(TEXT("%s moving parts %.2f %dx%d %.0f %s"),*Mesh->GetName(),Load,Size.X,Size.Y,Fov,*Pose.Name));
                             Stats.Nearest=FMath::Min(Stats.Nearest,Moving.Nearest);
                             Stats.Visible=FMath::Min(Stats.Visible,Moving.Visible);
                             Stats.Right=FMath::Min(Stats.Right,Moving.Right);
                         }
                     }
-                    if(!CheckShell(Receiver,Action,Clip,Ratio,Near,Stats,Meter) && ++ShellFailures<=6)
+                    if(!CheckShell(Receiver,Action,Clip,Ratio,Near,Stats,Meter,0.,Feed) && ++ShellFailures<=6)
                         AddError(FString::Printf(TEXT("Shell framing or reticle %s %dx%d %.0f %s"),*Mesh->GetName(),Size.X,Size.Y,Fov,*Pose.Name));
                 }
             }

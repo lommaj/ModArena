@@ -1195,12 +1195,29 @@ bool FArenaPulseFireTest::RunTest(const FString&)
     Pool->PresentAction(Start,2,Relay::Count+4,false);
     TestEqual(TEXT("Injector uses its own cue"),Gear->ShotSequence(),Before+1);
     TestEqual(TEXT("Injector has no flash"),Gear->RemoteFlashTime(),0.f);
+    auto& Drive=Gear->HeldAction;
+    TestTrue(TEXT("Single injector stroke retains original duration"),
+        Drive.Part.IsValid() && !Drive.MenderFeed.IsValid() && FMath::IsNearlyEqual(Drive.Tune.Period,.21));
     Remote->RelayWeaponSlot=0;
     Gear->UpdatePresentation(Remote,State,.1f);
     Pool->PresentAction(Start,2,Relay::Count+4,false);
     TestEqual(TEXT("Stale injector cue cannot cycle primary"),Gear->ShotSequence(),Before+1);
     Pool->PresentAction(Start,2,Relay::Mender,false);
     TestEqual(TEXT("Restored primary uses its own cue"),Gear->ShotSequence(),Before+2);
+    if(!TestTrue(TEXT("Mounted both Mender feeds"),Drive.Part.IsValid() && Drive.MenderFeed.IsValid())) return false;
+    const auto OldFeed=Drive.MenderFeed;
+    Drive.Advance(.032f);
+    TestTrue(TEXT("First committed primary moves only the top tab"),
+        Drive.Part->GetRelativeLocation().X< -3. && OldFeed->GetRelativeLocation().IsNearlyZero());
+    Pool->PresentAction(Start,2,Relay::Mender,false);
+    Drive.Advance(.032f);
+    TestTrue(TEXT("Next committed primary moves only the bottom tab"),
+        Drive.Part->GetRelativeLocation().IsNearlyZero() && OldFeed->GetRelativeLocation().X< -3.);
+    Remote->RelayWeaponSlot=1;
+    Gear->UpdatePresentation(Remote,State,.01f);
+    TestTrue(TEXT("Switching back mid-stroke removes the lower tab and resets the injector"),
+        !OldFeed.IsValid() && !Drive.MenderFeed.IsValid() && !Drive.Active && Drive.Part.IsValid() &&
+        Drive.Part->GetRelativeLocation().IsNearlyZero() && FMath::IsNearlyEqual(Drive.Tune.Period,.21));
     return !HasAnyErrors();
 }
 

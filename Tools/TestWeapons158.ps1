@@ -97,6 +97,11 @@ if(!$packages.Contains('/Game/Pickups/Armory/SM_Arc158') -or
     throw 'Review the Arc receiver and dial assembly'
 }
 Test-WeaponPackage '/Game/Pickups/Armory/Actions/SM_Arc158_Needle'
+if(!$packages.Contains('/Game/Pickups/Armory/SM_Mender158') -or
+   !$arc.Contains('ArenaMenderLower=TEXT("/Game/Pickups/Armory/Actions/SM_Mender158_Lower")')){
+    throw 'Review the two independent Mender feeds'
+}
+Test-WeaponPackage '/Game/Pickups/Armory/Actions/SM_Mender158_Lower'
 
 $shared = [regex]::Matches($catalog,'if\(Sub==\d+\) return (Base|Salt)\[(\d+)\];')
 if ($shared.Count -ne 2) { throw 'Review Relay secondary weapon lookup' }
@@ -151,7 +156,7 @@ $art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw
 $projectiles = [regex]::Matches($art,'/Game/Projectiles/SM_Proj_\w+')
 if ($projectiles.Count -ne 5) { throw 'Review authored projectile models' }
 foreach ($projectile in $projectiles) { Test-WeaponPackage $projectile.Value }
-if ($packages.Count -ne 141) { throw 'Review expected 141 distinct Unreal packages including the Arc needle' }
+if ($packages.Count -ne 142) { throw 'Review expected 142 distinct Unreal packages including the Arc needle and lower Mender feed' }
 
 # Check the bundled overrides against the release slot order. These fixtures do
 # not add new weapon meshes. Changes require a review of the plan's mappings.

@@ -30,8 +30,8 @@ static TArray<const ArenaCatalog::FRow*> Models()
 {
     TArray<const ArenaCatalog::FRow*> Rows;
     auto Add=[&](const ArenaCatalog::FRow& Row){
-        // The Mender and Injector share a motion profile but mount different
-        // geometry. Exercise both, without repeating the shared Relay guns.
+        // The Mender and Injector share a form but have distinct assemblies.
+        // Exercise both, without repeating the shared Relay guns.
         if(!Rows.ContainsByPredicate([&](const auto* Item){
             return Item->Form==Row.Form && FCString::Strcmp(Item->Collector,Row.Collector)==0;
         })) Rows.Add(&Row);
@@ -143,7 +143,8 @@ public:
                 if(!ArenaMechanismProof::Complete(Part->GetAttachParent()) || !Part->IsVisible() ||
                    !Part->bOnlyOwnerSee || Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
                    Part->GetStaticMesh()->GetName()!=FPaths::GetCleanFilename(Item.Collector)+
-                        (Part->ComponentHasTag(TEXT("ArenaDial"))?TEXT("_Needle"):TEXT("_Action")))
+                        (Part->ComponentHasTag(TEXT("ArenaDial"))?TEXT("_Needle"):
+                         Part->ComponentHasTag(TEXT("ArenaMenderLower"))?TEXT("_Lower"):TEXT("_Action")))
                     return Fail(TEXT("incomplete private weapon"));
                 const auto Rest=Part->ComponentHasTag(TEXT("ArenaRightFork"))?
                     ArenaView::FMechanism::ArcPose(ArenaView::FMechanism::Right,0.):FTransform::Identity;
@@ -175,6 +176,77 @@ public:
         return false;
     }
 };
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMenderFeedTest,"ModArena.Gear.MenderFeeds",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaMenderFeedTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Feed world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* Owner=World->SpawnActor<AActor>();
+    if(!TestNotNull(TEXT("Feed owner"),Owner)) return false;
+    auto* Root=NewObject<USceneComponent>(Owner);
+    Owner->SetRootComponent(Root);
+    Root->RegisterComponent();
+    auto* Shell=NewObject<UStaticMeshComponent>(Owner);
+    Shell->SetupAttachment(Root);
+    Shell->ComponentTags.Add(TEXT("ArenaCollector"));
+    Shell->SetOnlyOwnerSee(true);
+    Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shell->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,ArenaMenderStock));
+    Shell->RegisterComponent();
+    ArenaView::FMechanism Drive;
+    if(!TestNotNull(TEXT("Mender upper tab"),Drive.Mount(Root,Shell,true,false))) return false;
+    if(!TestTrue(TEXT("Complete Mender camera assembly"),ArenaMechanismProof::Complete(Root))) return false;
+    const auto Rest=[](const UStaticMeshComponent* Part){return Part->GetRelativeTransform().Equals(FTransform::Identity,.001);};
+    for(int32 Hz:{20,30,60,144}){
+        Drive.Bind(Root,ArenaCatalog::EForm::Mender);
+        if(!TestTrue(TEXT("Two independent feeds"),Drive.Part.IsValid() && Drive.MenderFeed.IsValid() &&
+            Drive.Part!=Drive.MenderFeed && FMath::IsNearlyEqual(Drive.Tune.Period,.105))) return false;
+        for(int32 Shot=0;Shot<4;++Shot){
+            auto* Moving=(Shot&1)?Drive.MenderFeed.Get():Drive.Part.Get();
+            auto* Fixed=(Shot&1)?Drive.Part.Get():Drive.MenderFeed.Get();
+            Drive.Fire(.115f,true,Shot>=2);
+            double Peak=0.;
+            for(int32 Frame=0;Frame<FMath::CeilToInt(.115*Hz);++Frame){
+                const float Signal=Drive.Advance(1.f/Hz);
+                const auto Pose=Moving->GetRelativeTransform();
+                const double Slide=-Pose.GetTranslation().X;
+                TestTrue(TEXT("Only the selected tab slides"),Rest(Fixed) && Slide>=-.001 && Slide<=3.301 &&
+                    Pose.Equals(FTransform(FVector(-Slide,0.,0.)),.001));
+                Peak=FMath::Max(Peak,Slide);
+                TestTrue(TEXT("Paused sample keeps the tab and signal"),
+                    Drive.Advance(0.f)==Signal && Moving->GetRelativeTransform().Equals(Pose,.001) && Rest(Fixed));
+            }
+            TestTrue(TEXT("Tab seats before next shot"),Peak>3. && Rest(Moving) && !Drive.Active);
+        }
+    }
+    Drive.Fire();
+    Drive.Advance(.032f);
+    Drive.Advance(.072f);
+    TestTrue(TEXT("Still cycling at 104 ms"),Drive.Active);
+    Drive.Advance(.001f);
+    TestTrue(TEXT("Seated at 105 ms"),!Drive.Active && Rest(Drive.Part.Get()));
+    Drive.Fire();
+    Drive.Advance(.032f);
+    Drive.Fire();
+    Drive.Advance(.032f);
+    TestTrue(TEXT("Early retrigger seats the previous tab"),Rest(Drive.MenderFeed.Get()) && !Rest(Drive.Part.Get()));
+    Drive.Advance(0.f,0.,false);
+    TestTrue(TEXT("Disabling motion seats both"),Rest(Drive.MenderFeed.Get()) && Rest(Drive.Part.Get()) && !Drive.Active);
+    Drive.Advance(0.f,.8);
+    TestTrue(TEXT("Reload operates both feeds"),Drive.Part->GetRelativeLocation().X< -3. &&
+        Drive.MenderFeed->GetRelativeLocation().X< -3.);
+    Drive.Advance(0.f,1.);
+    TestTrue(TEXT("Reload seats both"),Rest(Drive.MenderFeed.Get()) && Rest(Drive.Part.Get()));
+    Drive.MenderFeed->ComponentTags.Remove(TEXT("ArenaMenderLower"));
+    TestFalse(TEXT("Two upper tabs cannot stand in for both feeds"),ArenaMechanismProof::Complete(Root));
+    Drive.Remove(Root);
+    TestTrue(TEXT("Both tabs removed"),!Drive.Part.IsValid() && !Drive.MenderFeed.IsValid());
+    return !HasAnyErrors();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArmoryMotionTest,"ModArena.Gear.MechanicalActions",

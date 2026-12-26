@@ -171,6 +171,19 @@ void ASaltRunner::ObserveReloadProof(ASaltRunState* State,float Dt)
                     const float T=Gun.Progress(State->GetServerWorldTimeSeconds());
                     static int32 LastTrial=INDEX_NONE,LastMark=INDEX_NONE;
                     if(LastTrial!=Trial){ LastTrial=Trial; LastMark=INDEX_NONE; }
+                    // Sample the owner at live match speed. Save actual server
+                    // times so a slow readback never stretches a reload in post.
+                    static const bool Film=FParse::Param(FCommandLine::Get(),TEXT("SaltReloadFilm"));
+                    if(Film){
+                        const double Now=State->GetServerWorldTimeSeconds();
+                        static double Next=0.;
+                        if(LastMark==INDEX_NONE || Now>=Next){
+                            const FString File=FString::Printf(TEXT("Live%02d-%03d.png"),Index,++LastMark);
+                            FScreenshotRequest::RequestScreenshot(Folder/File,true,false);
+                            UE_LOG(LogTemp,Display,TEXT("SALT_LIVE %s phase=%.4f server=%.6f"),*File,T,Now);
+                            Next=Now+1./30.;
+                        }
+                    }else
                     for(int32 N=UE_ARRAY_COUNT(Marks)-1;N>LastMark;--N){
                         if(T<Marks[N]) continue;
                         const FString File=FString::Printf(TEXT("Kit%02d-%02d.png"),Index,N);

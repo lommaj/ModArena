@@ -638,7 +638,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
-    const bool bCloseGrip = bInjector || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
+    const bool bCloseGrip = bInjector || Form == EForm::Mender || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const float Cup = 10.f * Hook + (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
@@ -684,10 +684,10 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     };
     const float ThumbJoint = bCloseGrip ? (Form == EForm::Skip ? -44.1f : -45.f) : 18.f;
     const float SeatBend = (Form == EForm::Chime ? -20.f : -18.f) - 7.f * Pressure;
-    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, 47.f, 54.f));
-    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 1.f, -7.f));
-    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 18.f));
-    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 15.f));
+    SetDelta(14, FVector::UpVector, ThumbSwingSign * Angle(ThumbBaseSwing, 47.f, 58.f));
+    SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 1.f, -16.f));
+    SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 30.f));
+    SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 18.f));
 
     TArray<FTransform> PosedCS;
     PosedCS.SetNumUninitialized(TotalBones);
