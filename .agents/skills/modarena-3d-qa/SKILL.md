@@ -197,18 +197,33 @@ Record:
 
 Flag any regression **exceeding 10%** for investigation.
 
-## 9. Visual Evidence & Cleanup
+## 9. Visual Evidence, Temporary Approval Packs & Cleanup
 
 Follow `AGENTS.md` and the ModArena preview workflow (`$modarena-preview`):
 
 - Produce short, relevant gameplay MP4s for visual acceptance (e.g., `.\Tools\PreviewLab.ps1` or matching capture script, then `./Tools/ExportPhonePreview.ps1 -Source <finished.mp4>` with PowerShell 7.4+ for compact phone playback).
-- Keep phone previews **under 3 MB**.
+- Keep phone previews and showcase highlight reels **under 3 MB** (H.264 `yuv420p`, `+faststart`).
 - Display the **version and playtest number** prominently.
 - Prefer actual game speed; use slow motion when diagnosing physical interactions.
 - Keep bulky temporary work on `D:\MA` when available.
-- Clean up temporary studio renders, raw frames, full-size previews, temporary audio, and duplicate video files once the verified compact preview is ready (preserve builds, test evidence, source assets, and user files).
+- Stage temporary 3D approval assets outside Git at `D:\MA\Approval\<version>\`:
+  - `highlights\` — curated showcase sheets/composites + one `<3 MB` H.264 MP4 reel eligible to post to the GitHub Release page once approved and shipped.
+  - `review\` — per-asset verification renders organized by domain (`Armory\`, `Crew\`, `Workshop\`, `Maps\`, etc.).
+  - `APPROVAL.md` and `manifest.json` — version/commit/playtest metadata, QA verdict, honest milestone separation, carried-forward notes, and exact release/cleanup commands.
+- Clean up temporary studio renders, raw frames, superseded rejected-round PNGs (keeping `.log` receipts until sign-off), full-size previews, temporary audio, and duplicate video files once the verified compact preview/pack is ready (preserve builds, test evidence, source assets, `D:\MA\ModReference\`, and user files).
+- **Post-ship lifecycle:** Never upload review media publicly before approval. When the version ships, post only `highlights\` to that version's GitHub Release page, then run a dry-run preview and execute cleanup:
+
+```powershell
+# Preview only (default dry-run)
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\Tools\Clean-ApprovalAssets.ps1 -Version <version> -PurgeAll
+
+# Remove locally after highlights are posted to the GitHub Release
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\Tools\Clean-ApprovalAssets.ps1 -Version <version> -PurgeAll -Execute
+```
+
+  Use `-KeepHighlights` instead of `-PurgeAll` to delete only `review\` (and optional `-VerifyDirs Verify_*`), keeping `highlights\`, `APPROVAL.md`, and `manifest.json`.
 - Expire shared previews after **24 hours**.
-- **Never** upload review media publicly.
+- **Never** upload review media publicly prior to shipping approval.
 
 ## 10. Honest Reporting & Release Gates
 

@@ -6,6 +6,16 @@ For phone playback, share the compact MP4 by default. Run `./Tools/ExportPhonePr
 
 Keep bulky temporary work on D:\MA when available. After verifying the phone copy, remove the full-size preview, duplicate encodes, numbered frames and temporary audio generated for that take. Expire shared preview copies after 24 hours. When available, run `work/Expire-ModArenaPreviews.ps1 -Schedule` from the chat workspace for files in `outputs/Phone`. Limit cleanup to generated ModArena previews. Preserve builds, test evidence, source assets, user files and any files still needed for a retry.
 
+## Temporary 3D approval assets & release highlights
+
+Whenever creating or substantially revising 3D assets (weapons, characters, props, or map geometry), produce a temporary approval pack outside Git at `D:\MA\Approval\<version>\`:
+
+- `highlights\` — curated showcase sheets/composites plus one compact `<3 MB` H.264 `+faststart` MP4 reel intended for the GitHub Release page once approved and shipped.
+- `review\` — per-asset verification renders (`Armory\`, `Crew\`, `Workshop\`, `Maps\`, etc.) for adversarial QA and John's sign-off.
+- `APPROVAL.md` and `manifest.json` — version/commit/playtest header, honest milestone status (`implemented`, `automatically tested`, `visually reviewed`, `player-approved`), known medium/cosmetic notes, and exact post-ship cleanup commands.
+
+Never commit `D:\MA\Approval\` to Git, keep local media out of issues, and never upload approval media or create a GitHub Release before John explicitly approves shipping that version. Once a version ships, upload only `highlights\` to its GitHub Release page, then remove the temporary approval assets locally using `pwsh -NoProfile -ExecutionPolicy Bypass -File .\Tools\Clean-ApprovalAssets.ps1 -Version <version> -PurgeAll -Execute` (omit `-Execute` first for a dry-run preview; use `-KeepHighlights` if keeping `highlights\` locally).
+
 ## Independent review
 
 For every new or revised deliverable in this project, ask a separate adversarial subagent to review the actual result before presenting it. Give the reviewer the user's requirements, relevant references and test evidence. For art, include matched close and gameplay-distance views. For code, include changes and test results. Request specific defects, likely causes and a way to verify each fix. Fix confirmed issues and have the reviewer check the revision. Report unresolved gaps. Use Blender studies and automated measurements for inspection and follow the MP4 rules above for game captures.
