@@ -1,5 +1,16 @@
 # Weapon surfaces · 1.5.8
 
+## PT95 · Firing points across the roster (#375)
+
+Local 1a6574b (editor module E4B82F4B, including the prior local Vortex changes) is the recorded gameplay pass. 6f82874 (61A5F779) changed only the Detpipe and Salt test fixtures. Both passed 108 selected Unreal tests and 49 assembly, texture and grip checks. The launcher follows the latter. No new art approvals.
+
+- Pump House, 1280×720 at 30 Hz. Run Tools/TestLoadout.ps1 -RenderedLaunch -Arenas PumpHouse -SimulationHz 30 -WallSeconds 300 for each pack. Base passed 272 uses, Circuit 166 and CircuitAlt 111. Of those, 62, 254 and 63 projectile components respectively were paired with the firing tick and final camera. Those 379 include nine shards per Bloom primary and three rounds per Wisp grenade salvo. The 103 applicable first puffs were forward of the muzzle. Guided Crown replaces the owner camera and is excluded. Legacy receivers without a muzzle socket use the calibrated flash point.
+- Tools/FilmRelayCrew.ps1 batches Precision, Launch and Fire paired Swift 5, Mender 4, Bastion 1, Anchor 1 and Incendiary 1. Across the 391 owner launches, worst measured displacement was 0.000 px at log precision and minimum estimated width 6.89 px. This measures projected component positions and size. It cannot establish visual quality.
+- Tools/FilmRemoteGear.ps1 passed VORTEX, VAULT and WISP with full and reduced effects. Each setting checked three rockets, two gel rounds and nine Wisp projectiles on another client. The DM trace bases and INSTAGIB and INSTAFREEZE beam starts measured within 0.001 cm of the animated lip. A glint advances along the trace. The rail endpoints remained unchanged.
+- Warden RMB converged to the mine, seated, detonated and cleaned up. Relay captured three primed hand releases. Two Salt clients passed 18 throws across open, bounce and cover lanes with 8.9 ms maximum fuse error. Only one Salt hand sample was logged. Missing hand poses, early impacts and stale arrivals retain ordinary flight.
+
+Pending player review and additional views include other remote barrels and alternate triggers, Swift flash geometry, tight Wisp, guided Crown, independent Detpipe first-frame position, sentry pods, bots, hand releases and close cover. Keep this technical pass separate from material, animation and surface approvals.
+
 ## PT94 · Wisp launch alignment
 
 Local trial 780012c includes the existing PT92 rotary Vortex work. Wisp retains the PT93 geometry. Use the installed ModArena 3D Studio weapon firing checks for each new weapon or firing change. Compare the first visible shell, muzzle flash and trail separately against the final animated socket from the player's camera and a second client. Record untested triggers and views separately. Preserve the authoritative aim and collision path.
