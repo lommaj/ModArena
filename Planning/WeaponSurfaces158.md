@@ -1,5 +1,13 @@
 # Weapon surfaces · 1.5.8
 
+## PT94 · Wisp launch alignment
+
+Local trial 780012c includes the existing PT92 rotary Vortex work. Wisp retains the PT93 geometry. Use the installed ModArena 3D Studio weapon firing checks for each new weapon or firing change. Compare the first visible shell, muzzle flash and trail separately against the final animated socket from the player's camera and a second client. Record untested triggers and views separately. Preserve the authoritative aim and collision path.
+
+The first observer test caught an old pose 5.93 cm behind recoil. The first independent camera comparison caught 26.95 px of drift on Spillway and 42.07 px on Pump House. Both corrected 300-frame owner runs passed six loose rockets, two tight rockets and three grenades with 0 px measured gap at 1280×720. Minimum projected width was 7.176 px. Full and reduced observer runs each checked six loose rockets and three grenades, all within 0.01 cm. Full effects showed a mounted primary flash and forward puff origins. The world grenade flash stayed off. Reduced effects retained the shells without smoke or flash. All 108 selected automation tests and 49 assembly checks passed. Player review, smoke readability, overlapping rounds and the remote tight pair remain open.
+
+Use Tools/FilmReactions.ps1 with Circuit key 8, AlternateHold and SurfaceArena on both maps. It calls Tools/ConfirmWispExit.ps1. Run Tools/FilmRemoteGear.ps1 with -Mode WISP, then repeat with -Reduced. Recheck one build at a time.
+
 ## PT93 · Wisp owner and pickup
 
 **Ready for feedback on the local owner and pickup views.** Full independent fidelity and player approval remain open. This checkout includes the separately approved PT92 Vortex work alongside a1ab358. Use the rotary launcher as a benchmark for detail and motion while preserving Wisp r01's identity.
