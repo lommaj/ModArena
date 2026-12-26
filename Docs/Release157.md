@@ -51,5 +51,5 @@ Independent adversarial UE5 D3D12 visual QA returned **`PASS_WITH_NOTES` (`0 cri
 
 | Artifact | Size | SHA-256 |
 | :--- | :---: | :--- |
-| `ModArena-Windows.zip` | 2,162.3 MiB | `6069ed422dfeaaf4512d0f69f4982fb023289aff4fd18ddcc20829edc9d2f542` |
+| `ModArena-Windows.zip` | 2,030.3 MiB | `587a41acce96eda11ebb239f3db30beab3c5c81464f06b89f9e1ce00e1ce2e01` |
 | `modarena-server-linux-amd64.tar.gz` | 618.5 MiB | `cc8f1c07e97c1653167418f29c382abae4773bced30b1f08c39fefdbbb3e5cd4` |
