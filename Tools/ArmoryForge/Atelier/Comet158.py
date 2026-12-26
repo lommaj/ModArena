@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
 from Pulse158 import fastener
+from SurfaceDetail158 import finish
 from Vortex158 import connected
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
@@ -30,20 +31,63 @@ SUPPORT = (24.7,.84,-14.45)  # Blender Y is opposite Unreal Y.
 PIVOT = Vector((0.,0.,-1.61))
 
 
+def drum_tracks(mat):
+    # The same Burgundy also coats the fixed rear cheeks. Limit the rub
+    # to the rounded shoulders of each 15.62 cm lobe, centered at X=21.
+    tree = mat.node_tree
+    nodes, links = tree.nodes, tree.links
+    coord = next(n for n in nodes if n.type=='TEX_COORD').outputs['Object']
+    bsdf = next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+    split = nodes.new('ShaderNodeSeparateXYZ')
+    links.new(coord,split.inputs[0])
+
+    def distance(value,center):
+        diff = nodes.new('ShaderNodeMath')
+        diff.operation = 'SUBTRACT'
+        diff.inputs[1].default_value = center
+        links.new(value,diff.inputs[0])
+        size = nodes.new('ShaderNodeMath')
+        size.operation = 'ABSOLUTE'
+        links.new(diff.outputs[0],size.inputs[0])
+        return size.outputs[0]
+
+    # A narrow burnished track follows the bend beside the dark seal.
+    # Leave the comet streak intact between the two running surfaces.
+    track = distance(distance(split.outputs['X'],21.),7.17)
+    mask = nodes.new('ShaderNodeMapRange')
+    mask.inputs['From Min'].default_value = .035
+    mask.inputs['From Max'].default_value = .28
+    mask.inputs['To Min'].default_value = 1.
+    mask.inputs['To Max'].default_value = 0.
+    links.new(track,mask.inputs['Value'])
+    for key,gain in [('Base Color',(.77,.70,.62)),('Roughness',(.64,)*3)]:
+        port = bsdf.inputs[key]
+        result = forge.make_mix_rgba(nodes,links,mask.outputs[0],port.links[0].from_socket,gain,'MULTIPLY')
+        links.new(result,port)
+
+
 def palette():
     forge.MAT_DEFS.update({
-        'Cherry': ((.562,.112,.134),.38,.19,.34,(.67,.52,.43),2.2,(1,4,3),(0,0,0),0,.047,'paint'),
-        'Burgundy': ((.478,.078,.114),.34,.2,.39,(.63,.51,.43),2.54,(1,3,3),(0,0,0),0,.063,'paint'),
+        'Cherry': ((.507,.157,.159),.36,.19,.32,(.62,.47,.39),2.2,(1,4,3),(0,0,0),0,.047,'paint'),
+        'Burgundy': ((.436,.131,.138),.31,.23,.36,(.58,.43,.36),2.54,(1,3,3),(0,0,0),0,.063,'paint'),
         'Streak': ((.742,.093,.067),.29,.16,.31,(.65,.48,.31),1.7,(1,3,3),(0,0,0),0,.024,'paint'),
-        'Ivory': ((.936,.845,.674),.22,.22,.38,(.71,.57,.46),2.22,(1,3,2),(0,0,0),0,.042,'paint'),
+        'Ivory': ((.907,.811,.673),.17,.26,.39,(.60,.47,.38),2.22,(1,3,2),(0,0,0),0,.042,'paint'),
         'Lemon': ((1.,.717,.073),.27,.17,.34,(.72,.64,.53),2.6,(1,3,2),(0,0,0),0,.051,'paint'),
-        'Steel': ((.413,.406,.433),.82,.18,.38,(.76,.74,.72),1.6,(1,11,4),(0,0,0),0,.054,'metal'),
-        'Char': ((.211,.218,.245),.66,.26,.43,(.48,.45,.46),2.9,(1,7,3),(0,0,0),0,.071,'cast'),
+        'Steel': ((.438,.429,.414),.84,.19,.32,(.76,.74,.72),1.6,(8,1,1),(0,0,0),0,.054,'metal'),
+        'Char': ((.221,.216,.219),.59,.33,.50,(.48,.45,.43),2.9,(1,7,3),(0,0,0),0,.071,'cast'),
         'Black': ((.077,.071,.087),.14,.46,.58,(.136,.134,.125),5,(1,2,4),(0,0,0),0,.058,'grip'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for name in ('Cherry','Burgundy','Ivory','Lemon','Steel','Char'):
-        studio.scuff(mats[name],(.56,.52,.44) if name=='Ivory' else (.58,.56,.52))
+    # Offset the glaze on alternating lobes to avoid one repeating scratch
+    # across the drum. The raised red streak and the slit have their own slots.
+    for name,span,offset in (
+            ('Cherry',15.,(.24,.72,.41)),
+            ('Burgundy',18.,(.65,.21,.52)),
+            ('Ivory',12.,(.37,.34,.18))):
+        finish(mats[name],enamel=True,span=span,offset=offset,amount=.88,seams=(13.19,28.81))
+        drum_tracks(mats[name])
+    finish(mats['Char'],span=17.,offset=(.38,.67,.24),amount=.91)
+    finish(mats['Steel'],span=11.,offset=(.16,.45,.72),amount=.77)
     return mats
 
 

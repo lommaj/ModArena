@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import Glacier158 as studio
 import HeroWeapons157 as forge
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Eclipse158'
@@ -64,9 +65,9 @@ def ceramic(mat, sheen):
                                   sheen, loc=(-170, -815))
     cell = node('TexVoronoi', -1190, -1300)
     cell.feature = 'DISTANCE_TO_EDGE'
-    cell.inputs['Scale'].default_value = .31
+    cell.inputs['Scale'].default_value = 1.33
     link(scale.outputs[0], cell.inputs[0])
-    line = fade(cell.outputs['Distance'], .012, .0005, .65, -1270)
+    line = fade(cell.outputs['Distance'], .022, .0005, .18, -1270)
     grain = node('TexNoise', -1070, -1650)
     grain.inputs['Scale'].default_value = 1.15
     grain.inputs['Detail'].default_value = 4.
@@ -81,11 +82,37 @@ def ceramic(mat, sheen):
     link(mixed, base)
 
 
+def scallops(mat):
+    # The rotor is one continuous surface. Rub only the crests where the
+    # carrier approaches the bushings, leaving dark matte pocket floors.
+    tree = mat.node_tree
+    coord = next(n for n in tree.nodes if n.type == 'TEX_COORD').outputs['Object']
+    shader = next(n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    def vec(op, src, v=None):
+        n = tree.nodes.new('ShaderNodeVectorMath')
+        n.operation = op
+        tree.links.new(src, n.inputs[0])
+        if v is not None:
+            n.inputs[1].default_value = v
+        return n.outputs['Value' if op == 'LENGTH' else 'Vector']
+    radius = vec('LENGTH',vec('MULTIPLY',vec('SUBTRACT',coord,(0,0,Z)),(0,1,1)))
+    edge = tree.nodes.new('ShaderNodeMapRange')
+    tree.links.new(radius,edge.inputs['Value'])
+    edge.inputs['From Min'].default_value = 6.46
+    edge.inputs['From Max'].default_value = 6.71
+    edge.inputs['To Max'].default_value = .72
+    for name,color in [('Base Color',(.27,.208,.16)),('Roughness',(.245,)*3),('Metallic',(.81,)*3)]:
+        socket = shader.inputs[name]
+        result = forge.make_mix_rgba(tree.nodes, tree.links, edge.outputs[0],
+                                     socket.links[0].from_socket, color)
+        tree.links.new(result,socket)
+
+
 def palette():
     forge.MAT_DEFS.update({
         'Solar': ((.84,.45,.065),.31,.24,.42,(.99,.77,.47),2.2,(1,2,1),(0,0,0),0,.032,'paint'),
-        'Dusk': ((.30,.152,.329),.46,.22,.39,(.94,.72,.44),2.7,(1,2,1),(0,0,0),0,.033,'paint'),
-        'Alumina': ((.239,.167,.28),.47,.32,.54,(.47,.38,.43),3.,(1,2,2),(0,0,0),0,.055,'cast'),
+        'Dusk': ((.274,.174,.285),.39,.30,.46,(.73,.53,.36),2.7,(1,2,1),(0,0,0),0,.033,'paint'),
+        'Alumina': ((.168,.131,.19),.30,.44,.62,(.47,.38,.43),3.,(1,2,2),(0,0,0),0,.055,'cast'),
         'Witness': ((1.,.575,.037),.43,.24,.35,(.98,.84,.51),2.4,(1,3,1),(0,0,0),0,.024,'paint'),
         'Seal': ((.071,.067,.08),.1,.41,.60,(.16,.147,.18),4,(1,4,1),(0,0,0),0,.07,'grip'),
         'Porous': ((.142,.124,.129),.19,.37,.56,(.29,.28,.25),3,(2,4,2),(0,0,0),0,.085,'grip'),
@@ -95,9 +122,13 @@ def palette():
     })
     mats = forge.build_procedural_materials(GLOW, 3)
     ceramic(mats['Solar'], (.46,.174,.017))
-    ceramic(mats['Dusk'], (.043,.049,.18))
-    for mat in ('Lip', 'Frame', 'Alumina'):
-        studio.scuff(mats[mat], (.39,.31,.226))
+    ceramic(mats['Dusk'], (.038,.032,.078))
+    finish(mats['Solar'],enamel=True,span=23.,seams=(23.62,41.16))
+    finish(mats['Dusk'],span=29.,amount=.56,seams=(-10.82,13.43))
+    finish(mats['Witness'],enamel=True,span=12.,amount=.64)
+    for mat in ('Lip', 'Frame', 'Alumina', 'DarkSteel'):
+        finish(mats[mat],span=16.,amount=.83)
+    scallops(mats['Alumina'])
     return mats
 
 

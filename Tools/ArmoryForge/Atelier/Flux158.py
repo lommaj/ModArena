@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import Glacier158 as studio
 import HeroWeapons157 as forge
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Flux158'
@@ -28,10 +29,51 @@ GLOW = '26f5ff'
 ION = (.02,.91,1.)
 
 
+def wheel_wear(mat):
+    # Measure in the plane of the wheel. The fixed fork also uses Graphite,
+    # so taper the contact polish back to zero just beyond the 8 cm rim.
+    tree = mat.node_tree
+    nodes, links = tree.nodes, tree.links
+    coord = next(n for n in nodes if n.type=='TEX_COORD').outputs['Object']
+    bsdf = next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+    plane = nodes.new('ShaderNodeVectorMath')
+    plane.operation = 'MULTIPLY'
+    plane.inputs[1].default_value = (1.,0.,1.)
+    links.new(coord,plane.inputs[0])
+    axis = nodes.new('ShaderNodeVectorMath')
+    axis.operation = 'DISTANCE'
+    axis.inputs[1].default_value = (X,0.,Z)
+    links.new(plane.outputs['Vector'],axis.inputs[0])
+    radius = axis.outputs['Value']
+    gap = nodes.new('ShaderNodeMath')
+    gap.operation = 'SUBTRACT'
+    links.new(radius,gap.inputs[0])
+    gap.inputs[1].default_value = 8.
+    edge = nodes.new('ShaderNodeMath')
+    edge.operation = 'ABSOLUTE'
+    links.new(gap.outputs[0],edge.inputs[0])
+
+    def rub(distance,inner,outer,color,rough):
+        mask = nodes.new('ShaderNodeMapRange')
+        mask.inputs['From Min'].default_value = inner
+        mask.inputs['From Max'].default_value = outer
+        mask.inputs['To Min'].default_value = 1.
+        mask.inputs['To Max'].default_value = 0.
+        links.new(distance,mask.inputs['Value'])
+        for key,gain in [('Base Color',color),('Roughness',(rough,)*3)]:
+            port = bsdf.inputs[key]
+            result = forge.make_mix_rgba(nodes,links,mask.outputs[0],port.links[0].from_socket,gain,'MULTIPLY')
+            links.new(result,port)
+
+    # Keep the grain under the bright worn tread and the oily bearing pocket.
+    rub(radius,1.18,2.54,(.37,.38,.40),1.23)
+    rub(edge.outputs[0],.03,.26,(4.25,3.65,3.26),.63)
+
+
 def palette():
     forge.MAT_DEFS.update({
-        'Arctic': ((.062,.365,.418),.41,.26,.46,(.87,.76,.58),2,(1,6,2),(0,0,0),0,.066,'paint'),
-        'Ivory': ((.927,.857,.751),.19,.27,.41,(.63,.55,.45),2,(1,4,2),(0,0,0),0,.045,'paint'),
+        'Arctic': ((.128,.332,.357),.35,.31,.47,(.78,.67,.52),2,(1,6,2),(0,0,0),0,.066,'paint'),
+        'Ivory': ((.867,.768,.639),.17,.32,.48,(.44,.36,.29),2,(1,4,2),(0,0,0),0,.045,'paint'),
         'Enamel': ((.982,.957,.883),.09,.24,.42,(.883,.835,.737),2,(1,4,2),(0,0,0),0,.008,'paint'),
         'Graphite': ((.183,.209,.222),.7,.21,.44,(.79,.69,.54),3,(2,6,2),(0,0,0),0,.072,'cast'),
         'Rubber': ((.069,.078,.093),.1,.41,.64,(.21,.22,.24),2,(2,5,2),(0,0,0),0,.095,'knurl'),
@@ -41,8 +83,13 @@ def palette():
         'Cerulean': ((.041,.746,.81),.16,.21,.33,(.16,.86,.96),1,(1,1,1),(.013,.854,1.),1.9,.006,'glass'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for name in ('Arctic','Ivory','Graphite','Silver'):
-        studio.scuff(mats[name],(.36,.28,.205) if name!='Ivory' else (.094,.086,.081))
+    # Chip the deck where it steps up to the fork. The inset lettering,
+    # orange sector and cyan inlays stay independent of the painted faces.
+    finish(mats['Ivory'],enamel=True,span=13.,offset=(.22,.53,.34),amount=.98,seams=(5.49,))
+    finish(mats['Arctic'],enamel=True,span=11.,offset=(.48,.18,.51),amount=.9)
+    finish(mats['Graphite'],span=14.,offset=(.62,.44,.17),amount=.93)
+    finish(mats['Silver'],span=10.,offset=(.25,.78,.61),amount=.74)
+    wheel_wear(mats['Graphite'])
     return mats
 
 

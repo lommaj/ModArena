@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Arc158'
@@ -37,11 +38,63 @@ BALL = 1.54
 TILT, OFFSET = (-.8,-6.2,13.), (8.75,6.7,-.22)
 
 
+def patina(material, wells=False):
+    # Deposit around the four countersinks or in the valleys of the fired
+    # ceramic. Neither mask touches the Ion face, scale marks or red needle.
+    tree = material.node_tree
+    nodes, links = tree.nodes, tree.links
+    coord = next(n for n in nodes if n.type=='TEX_COORD').outputs['Object']
+    shader = next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+    mask = nodes.new('ShaderNodeMapRange')
+    if wells:
+        # Distances from the four screw axes on the rear face. The stain
+        # fades into the ochre enamel within 4 mm of each metal washer.
+        nearest = None
+        for y,z in ((4.11,2.53),(4.85,-1.56)):
+            for sign in (-1,1):
+                distance = nodes.new('ShaderNodeVectorMath')
+                distance.operation = 'DISTANCE'
+                links.new(coord,distance.inputs[0])
+                distance.inputs[1].default_value = (-6.37,sign*y,z)
+                if nearest is None:
+                    nearest = distance.outputs['Value']
+                else:
+                    closest = nodes.new('ShaderNodeMath')
+                    closest.operation = 'MINIMUM'
+                    links.new(nearest,closest.inputs[0])
+                    links.new(distance.outputs['Value'],closest.inputs[1])
+                    nearest = closest.outputs[0]
+        links.new(nearest,mask.inputs['Value'])
+        limits = (.36,.76,.87,0.)
+        stain = (.19,.087,.039)
+    else:
+        # Match the actual 1.49 cm insulator pitch, including the first valley.
+        split = nodes.new('ShaderNodeSeparateXYZ')
+        links.new(coord,split.inputs[0])
+        phase = nodes.new('ShaderNodeMath')
+        phase.operation = 'MULTIPLY_ADD'
+        links.new(split.outputs['X'],phase.inputs[0])
+        phase.inputs[1].default_value = tau/1.49
+        phase.inputs[2].default_value = -28.417*tau/1.49
+        wave = nodes.new('ShaderNodeMath')
+        wave.operation = 'COSINE'
+        links.new(phase.outputs[0],wave.inputs[0])
+        links.new(wave.outputs[0],mask.inputs['Value'])
+        limits = (.42,.98,0.,.72)
+        stain = (.49,.37,.25)
+    for key,value in zip(('From Min','From Max','To Min','To Max'),limits):
+        mask.inputs[key].default_value = value
+    for name,color,blend in [('Base Color',stain,'MULTIPLY'),('Roughness',(.56,)*3,'MIX')]:
+        socket = shader.inputs[name]
+        result = forge.make_mix_rgba(nodes,links,mask.outputs[0],socket.links[0].from_socket,color,blend)
+        links.new(result,socket)
+
+
 def palette():
     forge.MAT_DEFS.update({
         'Cobalt': ((.142,.263,.456),.43,.23,.38,(.73,.54,.31),2.1,(1,5,3),(0,0,0),0,.068,'paint'),
-        'Ochre': ((.998,.692,.102),.38,.22,.39,(.35,.235,.15),2.6,(2,5,3),(0,0,0),0,.074,'paint'),
-        'Insulator': ((.946,.895,.803),.04,.14,.24,(.77,.67,.56),1.6,(1,4,3),(0,0,0),0,.014,'glass'),
+        'Ochre': ((.964,.602,.076),.4,.25,.43,(.35,.235,.15),2.6,(2,5,3),(0,0,0),0,.074,'paint'),
+        'Insulator': ((.872,.797,.682),.04,.20,.31,(.77,.67,.56),1.6,(1,4,3),(0,0,0),0,.014,'glass'),
         'Neck': ((.754,.676,.58),.12,.23,.39,(.66,.61,.51),2.1,(1,3,3),(0,0,0),0,.023,'cast'),
         'Socket': ((.235,.219,.205),.72,.27,.42,(.63,.515,.38),2.7,(1,6,2),(0,0,0),0,.05,'cast'),
         'Nickel': ((.53,.517,.511),.91,.142,.233,(.78,.75,.66),1.8,(1,8,3),(0,0,0),0,.029,'metal'),
@@ -49,6 +102,13 @@ def palette():
         'Hand': ((.91,.038,.018),.12,.21,.32,(.77,.125,.092),2,(1,1,1),(.5,.005,.001),.47,.015,'paint'),
     })
     mats = forge.build_procedural_materials(GLOW,.42)
+    finish(mats['Cobalt'],enamel=True,span=20.,offset=(.35,.51,.49),amount=.94)
+    finish(mats['Ochre'],enamel=True,span=12.5,offset=(.73,.49,.4),amount=.92)
+    finish(mats['Socket'],span=17.,amount=.85)
+    finish(mats['Brass'],span=10.,amount=.88)
+    finish(mats['Nickel'],span=8.5,offset=(.71,.27,.48),amount=.72)
+    patina(mats['Ochre'],wells=True)
+    patina(mats['Insulator'])
     for mat, chip in [('Cobalt',(.46,.31,.14)),('Ochre',(.095,.075,.05)),('Socket',(.47,.39,.32))]:
         studio.scuff(mats[mat],chip)
     return mats
@@ -322,7 +382,10 @@ def measure(objs,exported=False):
         assert min_area>.000055,(obj.name,'small face',min_area,min(mesh.loop_triangles,key=lambda t:t.area).center)
         assert all(t.normal.length>.98 for t in mesh.loop_triangles)
         if exported:
-            assert len(faces)==len(mesh.polygons) and len(mesh.uv_layers)==1
+            assert len(faces)==len(mesh.polygons) and len(mesh.uv_layers)==(2 if obj==objs[0] else 1)
+            if obj==objs[0]:
+                from SurfaceDetail158 import instrument_uv
+                instrument_uv(obj,prism=False)
             assert all(-.001<=u<=1.001 for l in mesh.uv_layers.active.data for u in l.uv)
             assert mats==['Chassis_'+NAME]+(['Ion'] if obj==objs[0] else []),mats
         pieces.append((pts,faces))
@@ -435,6 +498,8 @@ def main():
         Path(tex[key]).replace(target)
         tex[key] = str(target)
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,.42)
+    from SurfaceDetail158 import instrument_uv
+    instrument_uv(objs[0],prism=False,write=True)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'ArcBaked.blend'),compress=True)

@@ -5,6 +5,38 @@ import bpy
 import HeroWeapons157 as forge
 
 
+def instrument_uv(obj, prism, write=False):
+    """Store the optical falloff separately from the baked atlas. Check it after FBX reload."""
+    mesh = obj.data
+    if write:
+        assert len(mesh.uv_layers) == 1
+        mesh.uv_layers.new(name='Instrument', do_init=False)
+        mesh.uv_layers.active_index = 0
+    assert len(mesh.uv_layers) == 2
+    uv = mesh.uv_layers[1].data
+    lo, hi = 1., 0.
+    for face in mesh.polygons:
+        luminous = mesh.materials[face.material_index].name.partition('.')[0] == 'Ion'
+        for i in face.loop_indices:
+            x,y,z = obj.matrix_world @ mesh.vertices[mesh.loops[i].vertex_index].co
+            target = (.5,.5)
+            if luminous and prism:
+                # The split panes taper outwards. Preserve the side rails and muzzle.
+                gain = 1. if x > -9.6 else max(.026, .32 - .086*(abs(y)+abs(z-3.74)))
+                target = (gain,.5)
+            elif luminous:
+                # Planar rather than per-vertex shading on the triangulated dial.
+                target = (.5+y/8.6,.5+(z-.755)/6.8)
+            if luminous:
+                lo, hi = min(lo,target[0]), max(hi,target[0])
+            assert all(0.<=v<=1. for v in target), target
+            if write:
+                uv[i].uv = target
+            else:
+                assert max(abs(a-b) for a,b in zip(uv[i].uv,target)) < .003
+    assert lo < .08 and hi > .91, (lo,hi)
+
+
 def finish(material, *, enamel=False, span=22., offset=(.31,.48,.28), amount=.8, seams=()):
     """Drive wear, reflectance and relief from the same material detail."""
     tree=material.node_tree

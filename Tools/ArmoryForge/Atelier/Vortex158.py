@@ -18,6 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Vortex158'
@@ -31,19 +32,70 @@ TRAVEL = 3.7
 TILT, OFFSET = (-3.4,-12.5,13.), (6.8,8.2,-1.35)
 
 
+def upholstery(material):
+    # Project across the three rolled cushions as a single hide. Raise the
+    # contact peaks and polish them slightly, leaving the creases matte.
+    tree = material.node_tree
+    nodes, links = tree.nodes, tree.links
+    coord = next(n for n in nodes if n.type=='TEX_COORD').outputs['Object']
+    shader = next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+    mapping = nodes.new('ShaderNodeMapping')
+    mapping.inputs['Scale'].default_value = (1/15.,)*3
+    mapping.inputs['Location'].default_value = (.57,.48,.54)
+    links.new(coord,mapping.inputs['Vector'])
+    hide = nodes.new('ShaderNodeTexImage')
+    path = Path(__file__).parent/'Surfaces'/'Leather.png'
+    hide.image = bpy.data.images.load(str(path),check_existing=True)
+    if not hide.image.packed_file:
+        hide.image.pack()
+    hide.projection = 'BOX'
+    hide.projection_blend = .22
+    links.new(mapping.outputs['Vector'],hide.inputs['Vector'])
+    gray = nodes.new('ShaderNodeRGBToBW')
+    links.new(hide.outputs['Color'],gray.inputs[0])
+    # The 5th and 95th percentile luminances of Leather.png in scene linear.
+    def response(low,high):
+        node = nodes.new('ShaderNodeMapRange')
+        for key,value in zip(('From Min','From Max','To Min','To Max'),(.027,.125,low,high)):
+            node.inputs[key].default_value = value
+        links.new(gray.outputs[0],node.inputs['Value'])
+        return node.outputs[0]
+    base = shader.inputs['Base Color']
+    tint = forge.make_mix_rgba(nodes,links,1.,base.links[0].from_socket,response(.54,1.23),'MULTIPLY')
+    links.new(tint,base)
+    links.new(response(.72,.49),shader.inputs['Roughness'])
+    bump = next(n for n in nodes if n.type=='BUMP')
+    bump.inputs['Strength'].default_value = .32
+    bump.inputs['Distance'].default_value = .032
+    links.new(response(0.,1.),bump.inputs['Height'])
+
+
 def palette():
     forge.MAT_DEFS.update({
-        'Saffron': ((.88,.32,.136),.44,.215,.38,(.83,.52,.34),2.1,(1,4,3),(0,0,0),0,.052,'paint'),
-        'Tangerine': ((.786,.248,.086),.43,.22,.38,(.75,.49,.28),2.1,(2,5,3),(0,0,0),0,.064,'paint'),
+        'Saffron': ((.845,.339,.154),.46,.25,.415,(.83,.52,.34),2.1,(1,4,3),(0,0,0),0,.052,'paint'),
+        'Tangerine': ((.756,.274,.115),.46,.255,.42,(.75,.49,.28),2.1,(2,5,3),(0,0,0),0,.064,'paint'),
         'Ivory': ((.995,.915,.763),.17,.21,.32,(.74,.52,.37),1.5,(1,4,3),(0,0,0),0,.021,'paint'),
         'Blueing': ((.209,.257,.339),.78,.22,.39,(.664,.411,.25),2.1,(1,5,3),(0,0,0),0,.072,'cast'),
         'Socket': ((.203,.199,.192),.72,.252,.42,(.63,.515,.38),2.7,(1,6,2),(0,0,0),0,.048,'cast'),
         'Titanium': ((.644,.628,.603),.91,.17,.247,(.78,.75,.66),1.8,(1,8,3),(0,0,0),0,.028,'metal'),
         'Gold': ((.854,.637,.385),.88,.164,.274,(.81,.704,.525),2.2,(1,6,6),(0,0,0),0,.029,'metal'),
         'Ink': ((.065,.053,.05),.02,.52,.64,(.16,.13,.09),2,(1,1,2),(0,0,0),0,.008,'grip'),
-        'Pad': ((.163,.153,.152),.035,.43,.59,(.27,.23,.195),3.2,(4,2,3),(0,0,0),0,.045,'grip'),
+        'Pad': ((.206,.188,.178),.02,.52,.73,(.27,.23,.195),3.2,(4,2,3),(0,0,0),0,.045,'grip'),
     })
     mats = forge.build_procedural_materials(GLOW,.48)
+    finish(mats['Saffron'],enamel=True,span=24.,offset=(.195,.43,.57),amount=.95)
+    finish(mats['Tangerine'],enamel=True,span=18.,offset=(.67,.47,.56),amount=.85)
+    finish(mats['Ivory'],enamel=True,span=15.,offset=(.27,.48,.3),amount=.64)
+    finish(mats['Blueing'],span=16.,amount=.96)
+    finish(mats['Socket'],span=22.,offset=(.67,.29,.31),amount=.78)
+    finish(mats['Gold'],span=14.,amount=.64)
+    # Lengthen the brushing along the stroke. The flutes and vent lips
+    # keep their own burnished bevels under the directional steel texture.
+    finish(mats['Titanium'],span=26.,amount=.52)
+    tile = next(n for n in mats['Titanium'].node_tree.nodes if n.type=='TEX_IMAGE')
+    mapping = tile.inputs['Vector'].links[0].from_node
+    mapping.inputs['Scale'].default_value = (1/26.,1/9.,1/9.)
+    upholstery(mats['Pad'])
     for key,color in [('Saffron',(.57,.33,.16)),('Tangerine',(.53,.24,.09)),
                       ('Blueing',(.59,.328,.132)),('Socket',(.36,.29,.22))]:
         studio.scuff(mats[key],color)

@@ -165,6 +165,7 @@ $packages=@(
     if($Id -ceq 'Flamethrower158'){"$surfaces/MI_AF_$($Id)_Blast.uasset"}
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
     if($Id -ceq 'Knot158'){"$surfaces/M_AF_Knot158_Paint.uasset"}
+    if($Id -cin 'Arc158','Prism158'){"$surfaces/M_AF_${Id}_Optics.uasset"}
     if($Id -cin 'Pulse158','Vault158','Wisp158','Bastion158','Kite158','Weaver158','Surge158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
@@ -244,6 +245,9 @@ foreach($report in 'rig_staged.json','rig_checked.json'){
 $results=Get-Content -LiteralPath "$ready/rig_checked.json" -Raw | ConvertFrom-Json -AsHashtable
 if($results.id -cne $Id -or $results.meshes.Count -ne (1+$moving.Count) -or $results.lod0_triangles -le 0){
     throw 'Incomplete mesh audit'
+}
+if($Id -cin 'Arc158','Prism158' -and ($results.optics.parent -cne "M_AF_${Id}_Optics" -or $results.optics.uv_channel -ne 1)){
+    throw "Missing verified display optics for $Id"
 }
 if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -or
    $results.meter.uv_channel -ne 1 -or $results.meter.rows -ne 7 -or $results.meter.pickup_signal -ne 3.75 -or

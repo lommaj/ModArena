@@ -25,6 +25,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SceneCapture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -67,6 +68,7 @@ struct FReel
     int32 Zone=0,Key=0,Hits=0,Deaths=0,Subjects=0,Teleports=0;
     uint32 ArmedLife=MAX_uint32;
     int32 FocusKey=0,Accepted=0,Stray=0;
+    FString SurfaceArena;
     TWeakObjectPtr<APlayerController> FocusController;
     TWeakObjectPtr<AArenaRunner> FocusOwner;
     static constexpr int32 FluxKey=4;
@@ -459,6 +461,7 @@ struct FReel
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
             (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
         const bool Valid=Gear && FocusOwner.Get()==Source && FocusController.Get()==PC &&
+            (SurfaceArena.IsEmpty() || (PC && PC->IsInputKeyDown(EKeys::LeftMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RightHeld || Release) &&
             Gear->InventoryLife()==ArmedLife && Slot==FocusKey-1 && Slot==Display && State &&
             ArenaCatalog::IsCircuit(State)==Circuit && Gear->Inventory.Selected==Slot && Gear->Local.Life==ArmedLife;
@@ -635,6 +638,14 @@ struct FReel
         int32 Seconds=45;
         FParse::Value(FCommandLine::Get(),TEXT("ReelSeconds="),Seconds);
         FParse::Value(FCommandLine::Get(),TEXT("ReelWeaponKey="),FocusKey);
+        FParse::Value(FCommandLine::Get(),TEXT("ReelSurface="),SurfaceArena);
+        if(!SurfaceArena.IsEmpty()){
+            const auto* Board=World.GetGameState<AArenaState>();
+            if(!Board || Board->Layout!=SurfaceArena || Board->FreeRun || Seconds!=5 ||
+               (SurfaceArena!=TEXT("Spillway") && SurfaceArena!=TEXT("PumpHouse")) ||
+               FocusKey<1 || FocusKey>9 || FocusKey==FluxKey || World.GetNetMode()!=NM_Standalone ||
+               !FParse::Param(FCommandLine::Get(),TEXT("ReelSustain"))) return false;
+        }
         AltHold=FParse::Param(FCommandLine::Get(),TEXT("ReelAlternateHold"));
         if(FocusKey<0 || FocusKey>ArenaCatalog::MaxSlots || (AltHold && !FocusKey)) return false;
         Knife=FParse::Param(FCommandLine::Get(),TEXT("ReelKnife"));
@@ -787,6 +798,7 @@ struct FReel
     // moves. Opponents keep their own navigation and combat state.
     void Approach(UWorld& World,AArenaMode& Mode,AArenaState& State,AArenaRunner& Hero)
     {
+        if(!SurfaceArena.IsEmpty()) return;
         if(Beacon()) return; // Never reposition the player in a teleport proof.
         if(!LiveMesh(Mode) && !Choose(World,Mode,State,Hero,false)) return;
         auto* Mesh=Watch.Get();
@@ -1075,6 +1087,65 @@ struct FReel
 
     // The PNG is rendered after input and animation. Read the side camera
     // and the two world poses on that same tick, including frame 299.
+    void SurfacePost(UWorld* World,ELevelTick,float)
+    {
+        // Observe the live owner's components after input. Do not change residency,
+        // the player's exposure or the HUD for a surface review.
+        if(Done || SurfaceArena.IsEmpty() || !Camera.IsValid() || Camera->GetWorld()!=World || CaptureFrame<0) return;
+        auto* Hero=FocusOwner.Get();
+        auto* PC=FocusController.Get();
+        auto* State=World->GetGameState<AArenaState>();
+        if(!Hero || !Hero->Eyes || !PC || !State || Hero->Health<=0 || State->Layout!=SurfaceArena ||
+           PC->GetViewTarget()!=Hero || State->FreeRun || State->ComputeMatchPhase()!=EArenaMatchPhase::Live)
+            return Stop(TEXT("lost live surface view"));
+        FString Mesh=TEXT("none");
+        const bool Legacy=FocusKey==2 || FocusKey==3;
+        int32 Maps=0,Low=0,Hands=0,Collectors=0;
+        TInlineComponentArray<UMeshComponent*> Parts(Hero);
+        for(auto* Part:Parts){
+            if(!Part->IsRegistered() || !Part->IsAttachedTo(Hero->Eyes) || !Part->IsVisible() || Part->bHiddenInGame) continue;
+            if(Part->ComponentHasTag(TEXT("ArenaGrip")) || Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Hands;
+            auto* Stock=Cast<UStaticMeshComponent>(Part);
+            if(!Stock || !Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->GetStaticMesh()) continue;
+            ++Collectors;
+            Mesh=Stock->GetStaticMesh()->GetName();
+            for(auto* Mat:Stock->GetMaterials()){
+                if(!Mat) continue;
+                TArray<UTexture*> Used;
+                Mat->GetUsedTextures(Used);
+                for(auto* Tex:Used){
+                    auto* Map=Cast<UTexture2D>(Tex);
+                    if(!Map || !Map->GetPathName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/"))) continue;
+                    ++Maps;
+                    const int32 Resident=Map->GetNumResidentMips();
+                    if(!Resident || (Map->GetSizeX() >> FMath::Max(0,Map->GetNumMips()-Resident))<(Legacy?512:2048)) ++Low;
+                }
+            }
+        }
+        const FVector Eye=Hero->Eyes->GetComponentLocation();
+        auto* Sun=State->FindComponentByClass<UDirectionalLightComponent>();
+        bool Direct=Sun && Sun->IsVisible() && Sun->Intensity>0 && Sun->CastShadows;
+        if(Direct){
+            FCollisionQueryParams Params(SCENE_QUERY_STAT(ReelSurface),false,Hero);
+            FHitResult Hit;
+            const FVector End=Eye-Sun->GetForwardVector()*6000.;
+            int32 Skipped=0;
+            while(World->LineTraceSingleByChannel(Hit,Eye,End,ECC_Visibility,Params)){
+                auto* Blocker=Hit.GetComponent();
+                if(!Blocker || Blocker->CastShadow || (!Blocker->bHiddenInGame && Blocker->IsVisible()) || ++Skipped>8){
+                    Direct=false;
+                    break;
+                }
+                Params.AddIgnoredComponent(Blocker);
+            }
+        }
+        UE_LOG(LogTemp,Display,TEXT("REEL surface f=%d map=%s mesh=%s hud=%d reduced=%d stable=%d fx=%d maps=%d complete=%d hands=%d direct=%d eye=%s fov=%.2f fp=%.2f"),
+            CaptureFrame,*State->Layout,*Mesh,int32(PC->GetHUD() && PC->GetHUD()->bShowHUD && !Hero->bMenu && !Hero->bCleanView),
+            int32(Hero->bReduced),int32(Hero->bStableView),int32(Hero->EffectsPreset),Maps,
+            int32(Collectors==1 && (Legacy?Maps>=4:Maps==4) && !Low),Hands,
+            int32(Direct),*Eye.ToString(),Hero->Eyes->FieldOfView,Hero->Eyes->FirstPersonFieldOfView);
+    }
+
     void KnifePost(UWorld* World,ELevelTick,float Dt)
     {
         if(!Knife || Done || !World || !Camera.IsValid() || Camera->GetWorld()!=World || CaptureFrame<0) return;
@@ -1339,7 +1410,8 @@ struct FReel
             FocusGear->Inventory.Selected==FocusKey-1 && FocusGear->ConfirmedSlot()==FocusKey-1 &&
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
-        const bool Tap=Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
+        const bool SurfaceWindow=SurfaceArena.IsEmpty() || (Frame>=60 && Frame<200);
+        const bool Tap=SurfaceWindow && Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){
             if(Tap) RightHeld=PairedHold()?Frame>=180:RocketHold()?Frame>=282:AltHold || (Beacon() && Disc==EDisc::Deployed);
@@ -1436,6 +1508,8 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
     if(FParse::Param(Args,TEXT("ReelKnife")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
+    else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))
+        Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::SurfacePost);
     FCoreDelegates::OnEnginePreExit.AddLambda([]{
         ActiveReel=nullptr;
         FWorldDelegates::OnWorldPreActorTick.Remove(Reel.Tick);

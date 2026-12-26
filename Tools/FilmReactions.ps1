@@ -19,9 +19,17 @@ param(
     [switch]$AlternateHold,
     [double]$Exposure=1.6,
     # Modern Strike, fixed five-second exercise via keyboard and mouse.
-    [switch]$Knife
+    [switch]$Knife,
+    [ValidateSet('Spillway','PumpHouse')][string]$SurfaceArena
 )
 $ErrorActionPreference='Stop'
+if($SurfaceArena){
+    if($Modes.Count -ne 1 -or $Modes[0] -ne 'ArenaDM' -or $WeaponKey -notin 1,2,3,5,6,7,8,9 -or
+       $Seconds -ne 5 -or !$Sustain -or $AlternateHold -or $Knife){
+        throw 'SurfaceArena requires -Modes ArenaDM -Seconds 5 -Sustain and -WeaponKey 1..9 except 4'
+    }
+    $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
+}
 if($WeaponKey -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Knife -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'Salt' -or $Seconds -ne 5 -or $WeaponKey -or $Sustain -or $AlternateHold)){
@@ -43,6 +51,7 @@ $urls=@{
 }
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
+if($SurfaceArena){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry',"Arena=$SurfaceArena")}
 
 # The regular take verifier checks frame files and the side stream. In this
 # mode also require a fresh selection, accepted primary presses in Live,
@@ -502,6 +511,79 @@ function Measure-ReelObservations([string]$Log,[int]$WoundChanges,[int]$Deaths){
     [pscustomobject]@{WoundChanges=$WoundChanges; HPDropSamples=$losses.Count; WatchedDeaths=$Deaths}
 }
 
+function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key){
+    # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
+    $mesh=@('SM_Pulse158','SM_Tide','SM_Nova',$null,'SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
+    $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
+    if(!$mesh -or $events.Count -lt 259 -or $events[0].Line -cnotmatch 'REEL focus ' -or
+       $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
+       $events[-1].Line -cnotmatch 'REEL finish frames=300 .* teleports=0 reason=complete\s*$'){
+        throw "Expected a five-second $Arena surface take with no scripted teleport for $mesh in $Log"
+    }
+    $coordinate='(-?\d+(?:\.\d+)?)'
+    $proof="^map=$Arena mesh=$mesh hud=1 reduced=0 stable=0 fx=[1-9]\d* maps=(\d+) complete=1 hands=2 " +
+           "direct=([01]) eye=X=$coordinate Y=$coordinate Z=$coordinate fov=(\d+(?:\.\d+)?) fp=76\.00\s*$"
+    $maxStep=0.
+    $maxDrift=0.
+    $previous=-1
+    $next=45
+    $direct=0
+    $first=-1
+    $last=-1
+    for($i=1;$i -lt $events.Count-2;++$i){
+        $event=$events[$i]
+        if($event.Line -cmatch 'REEL shot f=(\d+) key=\d+ slot=\d+ display=\d+ life=(\d+) '){
+            $shot=[int]$Matches[1]
+            # Input opens at 60 and closes after 199. Allow up to three ticks for release.
+            if($shot -lt 60 -or $shot -gt 202){throw "Shot outside surface input window f=$shot in $Log"}
+            if($shot -ne $next){throw "Expected shot f=$shot immediately before its post-actor sample in $Log"}
+            if($first -lt 0){$first=$shot; $life=$Matches[2]}
+            if($Matches[2] -ne $life){throw "Inventory life changed at surface shot f=$shot in $Log"}
+            $last=$shot
+            continue
+        }
+        if($event.Line -cnotmatch 'REEL surface f=(\d+) (.*)$' -or [int]$Matches[1] -le $previous){
+            throw "Unexpected surface event in $Log at line $($event.LineNumber)"
+        }
+        $previous=[int]$Matches[1]
+        $fields=$Matches[2]
+        if($previous -lt 45){continue} # Weapon selection, streaming and hand reveal.
+        if($previous -ne $next -or $previous -gt 299 -or $fields -cnotmatch $proof){
+            throw "Expected a settled $Arena $mesh surface frame $next in $Log at line $($event.LineNumber). Found $($event.Line)"
+        }
+        # Only Tide and Nova still bind the legacy collection of small maps.
+        $maps=[int]$Matches[1]
+        if($maps -lt 4 -or ($maps -ne 4 -and $Key -notin 2,3)){
+            throw "Unexpected $mesh texture count $maps at surface frame $next in $Log"
+        }
+        $direct+=[int]$Matches[2]
+        $eye=[double[]]@($Matches[3],$Matches[4],$Matches[5])
+        if($next -eq 45){
+            $fov=[double]$Matches[6]
+            $startEye=$priorEye=$eye
+        }
+        if($fov -lt 80 -or $fov -gt 125 -or [double]$Matches[6] -ne $fov){
+            throw "Invalid or changing surface FOV at frame $next in $Log"
+        }
+        # Allow real knockback. Track peak travel from the settled eye and
+        # reject discontinuities over one metre in one 60 Hz tick.
+        $step=0.
+        $drift=0.
+        for($axis=0;$axis -lt 3;++$axis){
+            $step+=[Math]::Pow($eye[$axis]-$priorEye[$axis],2)
+            $drift+=[Math]::Pow($eye[$axis]-$startEye[$axis],2)
+        }
+        $maxStep=[Math]::Max($maxStep,[Math]::Sqrt($step))
+        $maxDrift=[Math]::Max($maxDrift,[Math]::Sqrt($drift))
+        if($maxStep -gt 100){throw "Surface eye jumped $maxStep cm at frame $next in $Log"}
+        $priorEye=$eye
+        ++$next
+    }
+    if($next -ne 300 -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
+    # The camera sample is a lighting observation. A reviewer judges the rendered finish.
+    "surface map=$Arena mesh=$mesh frames=45..299 direct=$direct other=$(255-$direct) preShot=$($first-45) shots=$first..$last postShot=$(299-$last) life=$life fov=$fov fp=76 maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport"
+}
+
 function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $log=Join-Path $Folder 'Game.log'
     $finish=@(Select-String -LiteralPath $log -Pattern 'REEL finish ')
@@ -513,6 +595,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $deaths=[int]$Matches[3]
     if($Knife){Assert-KnifeReel $log $Count}
     if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
+    if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey}
     $fp=Join-Path $Folder 'fp'
     $files=@(Get-ChildItem -LiteralPath $fp -File -Filter 'F*.png' | Sort-Object Name)
     $side=Get-Item -LiteralPath (Join-Path $Folder 'side.bgra')
@@ -532,11 +615,13 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     if($Playlist -eq 'InstaFreeze' -and ($deaths -or (Select-String -LiteralPath $log -Pattern 'REEL kill ' -Quiet))){
         throw "Freeze classified as a death in $log. Check the editor build."
     }
-    return [pscustomobject]@{
+    $take=[pscustomobject]@{
         Mode=$Playlist; Frames=$frames; WoundChanges=$observed.WoundChanges; Dir=$Folder
         HPDropSamples=$observed.HPDropSamples; WatchedDeaths=$observed.WatchedDeaths
         Freezes=$freezes.Count; Mine=$mine; WatchedMine=$watched; Finish=$finish[0].Line
     }
+    if($SurfaceArena){$take | Add-Member -NotePropertyName Surface -NotePropertyValue $surface}
+    return $take
 }
 
 $results=@()
@@ -554,6 +639,7 @@ foreach($mode in $Modes){
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-FixedSeed',"-ReactionReel=$dir","-ReelSeconds=$Seconds","-ReelExposure=$Exposure",
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
+    if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($Knife){$argv+='-ReelKnife'}
     if($Sustain){$argv+='-ReelSustain'}
     if($AlternateHold){$argv+='-ReelAlternateHold'}
@@ -562,6 +648,7 @@ foreach($mode in $Modes){
     if(!$proc.WaitForExit(1000*60*25)){ $proc.Kill(); throw "TIMEOUT $mode in $dir" }
     if($proc.ExitCode -ne 0){throw "Editor exited $($proc.ExitCode) in $dir"}
     $take=Get-ReelTake $dir $n $mode
+    if($SurfaceArena){Write-Output $take.Surface}
     Write-Output ($take.Finish.Replace(' hits=',' woundChanges=').Replace(' deaths=',' watchedDeaths=')+" hpDropSamples=$($take.HPDropSamples)")
     Write-Output "fpFrames=$n sideFrames=$n"
     $side="$dir\side.bgra"

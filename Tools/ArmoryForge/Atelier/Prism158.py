@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
 from Pulse158 import fastener
+from SurfaceDetail158 import finish, instrument_uv
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Prism158'
@@ -31,8 +32,8 @@ STROKE = 5.
 
 def palette():
     forge.MAT_DEFS.update({
-        'Indigo': ((.174,.215,.422),.37,.22,.41,(.51,.54,.63),2.65,(1,3,1),(0,0,0),0,.061,'paint'),
-        'Shoulder': ((.236,.276,.513),.42,.18,.34,(.61,.64,.72),2.45,(1,2,2),(0,0,0),0,.053,'paint'),
+        'Indigo': ((.193,.214,.305),.37,.31,.46,(.51,.54,.63),2.65,(1,3,1),(0,0,0),0,.061,'paint'),
+        'Shoulder': ((.248,.261,.372),.42,.28,.41,(.61,.64,.72),2.45,(1,2,2),(0,0,0),0,.053,'paint'),
         'Lemon': ((1.,.765,.035),.24,.19,.37,(.72,.64,.53),2.6,(1,3,2),(0,0,0),0,.062,'paint'),
         'Steel': ((.38,.387,.422),.79,.18,.38,(.76,.74,.72),1.6,(1,11,4),(0,0,0),0,.054,'metal'),
         'Char': ((.19,.19,.215),.69,.29,.44,(.48,.45,.46),2.9,(1,7,3),(0,0,0),0,.071,'cast'),
@@ -40,8 +41,11 @@ def palette():
         'Glass': ((.037,.227,.296),.48,.1,.18,(.13,.4,.5),1,(1,1,1),(0,0,0),0,.002,'glass'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for name in ('Indigo','Shoulder','Lemon','Steel','Char'):
-        studio.scuff(mats[name],(.6,.53,.42) if name=='Lemon' else (.56,.55,.6))
+    finish(mats['Indigo'],span=26.,amount=.62)
+    finish(mats['Shoulder'],enamel=True,span=25.,amount=.68,offset=(.1,.3,.9))
+    finish(mats['Lemon'],enamel=True,span=16.,amount=.87)
+    for name in ('Steel','Char'):
+        finish(mats[name],span=20.,amount=.84)
     return mats
 
 
@@ -317,6 +321,8 @@ def measure(objs,exported=False):
         assert all(t.normal.length>.98 for t in mesh.loop_triangles)
         mats = [m.name.partition('.')[0] for m in mesh.materials]
         if exported:
+            if obj == objs[0]:
+                instrument_uv(obj,prism=True)
             assert len(faces)==len(mesh.polygons) and mesh.uv_layers.active
             assert all(-.001<=u<=1.001 for l in mesh.uv_layers.active.data for u in l.uv)
             expected = ['Chassis_'+NAME]+(['Ion'] if obj==objs[0] else [])
@@ -450,6 +456,7 @@ def main():
         Path(tex[key]).replace(target)
         tex[key] = str(target)
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
+    instrument_uv(objs[0],prism=True,write=True)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'PrismBaked.blend'),compress=True)

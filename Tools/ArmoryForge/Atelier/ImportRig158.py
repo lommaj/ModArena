@@ -258,6 +258,41 @@ def charge_meter(sectors):
     return checked_graph(name, graph, outputs)
 
 
+def instrument():
+    # Keep the charge signal live. UV1 controls only the display optics and
+    # remains independent of the chassis atlas and the mechanism's timing.
+    prism = rig_id == 'Prism158'
+    graph = [
+        ('tint', 'VectorParameter', -760, -510, {}, dict(parameter_name='Tint', default_value=u.LinearColor(*rgb, 1))),
+        ('base', 'Multiply', -320, -510, {'A':'tint'}, dict(const_b=.035 if prism else .18)),
+        ('metal', 'ScalarParameter', -320, -320, {}, dict(parameter_name='Metal', default_value=.65)),
+        ('rough', 'ScalarParameter', -320, -180, {}, dict(parameter_name='Rough', default_value=.25)),
+        ('signal', 'VectorParameter', -630, 20, {}, dict(parameter_name='Signal', default_value=u.LinearColor(*rgb, 1))),
+        ('uv', 'TextureCoordinate', -1800, 360, {}, dict(coordinate_index=1)),
+    ]
+    if prism:
+        # A single uniform Signal still powers the four facets and both rails.
+        # Attenuate the blue glass more strongly on its outer bevels.
+        graph.extend([
+            ('transmission', 'ComponentMask', -1300, 330, {'':'uv'}, dict(r=True,g=False,b=False,a=False)),
+            ('root', 'LinearInterpolate', -960, 330, {'Alpha':'transmission'}, dict(const_a=.42, const_b=1.)),
+            ('gain', 'Multiply', -630, 330, {'A':'transmission','B':'root'}, {}),
+        ])
+    else:
+        # Arc's convex glass darkens around its brass seat. Evaluate the
+        # ellipse per pixel so it crosses the gauge triangulation smoothly.
+        graph.extend([
+            ('center', 'Subtract', -1500, 360, {'A':'uv'}, dict(const_b=.5)),
+            ('radius', 'DotProduct', -1300, 330, {'A':'center','B':'center'}, {}),
+            ('falloff', 'Multiply', -1100, 330, {'A':'radius'}, dict(const_b=-2.35)),
+            ('offset', 'Add', -870, 330, {'A':'falloff'}, dict(const_b=.91)),
+            ('gain', 'Saturate', -630, 330, {'':'offset'}, {}),
+        ])
+    graph.append(('light', 'Multiply', -270, 65, {'A':'signal','B':'gain'}, {}))
+    return checked_graph(f'M_AF_{rig_id}_Optics',graph,
+                         dict(BASE_COLOR='base', METALLIC='metal', ROUGHNESS='rough', EMISSIVE_COLOR='light'))
+
+
 def utility_tile():
     # The local owner drives RGB = ready, spent, blocked. The unowned
     # pickup and spectator view use a nominal icon, never private charges.
@@ -492,7 +527,7 @@ def part(suffix, materials):
             require(not sm.is_section_collision_enabled(mesh, lod, section), f'{label} collision {lod}:{section}')
         lods.append(dict(triangles=triangles, vertices=vertices, uv_channels=channels, sections=sections))
     require(lods and lods[0]['sections'] == len(slots), f'{label} LOD0 material sections')
-    if label in ('SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158', 'SM_Bastion158', 'SM_Kite158', 'SM_Weaver158', 'SM_Surge158') or (utility and 'Ion' in materials):
+    if label in ('SM_Arc158', 'SM_Prism158', 'SM_Pulse158', 'SM_Vault158', 'SM_Wisp158', 'SM_Injector158', 'SM_Bastion158', 'SM_Kite158', 'SM_Weaver158', 'SM_Surge158') or (utility and 'Ion' in materials):
         require(lods[0]['uv_channels'] >= 2, 'Meter requires UV1 on the receiver')
     target = rig['triangles'][label]
     require(lods[0]['triangles'] == target, f"{label} LOD0 has {lods[0]['triangles']} triangles, expected {target}")
@@ -536,7 +571,8 @@ hero = instance(f'MI_AF_Hero_{rig_id}', rig_parent('HeroPBR'), maps, dict(Emissi
 rgb = rig['ion']
 sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10, 'Weaver158': 8, 'Surge158': 3}.get(rig_id, 0)
 meter = sectors > 0 or rig_id == 'Pulse158'
-parent = charge_meter(sectors) if meter else rig_parent('Light')
+optics = rig_id in ('Arc158','Prism158')
+parent = instrument() if optics else charge_meter(sectors) if meter else rig_parent('Light')
 pickup = .1 if rig_id in ('SaltSmoke158', 'SaltFlash158') else .5 if rig_id in EQUIPMENT else 3. if sectors else 3.75 if meter else 2.6
 signal = (pickup, 0, 0, 1) if sectors else (*(v * pickup for v in rgb), 1)
 paint = rig_id == 'Knot158'
@@ -583,6 +619,8 @@ if rig_id == 'Swift158':
 report = dict(id=rig_id, ion=rgb, meshes=meshes, lod0_triangles=sum(m['lods'][0]['triangles'] for m in meshes.values()))
 if rig_id == 'Translocator158':
     report['action_ion'] = rig['action_ion']
+if optics:
+    report['optics'] = dict(parent=parent.get_name(), uv_channel=1)
 if meter:
     report['meter'] = dict(parent=parent.get_name(), uv_channel=1, rows=sectors or 7, pickup_signal=pickup)
 path = ready / ('rig_checked.json' if verify else 'rig_staged.json')
