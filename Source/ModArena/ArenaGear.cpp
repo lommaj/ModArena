@@ -1332,8 +1332,9 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
     }
     // Render spinning dropped Enforcer pickups in Circuit mode.
     if(ArenaCatalog::IsCircuit(S)){
-        UStaticMesh* DuetMesh=FPackageName::DoesPackageExist(TEXT("/Game/Pickups/Armory/SM_Duet"))
-            ?LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Armory/SM_Duet")):nullptr;
+        const auto* DuetPath=ArenaCatalog::Circuit[CircuitPlay::Duet].Collector;
+        UStaticMesh* DuetMesh=S->DroppedEnforcers.Num()>DroppedEnforcerMeshes.Num() &&
+            FPackageName::DoesPackageExist(DuetPath)?LoadObject<UStaticMesh>(nullptr,DuetPath):nullptr;
         while(DroppedEnforcerMeshes.Num()<S->DroppedEnforcers.Num()){
             UStaticMeshComponent* Comp=DuetMesh?NewObject<UStaticMeshComponent>(S):S->Panel(FVector::ZeroVector,{28,8,16},FLinearColor(.025f,1.f,.73f),4.f,false);
             if(DuetMesh && Comp){
@@ -1343,6 +1344,7 @@ void UArenaGearPool::TickComponent(float Dt,ELevelTick Type,FActorComponentTickF
                 Comp->SetGenerateOverlapEvents(false);
                 Comp->SetCastShadow(false);
                 Comp->RegisterComponent();
+                ArenaView::FMechanism::Mount(Comp,Comp,false,false);
             }
             DroppedEnforcerMeshes.Add(Comp);
         }

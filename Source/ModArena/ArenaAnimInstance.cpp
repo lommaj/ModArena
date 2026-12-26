@@ -1,4 +1,5 @@
 #include "ArenaAnimInstance.h"
+#include "ArenaGear.h"
 #include "Conversion/RelayField.h"
 #include "Conversion/RelayMode.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -81,6 +82,7 @@ void FArenaLocomotionAnimProxy::Initialize(UAnimInstance* InAnimInstance)
     Momentum.SetProfile(InAnimInstance->GetSkelMeshComponent());
     GripForm = ArenaCatalog::EForm::Count;
     GripStyle = EArenaGripStyle::None;
+    bPairedDuet = false;
     GripBlendAlpha = 0.f;
     CrouchBlendAlpha = 0.f;
     GripRecoilAlpha = 0.f;
@@ -175,6 +177,7 @@ void FArenaLocomotionAnimProxy::SetMotionInput(const FVector& InVelocity, const 
 void FArenaLocomotionAnimProxy::SetWeaponGripInput(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash)
 {
     GripForm = InForm;
+    bPairedDuet = false;
     GripStyle = ArenaGripPose::Classify(InForm);
     bCrouching = bInCrouching;
     BladeAlpha = 0.f;
@@ -240,6 +243,7 @@ void FArenaLocomotionAnimProxy::ResetCombatMotion()
 {
     Injury={};
     Stock={};
+    DuetRightWrist=DuetLeftWrist={};
     Momentum={};
     GripRecoilAlpha=0.f;
 }
@@ -257,6 +261,12 @@ void FArenaLocomotionAnimProxy::AdvanceMotion(float DeltaSeconds)
     Injury.Advance(Dt);
     if (Stock.Form!=GripForm || ReloadProgress>0.f) Stock={};
     Stock.Advance(Dt);
+    if(bPairedDuet){
+        DuetRightWrist.Advance(Dt);
+        DuetLeftWrist.Advance(Dt);
+    }else if(DuetRightWrist.Settle>0.f || DuetLeftWrist.Settle>0.f){
+        DuetRightWrist=DuetLeftWrist={};
+    }
 
     // Smooth upper-body aim pitch toward replicated control/look pitch.
     SmoothedPitchDeg = FMath::Lerp(SmoothedPitchDeg, TargetPitchDeg, 1.f - FMath::Exp(-16.f*Dt));
@@ -524,7 +534,7 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             const FVector ShL = CSPose.GetComponentSpaceTransform(ShLIdx).GetLocation();
 
             // Character faces +Y, up is +Z, character's right is -X.
-            const float KickPitch=Stock.Settle>0.f ? Stock.Rise :
+            const float KickPitch=bPairedDuet?DuetRightWrist.Rise:Stock.Settle>0.f ? Stock.Rise :
                 GripForm==ArenaCatalog::EForm::Flamethrower ? 0.f : GripRecoilAlpha*4.5f;
             const float PitchRad = FMath::DegreesToRadians(FMath::Clamp(WeaponPitchDeg + KickPitch, -87.f, 89.f));
             const FQuat PitchQ(FVector::UnitX(), PitchRad);
@@ -536,7 +546,7 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
             const FQuat WeaponAimCS = FMatrix(AimFwd, AimRight, AimUp, FVector::ZeroVector).ToQuat();
             FQuat DesiredHandR = (WeaponAimCS * ArenaGripPose::WeaponInHandRotation(GripStyle).Inverse()).GetNormalized();
 
-            const double KickBack = Stock.Settle>0.f ? Stock.Compression : GripRecoilAlpha*3.5;
+            const double KickBack = bPairedDuet?DuetRightWrist.Compression:Stock.Settle>0.f ? Stock.Compression : GripRecoilAlpha*3.5;
             FVector TargetR = ShR + AimFwd * (24.0 - KickBack) - AimUp * 18.0 + AimRight * -5.0;
             FVector TargetL = ShR + AimFwd * (40.0 - KickBack) - AimUp * 15.0 + AimRight * -14.0;
             bool bUseLeftSupport = true;
@@ -593,7 +603,17 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                 TargetR+=(AimFwd*14.-AimRight*3.+AimUp*4.)*BladeAlpha;
             const auto* Contact = ArenaGripPose::Contacts(GripForm);
             FQuat SupportRotation = FQuat::Identity;
-            if (Contact && Contact->bSupported)
+            if (bPairedDuet)
+            {
+                // The spine and shoulder still absorb the shared impulse above.
+                // Each wrist recovers from its own accepted shots.
+                const float LeftPitch=FMath::DegreesToRadians(FMath::Clamp(WeaponPitchDeg+DuetLeftWrist.Rise,-87.f,89.f));
+                const FQuat LeftKick(FVector::UnitX(),LeftPitch-PitchRad);
+                const FVector LeftReach=AimFwd*(30.-DuetLeftWrist.Compression)-AimUp*16.;
+                TargetL=ShL+LeftKick.RotateVector(LeftReach)-AimRight*2.+FVector::UnitY()*Clearance+Unload;
+                SupportRotation=(LeftKick*WeaponAimCS*ArenaGear::DuetLeftRotation().Inverse()).GetNormalized();
+            }
+            else if (Contact && Contact->bSupported)
             {
                 // Bring the stock inside the shoulder. Solve the off hand from the
                 // same rigid grip spacing as the mesh, including pitch and recoil.
@@ -699,9 +719,11 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
 
         const bool bFist = (GripStyle == EArenaGripStyle::MeleeBlade || GripForm == ArenaCatalog::EForm::Flux);
         const bool bHeavy = (GripStyle == EArenaGripStyle::HeavyLauncher);
-        const float IdxCurl = bFist ? 34.f : (bHeavy ? 10.f : 7.f) + GripRecoilAlpha * 14.f;
+        const auto TriggerPull=[](const FStock& Hand){return FMath::Clamp((Hand.Settle-.335f)/.085f,0.f,1.f);};
+        const float RightPull=bPairedDuet?TriggerPull(DuetRightWrist):GripRecoilAlpha;
+        const float IdxCurl = bFist ? 34.f : (bHeavy ? 10.f : 7.f) + RightPull * 14.f;
         CurlLocal(TEXT("index_01_r"),  -FVector::UnitZ(), IdxCurl);
-        CurlLocal(TEXT("index_02_r"),  -FVector::UnitZ(), bFist ? 50.f : 26.f + GripRecoilAlpha * 10.f);
+        CurlLocal(TEXT("index_02_r"),  -FVector::UnitZ(), bFist ? 50.f : 26.f + RightPull * 10.f);
         CurlLocal(TEXT("index_03_r"),  -FVector::UnitZ(), bFist ? 44.f : 28.f);
 
         const float R1 = bFist ? 38.f : (bHeavy ? 28.f : 34.f);
@@ -718,6 +740,23 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
         CurlLocal(TEXT("thumb_03_r"), -FVector::UnitZ(), 20.f);
 
         if (bFist) return;
+        if (bPairedDuet)
+        {
+            const float LeftPull=TriggerPull(DuetLeftWrist);
+            CurlLocal(TEXT("index_01_l"), -FVector::UnitZ(), 7.f + LeftPull * 14.f);
+            CurlLocal(TEXT("index_02_l"), -FVector::UnitZ(), 26.f + LeftPull * 10.f);
+            CurlLocal(TEXT("index_03_l"), -FVector::UnitZ(), 28.f);
+            for (const TCHAR* Finger : { TEXT("middle"), TEXT("ring"), TEXT("pinky") })
+            {
+                CurlLocal(FName(*FString::Printf(TEXT("%s_01_l"), Finger)), -FVector::UnitZ(), R1);
+                CurlLocal(FName(*FString::Printf(TEXT("%s_02_l"), Finger)), -FVector::UnitZ(), R2);
+                CurlLocal(FName(*FString::Printf(TEXT("%s_03_l"), Finger)), -FVector::UnitZ(), R3);
+            }
+            CurlLocal(TEXT("thumb_01_l"), FVector::UnitY(), 26.f);
+            CurlLocal(TEXT("thumb_02_l"), -FVector::UnitZ(), 34.f);
+            CurlLocal(TEXT("thumb_03_l"), -FVector::UnitZ(), 20.f);
+            return;
+        }
         // Articulated left-hand forend cradle / support wrap across all 3 phalanges + thumb.
         const float L1 = bHeavy ? 16.f : (GripStyle == EArenaGripStyle::OneHanded ? 26.f : 22.f);
         const float L2 = bHeavy ? 28.f : (GripStyle == EArenaGripStyle::OneHanded ? 40.f : 34.f);
@@ -924,6 +963,11 @@ void UArenaLocomotionAnimInstance::SetMotionState(const FVector& Velocity, const
 void UArenaLocomotionAnimInstance::SetWeaponGrip(ArenaCatalog::EForm InForm, bool bInCrouching, float InFireFlash, float PreviewReload, float PreviewBlade)
 {
     Proxy.SetWeaponGripInput(InForm, bInCrouching, InFireFlash);
+    if(InForm==ArenaCatalog::EForm::Duet){
+        const auto* Owner=GetOwningActor();
+        const auto* Gear=Owner?Owner->FindComponentByClass<UArenaGear>():nullptr;
+        Proxy.bPairedDuet=Gear && Gear->IsDualWielding();
+    }
     // Snapshot the replicated interval here. Pose evaluation can run on a worker.
     Proxy.ReloadProgress=0.f;
     Proxy.bFieldReload=false;

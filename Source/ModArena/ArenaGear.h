@@ -9,6 +9,7 @@
 
 namespace ArenaGear
 {
+    FQuat DuetLeftRotation();
     FVector Point(const FString& Map,int32 Index,bool Circuit=false);
     FVector FacingSniperPoint(double Side);
     int32 SupplyGain(const FString& Map,int32 Health);
@@ -75,12 +76,15 @@ public:
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
     uint32 ShotSequence() const { return PresentedShots; }
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
-    float RemoteFlashTime() const { return HeldFlash.Remaining; }
+    const UProceduralMeshComponent* HeldDuetLeft() const { return DuetLeft.Get(); }
+    bool LastDuetLeft() const { return bLastDuetLeft && DuetLeft.IsValid() && IsDualWielding(); }
+    float RemoteFlashTime() const { return LastDuetLeft()?DuetFlash.Remaining:HeldFlash.Remaining; }
     float RemoteDial() const { return HeldAction.ArcSignal; }
     float RemoteCharge() const { return HeldAction.Charge; }
     bool RemoteFluxHeavy() const { return HeldAction.HeavyTurn; }
     bool RemoteChorusBeam() const { return HeldAction.BeamShot; }
-    float RemoteShotPeriod() const { return HeldAction.ShotPeriod; }
+    const ArenaView::FMechanism::FDrum& RemoteDrum() const { return HeldAction.Drum; }
+    float RemoteShotPeriod() const { return LastDuetLeft()?DuetAction.ShotPeriod:HeldAction.ShotPeriod; }
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
@@ -95,8 +99,11 @@ private:
     friend class FArenaPulseFireTest;
     friend class FArenaPulseCycleTest;
     friend class FArenaFluxCueTest;
+    friend class FArenaDuetCueTest;
+    friend class FArenaDuetCameraTest;
     friend class FArenaTranslocatorCueTest;
     friend class FArenaVaultCueTest;
+    friend class FArenaMinigunCueTest;
     friend class FArenaWispCueTest;
     friend class FArenaRailChargeTest;
 #if WITH_EDITOR
@@ -112,6 +119,11 @@ private:
     double LoadExpiry=0., NextCircuitHold=0.;
     void ExpireLoad(const AArenaRunner* Hero,const AArenaState* State);
     TWeakObjectPtr<UProceduralMeshComponent> Attachment;
+    TWeakObjectPtr<UProceduralMeshComponent> DuetLeft;
+    ArenaView::FMechanism DuetAction;
+    FArenaHeldFlash DuetFlash;
+    bool bLastDuetLeft=false, bNextDuetLeft=false;
+    void RemoveDuetLeft();
     uint8 Worn=255;
     FArenaHeldFlash HeldFlash;
     uint32 PresentedShots=0;
@@ -254,5 +266,5 @@ private:
 UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot);
 namespace ArenaCatalog { struct FRow; }
 UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshComponent* Rig,uint8 Slot,int32 Kit);
-UProceduralMeshComponent* AttachArenaCoreRow(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry);
+UProceduralMeshComponent* AttachArenaCoreRow(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry,bool DuetLeft=false);
 void DestroyArenaCore(UProceduralMeshComponent* Part);

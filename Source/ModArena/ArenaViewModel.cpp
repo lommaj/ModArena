@@ -190,7 +190,7 @@ FFraming Framing(EForm Form,double Aspect)
         case EForm::Bloom:        Out.Support={22.,-3.4,-4.8}; break;
         case EForm::Wisp:
             Out.Support={26.84,.4,-12.41};
-            Out.Offset={8.1,3.7+4.5*Wide,-.16+.5*Wide};
+            Out.Offset={8.1,3.7+4.5*Wide,-1.42+1.76*Wide};
             Out.Tilt={-3.4,-12.5,13.};
             break;
         case EForm::Crown:        Out.Support={24.,-3.4,-5.4}; break;
@@ -199,7 +199,12 @@ FFraming Framing(EForm Form,double Aspect)
             Out.Offset={6.8,3.7+4.5*Wide,-1.85+.5*Wide};
             Out.Tilt={-3.4,-12.5,13.};
             break;
-        case EForm::Minigun:      Out.Support={25.,-3.4,-5.2}; break;
+        case EForm::Minigun:
+            Out.Support={37.689,-.745,-15.397};
+            Out.Size=.98;
+            Out.Offset={4.,2.1+5.6*Wide,-1.35+2.*Wide};
+            Out.Tilt={-7.25,-15.5,1.};
+            break;
         default: break;
         }
         break;
@@ -374,7 +379,6 @@ FVector Muzzle(EForm Form)
 static FVector BarrelOffset(EForm Form)
 {
     switch(Form){
-    case EForm::Duet: return {0,3.48,0};
     case EForm::Tide: return {0,2.26,0};
     case EForm::Fold: return {0,0,.91};
     default: return FVector::ZeroVector;
@@ -922,11 +926,12 @@ UProceduralMeshComponent* CreateArenaCore(AArenaState* State,uint8 Slot)
     return MakePickupCore(State,ArenaCatalog::View(State,Slot,0));
 }
 
-static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry)
+static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry,bool DuetLeft=false)
 {
     using namespace ArenaView;
     if(!Rig || !Rig->GetOwner() || !Rig->GetSkeletalMeshAsset()) return nullptr;
-    const FName Hand(TEXT("hand_r")),Arm(TEXT("lowerarm_r"));
+    const FName Hand(DuetLeft?TEXT("hand_l"):TEXT("hand_r")),Arm(TEXT("lowerarm_r"));
+    if(DuetLeft && (Entry.Form!=EForm::Duet || Rig->GetBoneIndex(Hand)==INDEX_NONE)) return nullptr;
     const FName Socket=Rig->GetBoneIndex(Hand)!=INDEX_NONE?Hand:Arm;
     if(Rig->GetBoneIndex(Socket)==INDEX_NONE) return nullptr;
     auto* Mesh=CollectorMesh(Entry,TEXT("hand"));
@@ -945,16 +950,17 @@ static UProceduralMeshComponent* MakeHeldCore(AArenaState* State,USkeletalMeshCo
     Part->SetOwnerNoSee(true);
     Part->SetCastShadow(true);
     Part->SetAffectDynamicIndirectLighting(false);
-    // Place the weapon's measured pistol grip directly inside SK_Mannequin's closed hand_r palm
+    // Place the weapon's measured grip directly inside the closed palm
     // using the canonical hand_r <-> weapon basis shared with UArenaLocomotionAnimInstance's 2-bone IK.
     const double HeldScale=Mesh?ArenaGripPose::HeldScale:1.65;
     if(Socket==Hand && Mesh){
         const EArenaGripStyle GripStyle=ArenaGripPose::Classify(Form);
         const auto* Contact=ArenaGripPose::Contacts(Form);
         const FArenaHeldGripAnchor Anchor=Contact?FArenaHeldGripAnchor{}:ArenaGripPose::HeldAnchor(Form);
-        const FQuat WeaponRot=(ArenaGripPose::WeaponInHandRotation(GripStyle)*Anchor.LocalRotation.Quaternion()).GetNormalized();
+        const FQuat WeaponRot=DuetLeft?ArenaGear::DuetLeftRotation():
+            (ArenaGripPose::WeaponInHandRotation(GripStyle)*Anchor.LocalRotation.Quaternion()).GetNormalized();
         const FVector GripLocal=Contact?Contact->Rear:ArenaGripPose::MeasureWeaponGrip(Mesh,Form);
-        const FVector PalmInHand=ArenaGripPose::HandPalmLocalOffset();
+        const FVector PalmInHand=DuetLeft?ArenaGripPose::SupportPalmLocalOffset():ArenaGripPose::HandPalmLocalOffset();
         const FVector FinalLoc=PalmInHand-WeaponRot.RotateVector((GripLocal-Anchor.LocalOffset)*HeldScale);
         Part->SetRelativeLocationAndRotation(FinalLoc,WeaponRot);
     }else{
@@ -992,9 +998,9 @@ UProceduralMeshComponent* AttachArenaCore(AArenaState* State,USkeletalMeshCompon
     return MakeHeldCore(State,Rig,ArenaCatalog::View(State,Slot,Kit));
 }
 
-UProceduralMeshComponent* AttachArenaCoreRow(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry)
+UProceduralMeshComponent* AttachArenaCoreRow(AArenaState* State,USkeletalMeshComponent* Rig,const ArenaCatalog::FRow& Entry,bool DuetLeft)
 {
-    return MakeHeldCore(State,Rig,Entry);
+    return MakeHeldCore(State,Rig,Entry,DuetLeft);
 }
 
 void DestroyArenaCore(UProceduralMeshComponent* Part)
@@ -1217,6 +1223,19 @@ void ArenaView::DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* 
 
 struct FArenaViewModel
 {
+    // Lazily allocate the second camera rig only for a paired Duet.
+    TSharedPtr<FArenaViewModel> Offhand;
+    bool LastLeft=false, NextLeft=false;
+    void HidePair()
+    {
+        LastLeft=NextLeft=false;
+        if(!Offhand || !Offhand->Body.IsValid() || !Offhand->Body->IsVisible()) return;
+        if(auto* Light=MuzzleLight.Get()) Light->SetIntensity(0.f);
+        Offhand->Body->SetVisibility(false,true);
+        Offhand->Mechanism.Advance(0.f,0.,false);
+        Offhand->Handling={};
+        Offhand->Motion={};
+    }
     ArenaView::FMechanism Mechanism;
     const TCHAR* CollectorPath=nullptr;
     uint32 SeenShot=0;
@@ -1299,7 +1318,7 @@ struct FArenaViewModel
         // Keep the fitted wrist on the housing through jumps and equip motion.
         if(Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp ||
-           Form==ArenaCatalog::EForm::Duet){
+           Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
             Inputs.Reveal=1.f;
         }
@@ -1447,11 +1466,11 @@ struct FArenaViewModel
         case EForm::Beam:
         case EForm::Bloom:
         case EForm::Crown: case EForm::Warden: case EForm::Anchor: case EForm::Weaver:
-        case EForm::Minigun: case EForm::Flamethrower: case EForm::Incendiary:
+        case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
             BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
             break;
-        case EForm::Chorus:
+        case EForm::Chorus: case EForm::Minigun:
             PalmRef={0.,0.,-12.6};
             BaseWrist={-17.24-1.4*Handling.Pressure,18.65,-77.2+2.4*Handling.Pressure};
             break;
@@ -1473,7 +1492,7 @@ struct FArenaViewModel
         default: break;
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
-        const FQuat Reference=Form==EForm::Chorus?FRotator(.2,-20.,-14.).Quaternion():
+        const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
             Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         const FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
@@ -1750,6 +1769,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         !State->bLobbyOpen && State->Winner<0 && !Viewer->bMenu && !Viewer->bFrontTravel && !Viewer->bCleanView && Health>0 &&
         State->Alloy && Eyes && PC->GetViewTarget()==this;
     if(!Visible){
+        if(ViewModel) ViewModel->HidePair();
         if(ViewModel && ViewModel->SleeveTime<.42f) ViewModel->SeatArm();
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
             ViewModel->ClearShotEffects();
@@ -1780,6 +1800,18 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }
     Model.SyncLight(this,Viewer==this);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
+    const bool Dual=Entry.Form==EForm::Duet && Gear && Gear->IsDualWielding() &&
+        ArenaCatalog::IsCircuit(State);
+    if(!Dual) Model.HidePair();
+    else{
+        if(!Model.Offhand) Model.Offhand=MakeShared<FArenaViewModel>();
+        auto& Other=*Model.Offhand;
+        if(!Other.Body.IsValid()){
+            Other.CollectorPath=Entry.Collector;
+            Other.Build(this,State->Alloy,Entry);
+        }
+        if(!Other.Body->IsVisible()) Other.Body->SetVisibility(true,true);
+    }
 
     int32 W=0,H=0;
     PC->GetViewportSize(W,H);
@@ -1822,16 +1854,23 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // sampling input again. Salt provides a dedicated primary-fire stamp,
     // excluding utility actions. A held button or confirmation is not a shot.
     const bool Trigger=SaltViewer?SaltViewer->LocalShotFrame==GFrameCounter:Flash>=.085f;
+    const bool PairShot=Dual && (Watched?Model.SeenShot!=Gear->ShotSequence():Trigger);
+    if(PairShot && Model.CycleFrame!=GFrameCounter){
+        Model.LastLeft=Watched?Gear->LastDuetLeft():Model.NextLeft;
+        Model.NextLeft=!Model.LastLeft;
+    }
+    const float RightFlash=Dual && Model.LastLeft?0.f:Flash;
     const auto Facing=GetControlRotation();
     const float PulseNormPeriod=LocalPulsePeriod>0.05f?LocalPulsePeriod:0.67f;
     auto Pose=Model.Motion.Advance(Dt,Fit,Facing.Yaw,Speed,float(V.Z),
         GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
-        Flash,Confirm,Hurt,NextPulse*.67f/PulseNormPeriod,Driven);
+        RightFlash,Confirm,Hurt,NextPulse*.67f/PulseNormPeriod,Driven);
     // Work in hip space before viewport fitting, depth protection and the
     // sight blend. At full ADS the exact authored optic transform wins.
-    Model.Handling.Advance(Pose.Body,ArenaView::FHandlingProfile::For(Entry.Form),Facing,Dt,Fit,Driven && !Busy,Trigger);
+    Model.Handling.Advance(Pose.Body,ArenaView::FHandlingProfile::For(Entry.Form),Facing,Dt,Fit,Driven && !Busy,
+        Dual?PairShot && !Model.LastLeft:Trigger);
     const int32 GripTeam=Scorecard()?Scorecard()->Team:-1;
-    Model.UpdateGrip(Flash,Model.Motion.Reveal,Model.Motion.Run,Model.Motion.Stride,Model.Motion.Air,
+    Model.UpdateGrip(RightFlash,Model.Motion.Reveal,Model.Motion.Run,Model.Motion.Stride,Model.Motion.Air,
         Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,GripTeam);
     const FTransform Hip=Legacy?Pose.Body:Frame.Apply(Pose.Body,Fit);
     FTransform Ready=Hip;
@@ -1880,7 +1919,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // Subtle weapon-family mechanical firing animations (hip-fire only; ADS stays dead-locked on sight line).
     if(FullMotion && WeaponFocus.Sights()<=0.05f && Flash>0.f){
         const float FirePulse=FMath::Clamp(Flash/.085f,0.f,1.f);
-        if(Entry.Form==EForm::Minigun || Entry.Form==EForm::Weaver){
+        if(Entry.Form==EForm::Weaver){
             const float SpinPhase=GetWorld()?FMath::Sin(GetWorld()->GetTimeSeconds()*95.f):0.f;
             Ready.SetRotation((FRotator(FirePulse*0.6f,0.f,SpinPhase*FirePulse*2.4f).Quaternion()*Ready.GetRotation()).GetNormalized());
             Ready.AddToTranslation(FVector(-0.9*FirePulse*Fit,0.,0.3*FirePulse*Fit));
@@ -1954,15 +1993,32 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // With Haste, two consecutive frames can each carry a fresh Pulse
     // discharge. Testing only the rising edge would lose the second stroke.
     const bool LocalShot=!Watched && (SaltViewer?(Trigger || BladeShot):
-        (Entry.Form==EForm::Flux || Entry.Form==EForm::Vault)?Trigger:
+        (Entry.Form==EForm::Flux || Entry.Form==EForm::Vault || Entry.Form==EForm::Minigun)?Trigger:
         ((Entry.Form==EForm::Pulse || Entry.Form==EForm::Arc || Entry.Form==EForm::Chorus) && Trigger) ||
         Flash>Model.PreviousFlash+.0001f);
     Model.PreviousFlash=Flash;
     const bool ToolStroke=ContactTool && !Watched && Field->LocalContactAt>Model.SeenBlade &&
         GetWorld()->GetTimeSeconds()-Field->LocalContactAt<.1;
     if(ContactTool) Model.SeenBlade=Field->LocalContactAt;
-    if(Entry.Form==EForm::Wisp){
-        Model.Mechanism.IndexWisp(Gear?Gear->LoadCue():ArenaView::FLoadCue{},FullMotion,
+    ArenaView::FLoadCue DisplayLoad;
+    if(Model.Mechanism.MeterSize && Gear) DisplayLoad=Gear->LoadCue();
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+    // ArmoryFilm feeds one actual indexed load instead of a muzzle flash.
+    if(ArenaView::Review.Subject.Get()==this && ArenaView::Review.Item==&Entry && ArenaView::Review.LoadCount)
+        DisplayLoad={ArenaView::Review.LoadCount,false,false};
+#endif
+    if(Dual){
+        if(PairShot && Model.CycleFrame!=GFrameCounter){
+            const float Period=Watched?Gear->RemoteShotPeriod():LocalPulsePeriod*2.f;
+            (Model.LastLeft?Model.Offhand->Mechanism:Model.Mechanism).Fire(Period,FullMotion);
+            Model.CycleFrame=GFrameCounter;
+        }
+    }else if(Entry.Form==EForm::Minigun && Watched && Gear){
+        // The observed rig advances immediately after this camera update.
+        // Join in flight or during coast without replaying an old shot.
+        Model.Mechanism.Drum=Gear->RemoteDrum();
+    }else if(Entry.Form==EForm::Wisp){
+        Model.Mechanism.IndexWisp(DisplayLoad,FullMotion,
             CircuitPlay::FTriggerState::RocketLoadIntervalSec*(HasteTime>0.f?.74f:1.f));
     }else if((FullMotion || Entry.Form==EForm::Chorus) && (LocalShot || RemoteShot || ToolStroke) && Model.CycleFrame!=GFrameCounter){
         float Interval=Watched && Gear?Gear->RemoteShotPeriod():LocalPulsePeriod;
@@ -1992,6 +2048,25 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     }
     Model.DrawReload(this,State,Reload,Ready);
     Model.Body->SetRelativeTransform(Ready);
+    if(Dual){
+        auto& Other=*Model.Offhand;
+        const float LeftFlash=Model.LastLeft?Flash:0.f;
+        auto LeftPose=Other.Motion.Advance(Dt,Fit,Facing.Yaw,Speed,float(V.Z),
+            GetCharacterMovement()->IsMovingOnGround(),Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,
+            LeftFlash,Confirm,Hurt,NextPulse*.67f/PulseNormPeriod,Driven);
+        Other.Handling.Advance(LeftPose.Body,ArenaView::FHandlingProfile::For(Entry.Form),Facing,Dt,Fit,Driven && !Busy,
+            PairShot && Model.LastLeft);
+        Other.UpdateGrip(LeftFlash,Other.Motion.Reveal,Other.Motion.Run,Other.Motion.Stride,Other.Motion.Air,
+            Viewer->bStableView,Viewer->bReduced || Viewer->EffectsPreset==0,GripTeam);
+        const float Pulse=Other.Mechanism.Advance(Dt,0.,FullMotion);
+        const FTransform RightSpace=Frame.Apply(LeftPose.Body,Fit);
+        const FVector Reflection(1.,-1.,1.);
+        const FRotator Angle=RightSpace.Rotator();
+        Other.Body->SetRelativeTransform(FTransform(FRotator(Angle.Pitch,-Angle.Yaw,-Angle.Roll),
+            RightSpace.GetTranslation()*Reflection,RightSpace.GetScale3D()*Reflection));
+        if(Other.Trim.IsValid()) Other.Trim->SetVectorParameterValue(TEXT("Signal"),
+            Other.Mechanism.Tune.Light*(2.1f+3.9f*Pulse));
+    }
     if(SaltViewer && Viewer==this && FullMotion && Model.Trim.IsValid()){
         const bool Fired=SaltViewer->LocalShotFrame==GFrameCounter && Model.ShotFrame!=GFrameCounter;
         if(Fired) Model.ShotFrame=GFrameCounter;
@@ -2007,10 +2082,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Core->SetRelativeTransform(Pose.Core);
     }else if(ArenaView::GunFlashScale(Model.Form)){
         const float Remaining=ContactTool?0.f:Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
-        const float Strength=Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
+        const float Power=Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
             ?0.f:FMath::Clamp(Remaining/.025f,0.f,1.f);
+        const float Strength=Dual && Model.LastLeft?0.f:Power;
+        if(Dual){
+            auto& Other=*Model.Offhand;
+            Other.Core->SetRelativeTransform(FTransform(FQuat::Identity,ArenaView::FlashOrigin(Other.Form,Other.BarrelTip),
+                FVector(Model.LastLeft?FMath::Sqrt(Power):0.f)));
+        }
         Model.Core->SetRelativeTransform(FTransform(FQuat::Identity,ArenaView::FlashOrigin(Model.Form,Model.BarrelTip),FVector(FMath::Sqrt(Strength))));
-        if(Strength>0.f && !Model.MuzzleLight.IsValid() && GetNetMode()!=NM_DedicatedServer){
+        if(Power>0.f && !Model.MuzzleLight.IsValid() && GetNetMode()!=NM_DedicatedServer){
             auto* Light=NewObject<UPointLightComponent>(this);
             Light->SetMobility(EComponentMobility::Movable);
             Light->SetCastShadows(false);
@@ -2020,6 +2101,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Model.MuzzleLight=Light;
         }
         if(auto* Light=Model.MuzzleLight.Get()){
+            auto* Socket=Dual && Model.LastLeft?Model.Offhand->Core.Get():Model.Core.Get();
+            if(Light->GetAttachParent()!=Socket)
+                Light->AttachToComponent(Socket,FAttachmentTransformRules::SnapToTargetIncludingScale);
+            if(!Light->IsVisible()) Light->SetVisibility(true);
             const FLinearColor FlashCol=(Model.Form==EForm::Chorus || Model.Form==EForm::Vault)?Model.LightColor:
                 (Model.Form==EForm::Nexus || Model.Form==EForm::Prism)?Model.LightColor:
                 FLinearColor(1.f,.72f,.28f);
@@ -2027,7 +2112,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool Compact=Model.Form==EForm::Pulse || Model.Form==EForm::Minigun || Model.Form==EForm::M4A1S;
             Light->SetAttenuationRadius(Compact?125.f:360.f);
             const float Scale=ArenaView::GunFlashScale(Model.Form);
-            Light->SetIntensity(Strength*(Compact?10.f*Scale:42.f*FMath::Clamp(Scale,.6f,2.f)));
+            Light->SetIntensity(Power*(Compact?10.f*Scale:42.f*FMath::Clamp(Scale,.6f,2.f)));
         }
     }else{
         if(auto* Light=Model.MuzzleLight.Get()) Light->SetIntensity(0.f);
@@ -2059,6 +2144,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
         const auto& Accent=Model.Mechanism.Tune.Light;
         float Level=(State->Playlist=="SALTRUN"?1.65f:1.24f)*Glow+5.4f*ChamberPulse;
+        if(Dual) Level=2.1f+3.9f*ChamberPulse;
         if(Model.Form==EForm::Pulse){
             // Red drives the seven UV-coded meter rows. The low glow reads
             // during recovery and the full display peaks only on discharge.
@@ -2081,7 +2167,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 1.f-FMath::Clamp(NextPulse/PulseNormPeriod,0.f,1.f);
             Level=ArenaView::FMechanism::ChargeLevel(ReadyLevel);
         }
-        if(Model.Mechanism.MeterSize) Model.Mechanism.SyncMeter(Gear?Gear->LoadCue().Count:0);
+        if(Model.Mechanism.MeterSize) Model.Mechanism.SyncMeter(DisplayLoad.Count);
         else if(Model.Form!=EForm::Chorus) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
         // Clearance holds a stationary pose and switches only the status
@@ -2338,6 +2424,88 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
 #include "Conversion/CircuitMode.h"
 #include "Conversion/CircuitPlay.h"
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaDuetCameraTest,"ModArena.Gear.DuetCamera",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaDuetCameraTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Gear=Hero?Hero->FindComponentByClass<UArenaGear>():nullptr;
+    if(!State || !PC || !Local || !Gear || !State->Alloy) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ACircuitMode::StaticClass();
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Playlist=TEXT("DM");
+    State->Warmup=0;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    Local->SetPlayerId(1);
+    Hero->SetPlayerState(Local);
+    Hero->Health=100;
+    Hero->bReduced=Hero->bStableView=false;
+    Hero->EffectsPreset=1;
+    Gear->Local.Selected=Gear->Equipped=CircuitPlay::Duet;
+    Hero->UpdateViewModel(State,.1f);
+    auto* Rig=Hero->ViewModel.Get();
+    if(!TestTrue(TEXT("Starts with one camera pistol"),Rig && !Rig->Offhand &&
+        Rig->Form==ArenaCatalog::EForm::Duet && Rig->Mechanism.Part.IsValid())) return false;
+    if(!TestTrue(TEXT("Dropped pistol granted once"),Gear->GrantDualDuet() && !Gear->GrantDualDuet())) return false;
+    for(int32 I=0;I<32;++I) Hero->UpdateViewModel(State,.02f);
+    auto* Left=Rig->Offhand.Get();
+    if(!TestTrue(TEXT("Private complete mirrored second rig"),Left && Left->Collector.IsValid() &&
+        Left->Grip.IsValid() && Left->Mechanism.Part.IsValid() && Left->Body->IsVisible() &&
+        Left->Body->bOnlyOwnerSee && Left->Grip->bOnlyOwnerSee && Left->Collector->bOnlyOwnerSee &&
+        Left->Body->GetRelativeScale3D().Y<0. && Left->Body->GetRelativeLocation().Y<0. &&
+        Rig->Body->GetRelativeLocation().Y>0. && Left->Collector->GetStaticMesh()==Rig->Collector->GetStaticMesh() &&
+        Left->Mechanism.Part!=Rig->Mechanism.Part && Left->Trim!=Rig->Trim)) return false;
+    for(int32 I=0;I<4;++I){
+        Rig->CycleFrame=MAX_uint64;
+        Hero->HasteTime=I%2?1.f:0.f;
+        Hero->LocalPulsePeriod=UArenaGear::Delay(Hero,I>=2);
+        Hero->Flash=.085f;
+        Hero->UpdateViewModel(State,.015f);
+        auto* Active=I%2?Left:Rig;
+        auto* Idle=I%2?Rig:Left;
+        const float Nominal=(I>=2?.125f:.240f)*.55f*2.f*(I%2?.74f:1.f);
+        TestTrue(TEXT("Per-hand period follows both triggers and Haste"),
+            FMath::IsNearlyEqual(Active->Mechanism.ShotPeriod,Nominal,.0001f));
+        TestTrue(TEXT("Only firing hand cycles and lights"),Active->Mechanism.Active &&
+            !Idle->Mechanism.Active && !Active->Core->GetRelativeScale3D().IsNearlyZero() &&
+            Idle->Core->GetRelativeScale3D().IsNearlyZero() && Rig->MuzzleLight.IsValid() &&
+            Rig->MuzzleLight->GetAttachParent()==Active->Core.Get());
+        Hero->UpdateViewModel(State,0.f);
+        TestEqual(TEXT("Repeated camera query preserves side"),Rig->LastLeft,bool(I%2));
+        Hero->Flash=0.f;
+        Hero->UpdateViewModel(State,.30f);
+        TestTrue(TEXT("Pair idle indicators agree"),Rig->Trim->K2_GetVectorParameterValue(TEXT("Signal")).Equals(
+            Left->Trim->K2_GetVectorParameterValue(TEXT("Signal")),.001f));
+    }
+    Hero->HasteTime=0.f;
+    Gear->Local.Selected=Gear->Equipped=CircuitPlay::ImpactHammer;
+    Hero->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Switch clears pair"),!Left->Body->IsVisible() && !Left->Grip->IsVisible());
+    Gear->Local.Selected=Gear->Equipped=CircuitPlay::Duet;
+    Hero->UpdateViewModel(State,.01f);
+    Rig->CycleFrame=MAX_uint64;
+    Hero->Flash=.085f;
+    Hero->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Right lamp recovers after left shot and switch"),!Rig->LastLeft &&
+        Rig->MuzzleLight.IsValid() && Rig->MuzzleLight->IsVisible() && Rig->MuzzleLight->Intensity>0.f &&
+        Rig->MuzzleLight->GetAttachParent()==Rig->Core.Get());
+    Hero->Health=0;
+    Hero->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Both camera pistols hidden on death"),!Rig->Body->IsVisible() && !Left->Body->IsVisible());
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaWispCueTest,"ModArena.Gear.WispCue",
     EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
 bool FArenaWispCueTest::RunTest(const FString&)
@@ -2472,6 +2640,130 @@ bool FArenaWispCueTest::RunTest(const FString&)
     Gear->ReceiveInventory();
     TestTrue(TEXT("Fresh life starts clear"),!Gear->LoadState && !Shooter->CircuitTrigger.LoadedCount &&
         !Shooter->CircuitTrigger.bTightVolley);
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMinigunCueTest,"ModArena.Gear.MinigunCue",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaMinigunCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Shooter=World->SpawnActor<AArenaRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Own=Viewer?Viewer->FindComponentByClass<UArenaGear>():nullptr;
+    auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+    if(!State || !PC || !Local || !Other || !Own || !Gear || !State->Alloy) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ACircuitMode::StaticClass();
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Playlist=TEXT("DM");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Other->SetPlayerId(2);
+    Shooter->SetPlayerState(Other);
+    State->AddPlayerState(Other);
+    Shooter->Health=Viewer->Health=100;
+    State->Layout=TEXT("PumpHouse");
+    State->Warmup=0;
+    Viewer->Volume=0.f;
+    Viewer->bReduced=Viewer->bStableView=false;
+    Viewer->EffectsPreset=1;
+    auto* Pool=State->FindComponentByClass<UArenaGearPool>();
+    constexpr uint8 Slot=CircuitPlay::Minigun;
+    Own->Inventory.Life=3;
+    Own->Inventory.Selected=Own->Equipped=Gear->Equipped=Slot;
+    Own->Inventory.Owned|=1<<Slot;
+    Own->Inventory.Charge[Slot]=3;
+    Own->ReceiveInventory();
+    if(!TestNotNull(TEXT("Muted Circuit action pool"),Pool)) return false;
+    Viewer->UpdateViewModel(State,.01f);
+    auto* First=Viewer->ViewModel.Get();
+    if(!TestTrue(TEXT("Private rotary assembly"),First && First->Mechanism.Rotary &&
+        First->Mechanism.Part.IsValid() && First->Mechanism.Part->bOnlyOwnerSee)) return false;
+    for(bool Fast:{false,true}) for(bool Alt:{false,true}){
+        Viewer->HasteTime=Fast?5.f:0.f;
+        const float Period=UArenaGear::Delay(Viewer,Alt);
+        Viewer->LocalPulsePeriod=Period;
+        Viewer->NextPulse=.65f*Period; // cadence remainder must not accelerate the drum
+        Viewer->Flash=.085f;
+        First->CycleFrame=MAX_uint64;
+        Viewer->UpdateViewModel(State,.05f);
+        const double Initial=First->Mechanism.Drum.Speed;
+        First->CycleFrame=MAX_uint64;
+        Viewer->UpdateViewModel(State,.05f);
+        TestTrue(TEXT("Consecutive predicted discharges sustain the actual rate"),
+            FMath::IsNearlyEqual(First->Mechanism.ShotPeriod,Period,.00001f) && Initial>0. &&
+            First->Mechanism.Drum.Speed>Initial && FMath::IsNearlyEqual(First->Mechanism.Drum.Hold,2.*Period,.001));
+        Viewer->Flash=0.f;
+        Viewer->UpdateViewModel(State,.75f);
+        TestTrue(TEXT("Local coast stops"),!First->Mechanism.Active && First->Mechanism.Drum.Speed==0.);
+    }
+    for(int32 Setting=0;Setting<3;++Setting){
+        Viewer->bReduced=Setting==0;
+        Viewer->bStableView=Setting==1;
+        Viewer->EffectsPreset=Setting==2?0:1;
+        First->CycleFrame=MAX_uint64;
+        Viewer->Flash=.085f;
+        Viewer->UpdateViewModel(State,.05f);
+        TestTrue(TEXT("Motion settings lock local rotor"),!First->Mechanism.Active &&
+            First->Mechanism.Part->GetRelativeTransform().Equals(FTransform::Identity,.001));
+    }
+    Viewer->Flash=0.f;
+    Viewer->EffectsPreset=1;
+    Viewer->bStableView=Viewer->bReduced=false;
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto& Held=Gear->HeldAction;
+    if(!TestTrue(TEXT("World rotor available"),Held.Rotary && Held.Part.IsValid())) return false;
+    Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,false);
+    Gear->UpdatePresentation(Shooter,State,.08f);
+    TestTrue(TEXT("Muted third person starts before follow"),Held.Drum.Speed>0.);
+    Viewer->Health=0;
+    Viewer->RespawnFocus=Shooter;
+    PC->SetViewTarget(Shooter);
+    Gear->UpdatePresentation(Shooter,State,.05f);
+    auto* Seen=Shooter->ViewModel.Get();
+    if(!TestTrue(TEXT("Watch joins a spinning rotor"),Seen && Seen->Mechanism.Rotary &&
+        Seen->Mechanism.Part.IsValid() && Seen->Mechanism.Drum.Speed>0.)) return false;
+    auto Aligned=[&](){
+        return Seen->Mechanism.Part->GetRelativeTransform().Equals(Held.Part->GetRelativeTransform(),.001) &&
+            FMath::IsNearlyEqual(Seen->Mechanism.Drum.Speed,Held.Drum.Speed,.001);
+    };
+    TestTrue(TEXT("World and follow phases agree on entry"),Aligned());
+    for(bool Fast:{false,true}) for(bool Alt:{false,true}){
+        Shooter->HasteTime=Fast?5.f:0.f;
+        const uint32 Prior=Gear->ShotSequence();
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,Alt);
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        TestTrue(TEXT("Both triggers reach held and watched even with audio muted"),
+            Gear->ShotSequence()==Prior+1 && Held.Active && Aligned() &&
+            FMath::IsNearlyEqual(Held.ShotPeriod,(Alt?.055f:.085f)*(Fast?.74f:1.f),.00001f));
+    }
+    for(int32 Setting=0;Setting<3;++Setting){
+        Viewer->bReduced=Viewer->bStableView=false;
+        Viewer->EffectsPreset=1;
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,true);
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        TestTrue(TEXT("Restoring motion starts on the next cue"),Held.Active && Aligned());
+        Viewer->bReduced=Setting==0;
+        Viewer->bStableView=Setting==1;
+        Viewer->EffectsPreset=Setting==2?0:1;
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,false);
+        Gear->UpdatePresentation(Shooter,State,.05f);
+        TestTrue(TEXT("Motion settings cancel coast and suppress new cues"),!Held.Active &&
+            Held.Part->GetRelativeTransform().Equals(FTransform::Identity,.001) && Aligned());
+    }
     return !HasAnyErrors();
 }
 

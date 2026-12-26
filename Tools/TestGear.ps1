@@ -50,7 +50,7 @@ $gameClass=if($Circuit){'CircuitMode'}else{'ArenaMode'}
 $playlist=if($Circuit){'DM'}else{'TDM'}
 $meshFolder='Armory'
 if($Circuit){
-    $meshes='Duet','Loop','Vault158','Chorus158','Needle','Nexus','Bloom','Wisp158','Crown'
+    $meshes='Duet158','Loop','Vault158','Chorus158','Needle','Nexus','Bloom','Wisp158','Crown'
     $actions='duet','loop','vault','chorus','needle','nexus','bloom','wisp','crown'
 }else{
     $meshes='Pulse','Tide','Nova','Flux158','Comet158','Vortex158','Arc158','Prism158','Eclipse158'

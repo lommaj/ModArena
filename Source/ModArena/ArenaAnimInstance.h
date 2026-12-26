@@ -86,9 +86,11 @@ struct FArenaLocomotionAnimProxy : public FAnimInstanceProxy
         void Kick(ArenaCatalog::EForm Weapon,bool Alternate=false);
         void Advance(float Dt);
     } Stock;
+    FStock DuetRightWrist, DuetLeftWrist;
     void ResetCombatMotion();
     ArenaCatalog::EForm GripForm = ArenaCatalog::EForm::Count;
     EArenaGripStyle GripStyle = EArenaGripStyle::None;
+    bool bPairedDuet = false;
     float GripBlendAlpha = 0.f;
     float CrouchBlendAlpha = 0.f;
     float GripRecoilAlpha = 0.f;
@@ -141,6 +143,10 @@ public:
     void ClearInjury() {Proxy.Injury={};}
     void ResetCombatMotion();
     void OnWeaponShot(ArenaCatalog::EForm Form,bool Alternate) {Proxy.Stock.Kick(Form,Alternate);}
+    void OnDuetWristShot(bool Left,bool Alternate)
+    {
+        (Left?Proxy.DuetLeftWrist:Proxy.DuetRightWrist).Kick(ArenaCatalog::EForm::Duet,Alternate);
+    }
     const FArenaReaction& GetReaction() const { return ReactionState; }
 
     const FArenaLocomotionAnimProxy& GetLocomotionProxy() const { return Proxy; }

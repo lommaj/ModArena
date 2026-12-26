@@ -671,7 +671,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Rime"),         TEXT("q3_rime"),         nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Surge"),        TEXT("q3_surge"),        nullptr, nullptr, 74.0, 10.0},
         // Unreal Shooter / Circuit (UT99 inspired)
-        {TEXT("SM_Duet"),         TEXT("ut99_duet"),       nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Duet158"),         TEXT("ut99_duet"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Loop"),         TEXT("ut99_loop"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Vault158"),        TEXT("ut99_vault"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Chorus158"),       TEXT("ut99_chorus"),     nullptr, nullptr, 74.0, 10.0},
@@ -681,7 +681,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Wisp158"),         TEXT("ut99_wisp"),       nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Crown"),        TEXT("ut99_crown"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_ImpactHammer158"), TEXT("ut99_impacthammer"), nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Minigun"),      TEXT("ut99_minigun"),    nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Minigun158"),      TEXT("ut99_minigun"),    nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Translocator158"), TEXT("ut99_translocator"), nullptr, nullptr, 74.0, 10.0},
         // Modern Strike / SaltRun (CS 1.6 inspired)
         {TEXT("SM_Spark"),        TEXT("cs_spark"),        nullptr, nullptr, 74.0, 10.0},

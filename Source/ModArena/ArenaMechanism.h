@@ -56,7 +56,16 @@ struct FMechanism
     TWeakObjectPtr<UStaticMeshComponent> RightFork, Dial;
     double ArcHold=0., ArcLoad=0.;
     float ArcSignal=0.f;
-    double RotorAngle=0., RotorSpeed=0.;
+    double RotorAngle=0., RotorSpeed=0.; // Relay Weaver
+    // Circuit's drum carries velocity between actual discharges. Its clock
+    // can follow a held rig without sharing mesh or material pointers.
+    struct FDrum
+    {
+        double Angle=0., Speed=0., Target=0., Hold=0.;
+        void Step(double Seconds);
+    };
+    bool Rotary=false;
+    FDrum Drum;
     // Return normalized light pulse. Magazine motion is driven by the existing reload clock.
     float Advance(float Dt,double Reload=0,bool Enabled=true);
     FTransform Pose(double Reload) const;

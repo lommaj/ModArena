@@ -12,7 +12,7 @@ case EForm::BFG10K: return {0, 5.5, 0.2, FVector(0, 0, 0), FLinearColor(0.02122f
 case EForm::Beam: return {0, 6.0, 0.64, FVector(0, 0, 0), FLinearColor(0.34191f, 0.28315f, 1.00000f), false};
 case EForm::Frost: return {0, 3.8, 0.55, FVector(0, 0, 0), FLinearColor(0.16827f, 0.79130f, 1.00000f), false};
 case EForm::Surge: return {1, 45.0, 0.29, FVector(0, 0, -1.18), FLinearColor(1.00000f, 0.05781f, 0.25415f), false};
-case EForm::Duet: return {0, 3.0, 0.18, FVector(0, 0, 0), FLinearColor(0.13287f, 1.00000f, 0.79130f), false};
+case EForm::Duet: return {0, 3.0, 0.18, FVector(0, 0, 0), FLinearColor(0.13287f, 1.00000f, 0.79130f), false,false,true};
 case EForm::Loop: return {1, 60.0, 0.345, FVector(0, 0, -0.28), FLinearColor(0.91310f, 0.03190f, 0.18447f), false};
 case EForm::Vault: return {1, 60.0, 0.43, FVector(0, 0, -1.62), FLinearColor(0.46208f, 0.98225f, 0.06301f), false};
 case EForm::Chorus: return {1, 90.0, 0.185, FVector(29, 0, -2.22), FLinearColor(.086f,1.f,.47f), false};

@@ -209,8 +209,9 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
     const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
     const bool Prism=Row->Form==ArenaCatalog::EForm::Prism;
     const bool Chorus=Row->Form==ArenaCatalog::EForm::Chorus;
-    const bool Present=Animate || Rail || Carbine || Prism || Chorus || Row->Form==ArenaCatalog::EForm::Arc;
-    auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter){
+    const bool Duet=Row->Form==ArenaCatalog::EForm::Duet;
+    const bool Present=Animate || Rail || Carbine || Prism || Chorus || Duet || Row->Form==ArenaCatalog::EForm::Arc;
+    auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter,bool Paired=false){
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.
         float Period=Rail?(Shooter?UArenaGear::Delay(Shooter,Alternate):Row->DelayMS*.001f):0.f;
@@ -218,6 +219,16 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             // A simulated proxy's local selection need not match the cue's slot.
             const float Stock=Carbine && Alternate?.67f:Row->DelayMS*.001f;
             Period=ArenaIntervals::Period(S->Rules.IntervalsMS,Slot,Alternate,Stock);
+            if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
+        }
+        if(Row->Form==ArenaCatalog::EForm::Minigun){
+            Period=CircuitPlay::Rule(CircuitPlay::Minigun,Alternate).DelayMS*.001f;
+            if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
+        }
+        if(Duet){
+            // Each slide recovers over two accepted intervals in a pair.
+            Period=CircuitPlay::Rule(CircuitPlay::Duet,Alternate).DelayMS*.001f;
+            if(Paired) Period*=2.f*.55f;
             if(Shooter && Shooter->HasteTime>0.f) Period*=.74f;
         }
         if(Row->Form==ArenaCatalog::EForm::Vault || Chorus){
@@ -243,8 +254,18 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             const auto* Held=Gear?Gear->HeldFor(uint8(Row->Form)):nullptr;
             if(Present && Held && (Row->Form!=ArenaCatalog::EForm::Mender ||
                 Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
-                Fire(Gear->HeldAction,Gear->HeldFlash,Shooter);
-                if(Animate || Chorus) ++Gear->PresentedShots;
+                const bool Paired=Duet && Gear->IsDualWielding() && Gear->DuetLeft.IsValid();
+                if(Duet){
+                    Gear->bLastDuetLeft=Paired && Gear->bNextDuetLeft;
+                    Gear->bNextDuetLeft=Paired && !Gear->bLastDuetLeft;
+                    if(Paired && Animate && Shooter->GetMesh()){
+                        if(auto* Anim=Cast<UArenaLocomotionAnimInstance>(Shooter->GetMesh()->GetAnimInstance()))
+                            Anim->OnDuetWristShot(Gear->bLastDuetLeft,Alternate);
+                    }
+                }
+                if(Paired && Gear->bLastDuetLeft) Fire(Gear->DuetAction,Gear->DuetFlash,Shooter,true);
+                else Fire(Gear->HeldAction,Gear->HeldFlash,Shooter,Paired);
+                if(Animate || Chorus || Duet) ++Gear->PresentedShots;
             }
             if(Blade && !Alternate && Mounted){
                 auto* Salt=Cast<ASaltRunner>(Shooter);

@@ -39,7 +39,7 @@ static FRow CircuitRow(uint8 Slot,const TCHAR* Label,const TCHAR* Action,FLinear
 }
 static_assert(int32(CircuitPlay::Count)==CircuitSize);
 const FRow Circuit[CircuitSize]={
-    CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Armory/SM_Duet")),
+    CircuitRow(CircuitPlay::Duet,TEXT("DUET"),TEXT("duet"),{.025f,1.f,.73f},EForm::Duet,TEXT("paired"),0,TEXT("/Game/Pickups/Armory/SM_Duet158")),
     CircuitRow(CircuitPlay::Loop,TEXT("LOOP"),TEXT("loop"),{1.f,.072f,.31f},EForm::Loop,TEXT("return"),2,TEXT("/Game/Pickups/Armory/SM_Loop")),
     CircuitRow(CircuitPlay::Vault,TEXT("VAULT"),TEXT("vault"),{1.f,.62f,.065f},EForm::Vault,TEXT("vault"),3,TEXT("/Game/Pickups/Armory/SM_Vault158")),
     CircuitRow(CircuitPlay::Chorus,TEXT("CHORUS"),TEXT("chorus"),{1.f,.225f,.026f},EForm::Chorus,TEXT("triad"),1,TEXT("/Game/Pickups/Armory/SM_Chorus158")),
@@ -49,7 +49,7 @@ const FRow Circuit[CircuitSize]={
     CircuitRow(CircuitPlay::Wisp,TEXT("WISP"),TEXT("wisp"),{.56f,.78f,1.f},EForm::Wisp,TEXT("guide"),7,TEXT("/Game/Pickups/Armory/SM_Wisp158")),
     CircuitRow(CircuitPlay::Crown,TEXT("CROWN"),TEXT("crown"),{1.f,.43f,.038f},EForm::Crown,TEXT("control"),8,TEXT("/Game/Pickups/Armory/SM_Crown")),
     CircuitRow(CircuitPlay::ImpactHammer,TEXT("HAMMER"),TEXT("impacthammer"),{1.f,.64f,.12f},EForm::ImpactHammer,TEXT("melee"),0,TEXT("/Game/Pickups/Armory/SM_ImpactHammer158")),
-    CircuitRow(CircuitPlay::Minigun,TEXT("MINIGUN"),TEXT("minigun"),{.86f,.52f,.14f},EForm::Minigun,TEXT("rotary"),5,TEXT("/Game/Pickups/Armory/SM_Minigun")),
+    CircuitRow(CircuitPlay::Minigun,TEXT("MINIGUN"),TEXT("minigun"),{.86f,.52f,.14f},EForm::Minigun,TEXT("rotary"),5,TEXT("/Game/Pickups/Armory/SM_Minigun158")),
     CircuitRow(CircuitPlay::Translocator,TEXT("TRANSLOCATOR"),TEXT("translocator"),{.12f,.92f,1.f},EForm::Translocator,TEXT("beacon"),0,TEXT("/Game/Pickups/Armory/SM_Translocator158"))
 };
 

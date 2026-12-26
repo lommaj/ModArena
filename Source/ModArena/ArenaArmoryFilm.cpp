@@ -3,6 +3,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCadence.h"
+#include "Conversion/CircuitPlay.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
 #include "ArenaIntervals.h"
@@ -99,6 +100,7 @@ public:
         }
         const int32 Time=Since<0?-1:Period<.24 && Since<22?Since%8:Since;
         P->Flash=Time<0?0.f:FMath::Max(0.f,.085f-float(Time)/30.f);
+        if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
         if(Frame>=0){
@@ -195,6 +197,68 @@ bool FArmoryMotionTest::RunTest(const FString&)
             Drive.Fire();
             Drive.Advance(.016f,0,false);
             TestTrue(TEXT("Reduced motion cancels the stroke"),Part->GetRelativeTransform().Equals(FTransform::Identity));
+        }
+    }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaMinigunCycleTest,"ModArena.Gear.MinigunCycle",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaMinigunCycleTest::RunTest(const FString&)
+{
+    // An off-axis marker distinguishes a forward turn from the next
+    // identical tube. Check the mounted transform, not just its clock.
+    const FVector Tip(62.,0.,-1.), Marker=Tip+FVector(0.,3.587,0.);
+    for(bool Alt:{false,true}) for(bool Fast:{false,true}){
+        const float Period=CircuitPlay::Rule(CircuitPlay::Minigun,Alt).DelayMS*.001f*(Fast?.74f:1.f);
+        const double Target=FMath::Min(520.,25./Period);
+        for(int32 Hz:{20,24,30,60,144}){
+            const float Dt=1.f/Hz;
+            ArenaView::FMechanism Drive;
+            Drive.Bind(nullptr,ArenaCatalog::EForm::Minigun);
+            auto* Rotor=NewObject<UStaticMeshComponent>();
+            Drive.Part=Rotor;
+            float Wait=0.f;
+            bool Forward=true;
+            double Total=0.;
+            for(int32 I=0;I<2*Hz;++I){
+                auto Before=Rotor->GetRelativeTransform();
+                Wait-=Dt;
+                if(Wait<=0.f){
+                    Wait=ArenaCadence::Restart(Period,Wait,Dt,I!=0);
+                    Drive.Fire(Period,true,Alt);
+                    Drive.Advance(0.f);
+                    Forward&=Before.Equals(Rotor->GetRelativeTransform(),.001);
+                }
+                Drive.Advance(Dt);
+                auto After=Rotor->GetRelativeTransform();
+                const FVector A=Before.TransformPosition(Marker)-Tip;
+                const FVector B=After.TransformPosition(Marker)-Tip;
+                const double Delta=FMath::RadiansToDegrees(FMath::Atan2(
+                    FVector::CrossProduct(A,B).X,FVector::DotProduct(A,B)));
+                Forward&=Delta>0. && Delta<30. && After.TransformPosition(Tip).Equals(Tip,.001);
+                Total+=Delta;
+            }
+            // Triangle under the startup ramp, followed by constant velocity.
+            const double Reference=Target*(2.-.5*Target/2850.);
+            TestTrue(*FString::Printf(TEXT("Minigun forward, %d Hz alt=%d Haste=%d"),Hz,int32(Alt),int32(Fast)),
+                Forward && FMath::IsNearlyEqual(Total,Reference,.01));
+            auto Coast=Drive.Drum;
+            const double Halt=FMath::Fmod(Total+Target*(Coast.Hold+Target/3200.),360.);
+            for(int32 I=0;I<Hz;++I) Coast.Step(Dt);
+            TestTrue(TEXT("Release conserves phase until stopped"),Coast.Speed==0. &&
+                FMath::IsNearlyEqual(Coast.Angle,Halt,.01));
+            Drive.Advance(float(Drive.Drum.Hold+.05));
+            TestTrue(TEXT("Coast decelerates without snapping"),Drive.Drum.Speed>0. && Drive.Drum.Speed<Target);
+            const auto Pose=Rotor->GetRelativeTransform();
+            Drive.Fire(Period,true,Alt);
+            Drive.Advance(0.f);
+            TestTrue(TEXT("Interrupt preserves moving phase"),Pose.Equals(Rotor->GetRelativeTransform(),.001));
+            Drive.Advance(.1f);
+            TestTrue(TEXT("Retrigger reaches speed"),FMath::IsNearlyEqual(Drive.Drum.Speed,Target,.001));
+            Drive.Advance(.05f,0.,false);
+            TestTrue(TEXT("No residual spin in reduced motion"),!Drive.Active && Drive.Drum.Speed==0. &&
+                Rotor->GetRelativeTransform().Equals(FTransform::Identity,.001));
         }
     }
     return !HasAnyErrors();

@@ -36,6 +36,7 @@ struct FReviewMount
     bool Legacy=false;
     // Freeze charge endpoints only in the isolated rendered-clearance fixture.
     bool SampleCue=false;
+    uint8 LoadCount=0;
 };
 extern FReviewMount Review;
 #endif

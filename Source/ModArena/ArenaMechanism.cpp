@@ -90,6 +90,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     *this={};
     Tune=Profile(Form);
     FluxWheel=Form==EForm::Flux;
+    Rotary=Form==EForm::Minigun;
     MeterSize=Form==EForm::Wisp?6:Form==EForm::Vault?5:0;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
     if(!Parent) return;
@@ -184,8 +185,28 @@ void FMechanism::Spin(float Dt,float Fraction)
     Part->SetRelativeTransform(FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot)));
 }
 
+void FMechanism::FDrum::Step(double Seconds)
+{
+    // Integrate the ramp and the constant portion separately. A long tick
+    // may pass both full speed and the end of the drive window.
+    auto Travel=[this](double Dt,double Goal){
+        if(Dt<=0.) return;
+        const double Rate=Goal>Speed?2850.:1600.;
+        const double Ramp=FMath::Abs(Goal-Speed)/Rate;
+        const double End=Dt>=Ramp?Goal:Speed+(Goal>Speed?Rate:-Rate)*Dt;
+        const double Rise=FMath::Min(Dt,Ramp);
+        Angle=FMath::Fmod(Angle+.5*(Speed+End)*Rise+End*(Dt-Rise),360.);
+        Speed=End;
+    };
+    const double Powered=FMath::Min(Seconds,Hold);
+    Hold-=Powered;
+    Travel(Powered,Target);
+    Travel(Seconds-Powered,0.);
+}
+
 double FMechanism::TurnDegrees() const
 {
+    if(Rotary) return Drum.Angle;
     if(!FluxWheel) return Start+(MeterSize==6?IndexStroke:Tune.Stroke)*Age*(2.-Age);
     // Coast through the last 16%. At 20 Hz even the full revolution
     // advances less than half the 120-degree spacing between spokes.
@@ -196,6 +217,20 @@ double FMechanism::TurnDegrees() const
 void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
 {
     if(!Part.IsValid()) return;
+    if(Rotary){
+        if(!Animate){
+            Advance(0.f,0.,false);
+            return;
+        }
+        // Circuit uses the trigger's actual cooldown including Haste.
+        // Limit to 26 degrees per 20 Hz frame so the six tubes never
+        // appear to reverse. A lost cue must not restart the motor.
+        ShotPeriod=Cooldown>0.f?Cooldown:(Heavy?.055f:.085f);
+        Drum.Target=FMath::Clamp(25./ShotPeriod,240.,520.);
+        Drum.Hold=2.*ShotPeriod+.05;
+        Active=true;
+        return;
+    }
     // A missed sample at 20 Hz can separate adjacent cues by 100 ms.
     if(Tune.Axis==5){
         ArcSignal=1.f;
@@ -270,6 +305,16 @@ FTransform FMechanism::Pose(double Reload) const
 float FMechanism::Advance(float Dt,double Reload,bool Enabled)
 {
     if(!Part.IsValid()) return 0.f;
+    if(Rotary){
+        if(!Enabled) Drum={};
+        else Drum.Step(FMath::Max(0.f,Dt));
+        Active=Drum.Hold>0. || Drum.Speed>0.;
+        Part->SetRelativeTransform(Pose(0.));
+        const float Power=float(Drum.Speed/520.);
+        if(auto* Led=Emitter.Get())
+            Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*(2.6f+5.4f*Power));
+        return Power;
+    }
     if(LowerBank.IsValid() && BankTime>0.f){
         BankTime=FMath::Max(0.f,BankTime-FMath::Max(0.f,Dt));
         const float Bright=FMath::Min(1.f,BankTime/(BeamShot?.05f:.08f));
