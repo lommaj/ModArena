@@ -854,13 +854,16 @@ bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State
     };
     const FString ActiveName=(bCircuit && Current==CircuitPlay::Duet && Gear->IsDualWielding())
         ?FString(TEXT("DUAL ENFORCERS")):Items[Current].Name().ToString();
-    Print(ActiveName,11,64,182,21,Pale);
-    Print(Count<0?FString(TEXT("UNLIMITED")):FString::FromInt(Count),268,64,72,Count<0?16:23,Mint,true);
-    if(Added || PrimaryOnly){
-        HUD->DrawRect(Ink,X,Y-39*S,280*S,32*S);
+    // Keep transient notices inside the panel, below the owned-slot bars.
+    // The space immediately above it is occupied by the charge display.
+    const bool ShowNotice=Added || PrimaryOnly;
+    const float NameMid=ShowNotice?54.f:64.f;
+    Print(ActiveName,11,NameMid,182,ShowNotice?17:21,Pale);
+    Print(Count<0?FString(TEXT("UNLIMITED")):FString::FromInt(Count),268,NameMid,72,Count<0?16:ShowNotice?17:23,Mint,true);
+    if(ShowNotice){
         const auto Notice=Added?Hero->SlotHint(Gear->Recent)+TEXT("   EQUIP ")+Items[Gear->Recent].Name().ToString():
             FString(TEXT("PRIMARY FIRE ONLY"));
-        Print(Notice,11,-23,258,18,Mint);
+        Print(Notice,11,73,258,16,Mint);
     }
     return true;
 }

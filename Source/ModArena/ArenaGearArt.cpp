@@ -1542,7 +1542,7 @@ bool FArenaRailBeamProof::Run(FAutomationTestBase& Test,bool Glacier)
             const auto& Mark=Pool->Pulses->Marks[0];
             Test.TestTrue(TEXT("Only the owner uses the private muzzle"),Mark.Span &&
                 Mark.Begin.Equals(Id==257?Start:Wire,.01) && Mark.End.Equals(End,.01));
-            Test.TestTrue(TEXT("Only the owner defers the visible origin"),bool(Mark.FirstOrigin)==(Id==257));
+            Test.TestTrue(TEXT("An absent remote rig retains the wire origin"),bool(Mark.FirstOrigin)==(Id==257));
             Pool->UpdatePulseArt(0,true);
             Test.TestFalse(TEXT("Stopping a pending span releases the pose callback"),bool(Mark.FirstOrigin));
         }

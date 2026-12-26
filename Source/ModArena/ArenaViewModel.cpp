@@ -4119,6 +4119,29 @@ bool FArenaVaultCueTest::RunTest(const FString&)
         Own->ExpireLoad(Viewer,State);
         TestTrue(TEXT("Release clears on timeout"),Own->LoadState==0);
     }
+    // The HUD reports the accepted trigger. A one-cell alternate and a
+    // primary both show a single lit sector, but have different captions.
+    auto* Mode=World->SpawnActor<AArenaMode>();
+    if(!Mode) return false;
+    Mode->Match=State;
+    Mode->Players.Add(Viewer);
+    const FVector Start=Viewer->Eyes->GetComponentLocation(),Aim=FVector::ForwardVector;
+    Own->Inventory.Charge[Slot]=9;
+    Own->ReceiveInventory();
+    TestTrue(TEXT("Vault primary reports PRIMARY"),Mode->PlayCore(Viewer,Slot,false,Start,Aim) &&
+        Viewer->Cue==4 && Own->LoadCue().Count==1);
+    constexpr int32 Remaining[]={8,7,5,3,0};
+    for(uint8 Cells=1;Cells<=5;++Cells){
+        Viewer->Cue=0;
+        TestTrue(FString::Printf(TEXT("Vault %d-cell release reports ALT with its own payload"),Cells),
+            Mode->PlayCircuitVolley(Viewer,Slot,true,Cells,Start,Aim) && Viewer->Cue==5 &&
+            Own->LoadCue().Released && Own->LoadCue().Count==Cells && Own->Charges(Slot)==Remaining[Cells-1]);
+    }
+    Viewer->Cue=0;
+    TestTrue(TEXT("Empty Vault cannot announce a release"),
+        !Mode->PlayCircuitVolley(Viewer,Slot,true,1,Start,Aim) && Viewer->Cue==0);
+    Own->LoadExpiry=0.;
+    Own->ExpireLoad(Viewer,State);
     Own->Equipped=CircuitPlay::Duet;
     Own->Inventory.Charge[Slot]=3;
     Own->ServerCircuitHold_Implementation(Slot,1,3);

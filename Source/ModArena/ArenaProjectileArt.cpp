@@ -76,6 +76,43 @@ struct FMeshBuilder
         }
     }
 
+    // Closed gel lobes with shared poles and analytic ellipsoid normals.
+    // UE takes clockwise front faces. Omit collapsed quads at the poles.
+    void AddLobe(const FVector& Center, const FVector& Radii, const FLinearColor& Color, int32 Sides)
+    {
+        const int32 Rows = Sides / 2;
+        const int32 Base = V.Num();
+        auto Vertex = [&](FVector Unit, double U, double W)
+        {
+            V.Add(Center + Unit * Radii);
+            N.Add((Unit / Radii).GetSafeNormal());
+            C.Add(Color);
+            UV.Add({U,W});
+        };
+        Vertex(-FVector::UpVector, .5, 0.);
+        for (int32 Row = 1; Row < Rows; ++Row)
+        {
+            const double W = double(Row) / Rows;
+            const double Lat = UE_DOUBLE_PI * (W - .5);
+            for (int32 I = 0; I < Sides; ++I)
+            {
+                const double U = double(I) / Sides;
+                const double Az = 2. * UE_DOUBLE_PI * U;
+                Vertex(FVector(FMath::Cos(Lat)*FMath::Cos(Az), FMath::Cos(Lat)*FMath::Sin(Az), FMath::Sin(Lat)), U, W);
+            }
+        }
+        const int32 Top = V.Num();
+        Vertex(FVector::UpVector, .5, 1.);
+        for (int32 I = 0; I < Sides; ++I)
+        {
+            int32 A = Base + 1 + I, B = Base + 1 + (I + 1) % Sides;
+            T.Append({Base, A, B});
+            for (int32 Row = 1; Row < Rows - 1; ++Row, A += Sides, B += Sides)
+                T.Append({A, A + Sides, B, B, A + Sides, B + Sides});
+            T.Append({A, Top, B});
+        }
+    }
+
     // Ring (flat polygon hoop) in the XY or YZ plane for Shock Core / Ripper sawblade.
     void AddRing(float Radius, float TubeHalf, int32 Segs, int32 PlaneAxis, const FLinearColor& Color)
     {
@@ -141,6 +178,7 @@ static bool IsVortexRocket(uint8 Kind, bool Circuit, bool Relay)
 
 static float FlightCandela(EArchetype Arch)
 {
+    if (Arch == EArchetype::BioGlob) return .8f;
     return Arch == EArchetype::Nail ? 1.f : Arch == EArchetype::Grenade ? 10.f : 26.f;
 }
 
@@ -171,7 +209,8 @@ struct FLaunchFrame
         return float(FMath::SmoothStep(110., 494., FVector::DotProduct(Exhaust - Eye, Forward)));
     }
 
-    void Apply(UStaticMeshComponent* Core, UProceduralMeshComponent* Visual, const FVector& At, EArchetype Arch)
+    void Apply(UStaticMeshComponent* Core, UProceduralMeshComponent* Visual, const FVector& At, EArchetype Arch,
+               double SettledSize = 0.)
     {
         // The narrow 46 cm dart can open up sooner than a tumbling pipe.
         FullDepth = Arch == EArchetype::Nail ? 290. : Arch == EArchetype::Grenade ? 650. : 524.;
@@ -181,7 +220,7 @@ struct FLaunchFrame
             PC->GetPlayerViewPoint(Eye, Facing);
             Forward = Facing.Vector();
         }
-        const double Scale = ScaleAt(At);
+        const double Scale = SettledSize > 0. ? SettledSize : ScaleAt(At);
         const FVector Size(FMath::Max(.001, Scale));
         // The static shell and absolute-scale accents are independent.
         // In the procedural fallback leave the tiny sphere proxy hidden.
@@ -194,7 +233,8 @@ struct FLaunchFrame
         Visual->SetVisibility(Scale > 0.);
         for (USceneComponent* Child : Core->GetAttachChildren())
             if (auto* Light = Cast<UPointLightComponent>(Child); Light && Light->ComponentHasTag(TEXT("ArenaProjectileLight")))
-                Light->SetIntensity(float(FlightCandela(Arch) * Scale * Scale));
+                Light->SetIntensity(float(FlightCandela(Arch) * Scale * Scale) *
+                    (Arch == EArchetype::BioGlob ? SmokeAt(At) : 1.f));
     }
 };
 
@@ -286,7 +326,7 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     Chassis->SetUsingAbsoluteScale(true);
     Chassis->SetupAttachment(Core);
     // Dress can run at the eye, one render before the velocity is known.
-    const bool Guarded = bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
+    const bool Guarded = Arch == EArchetype::BioGlob || bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
         (!bCircuit && !bField && Arch == EArchetype::Grenade);
     if (Eclipse || Guarded) Chassis->SetVisibility(false);
     if (Guarded) Core->SetVisibility(false);
@@ -424,18 +464,17 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
         break;
 
     case EArchetype::BioGlob:
-        // UT99 GES Bio-Rifle pulsing toxic neon-lime multi-lobe sludge glob (larger on Alt Mega-Glob!).
         {
-            const float GScale = bAlt ? 1.60f : 1.0f;
-            GlowTint = FLinearColor(.16f, .92f, .02f);
-            HotTint  = FLinearColor(.52f, 1.f, .18f);
-            GlowPart.AddFrustumX(-9.f * GScale, 9.f * GScale, 8.5f * GScale, 7.5f * GScale, 10, GlowTint);
-            GlowPart.AddBox(FVector(5.f, 5.f, 3.f) * GScale, FVector(5.f, 5.f, 4.5f) * GScale, GlowTint);
-            GlowPart.AddBox(FVector(-4.f, -5.f, 4.f) * GScale, FVector(4.5f, 4.5f, 4.f) * GScale, GlowTint);
-            GlowPart.AddBox(FVector(2.f, -4.f, -5.f) * GScale, FVector(4.5f, 4.f, 4.5f) * GScale, GlowTint);
-            InnerHotPart.AddBox(FVector::ZeroVector, FVector(4.8f, 4.8f, 4.8f) * GScale, HotTint);
-            GlowPower = 4.6f;
-            LightCandela = bAlt ? 24.f : 14.f; LightRadius = bAlt ? 440.f : 320.f; LightColor = GlowTint;
+            // The split droplets inherit Alternate. Keep the larger profile
+            // only on the parent and the lime highlights below white-out.
+            const double Size = bShard ? .78 : bAlt ? 1.35 : 1.;
+            GlowTint = FLinearColor(.29f, .59f, .009f);
+            GlowPart.AddLobe(FVector::ZeroVector, FVector(8.,6.8,6.4)*Size, GlowTint, 16);
+            GlowPart.AddLobe(FVector(3.,4.,2.)*Size, FVector(4.,4.,3.6)*Size, GlowTint, 10);
+            GlowPart.AddLobe(FVector(-4.,-3.,3.)*Size, FVector(4.8,3.8,3.5)*Size, GlowTint, 10);
+            GlowPart.AddLobe(FVector(2.,-4.,-2.)*Size, FVector(3.6,3.6,3.4)*Size, GlowTint, 10);
+            GlowPower = .54f;
+            LightCandela = FlightCandela(Arch); LightRadius = 125.f; LightColor = GlowTint;
             Core->SetWorldScale3D(FVector(0.001f));
         }
         break;
@@ -655,19 +694,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     }
     else if (Arch == EArchetype::BioGlob)
     {
-        if (bField || Velocity.IsNearlyZero())
-        {
-            // Stuck bio-sludge mine pulses organically on surface!
-            const float P = 1.0f + 0.14f * FMath::Sin(float(Now) * 10.f);
-            if (auto* Chassis = FindChassis(Core))
-            {
-                Chassis->SetWorldScale3D(FVector(P, P, P * 0.62f));
-            }
-        }
-        else
-        {
-            Rot = FRotator(float(FMath::Fmod(Now * 240.0, 360.0)), float(FMath::Fmod(Now * 190.0, 360.0)), 0.f);
-        }
+        Rot = bField ? FRotator::ZeroRotator : Velocity.Rotation();
     }
     else if (Arch == EArchetype::Grenade)
     {
@@ -726,9 +753,16 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
     if (Visual && IsEclipseBolt(Kind, bCircuit, bRelay))
         FrameEclipseBolt(Core, Visual, At);
     FLaunchFrame LaunchView;
-    const bool Guarded = Visual && (bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
+    const bool Guarded = Visual && (Arch == EArchetype::BioGlob || bRelay || IsVortexRocket(Kind, bCircuit, bRelay) ||
         (!bCircuit && !bField && Arch == EArchetype::Grenade));
-    if (Guarded) LaunchView.Apply(Core, Visual, At, Arch);
+    if (Guarded)
+    {
+        // Sticky globs sit 2 cm from a wall, floor or ceiling. Vault has
+        // no replicated surface normal, so retain at least 3.7 cm of gel
+        // in every direction, even on a split droplet close to the eye.
+        const double Settled = Arch == EArchetype::BioGlob && bField ? .84 + .08*FMath::Sin(Now*10.) : 0.;
+        LaunchView.Apply(Core, Visual, At, Arch, Settled);
+    }
 
     // Emit tailored trails (billowing smoke + embers for rockets/grenades/flak shells, sparks for flak shards, green drips for bio-globs).
     if (Dt > 0 && !bField && Arch != EArchetype::ShockCore && Arch != EArchetype::Nail && Arch != EArchetype::PlasmaBolt)
@@ -762,7 +796,9 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& At, c
                 }
                 else if (Arch == EArchetype::BioGlob)
                 {
-                    Pool->EmitProjectileTrail(ExhaustAt, -Dir, FLinearColor(.30f, 1.f, .08f), bAlt ? 0.85f : 0.45f);
+                    const float Strength = LaunchView.SmokeAt(ExhaustAt);
+                    if (Strength > 0.f)
+                        Pool->EmitProjectileTrail(ExhaustAt, -Dir, FLinearColor(.30f, 1.f, .08f), (bAlt ? 0.85f : 0.45f)*Strength);
                 }
             }
         }
@@ -782,6 +818,87 @@ void Retire(UStaticMeshComponent* Core)
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaVaultFlightArtTest, "ModArena.Gear.VaultFlightArt",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FArenaVaultFlightArtTest::RunTest(const FString&)
+{
+    auto* World = UWorld::CreateWorld(EWorldType::Game, false);
+    if (!TestNotNull(TEXT("Vault fixture world"), World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State = World->SpawnActor<AArenaState>();
+    auto* PC = World->SpawnActor<APlayerController>();
+    if (!TestTrue(TEXT("Vault fixture actors"), State && PC && State->Alloy)) return false;
+    PC->SetAsLocalPlayerController();
+    FVector Eye;
+    FRotator Facing;
+    PC->GetPlayerViewPoint(Eye, Facing);
+    const FVector Aim = Facing.Vector();
+    auto Check = [&](bool Alt, bool Shard)
+    {
+        auto* Core = NewObject<UStaticMeshComponent>(State);
+        Core->SetStaticMesh(State->Sphere);
+        Core->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Core->RegisterComponent();
+        ON_SCOPE_EXIT { Retire(Core); };
+        Core->SetWorldLocation(Eye);
+        Dress(Core, State, CircuitPlay::Vault, true, false, Alt, Shard);
+        auto* Visual = FindChassis(Core);
+        UPointLightComponent* Light = nullptr;
+        for (USceneComponent* Child : Core->GetAttachChildren())
+            if (Child->ComponentHasTag(TEXT("ArenaProjectileLight"))) Light = Cast<UPointLightComponent>(Child);
+        if (!TestTrue(TEXT("Vault chassis and light"), Visual && Light && Visual->GetNumSections()==1)) return;
+        TestTrue(TEXT("No shell at spawn"), !Core->IsVisible() && !Visual->IsVisible() && Light->Intensity == 0.f);
+        auto* Gel = Cast<UMaterialInstanceDynamic>(Visual->GetMaterial(0));
+        TestTrue(TEXT("Controlled gel emission"), Gel && Gel->K2_GetScalarParameterValue(TEXT("Glow")) > 0.f &&
+            Gel->K2_GetScalarParameterValue(TEXT("Glow")) < 1.f && Light->AttenuationRadius <= 130.f);
+        const auto* Mesh = Visual->GetProcMeshSection(0);
+        if (!TestTrue(TEXT("Rounded lobes"), Mesh && Mesh->ProcVertexBuffer.Num() > 200)) return;
+        double Radius = 0.;
+        bool Smooth = true;
+        for (const auto& Vtx : Mesh->ProcVertexBuffer)
+        {
+            Radius = FMath::Max(Radius, double(Vtx.Position.Size()));
+            Smooth &= Vtx.Normal.IsNormalized();
+        }
+        TestTrue(TEXT("Smooth rounded profile, smaller split droplets"), Smooth &&
+            (Shard ? Radius < 9. : Alt ? Radius > 12. && Radius < 15. : Radius > 9. && Radius < 11.));
+        float Timer = 0.f;
+        FLaunchFrame View;
+        View.Eye = Eye;
+        View.Forward = Aim;
+        for (double D : {-5., 0., 18., 36., 73., 110., 220., 380., 525., 32.})
+        {
+            const FVector At = Eye + Aim*D;
+            Update(Core, State, At, Aim*2200., CircuitPlay::Vault, true, false, Timer, 1.f/60, Alt, Shard);
+            const double Scale = View.ScaleAt(At);
+            TestTrue(TEXT("Vault flight follows proxy without exposing sphere"),
+                Core->GetComponentLocation().Equals(At,.001) && !Core->IsVisible() &&
+                Visual->IsVisible()==(D>24.) && Visual->GetComponentScale().Equals(FVector(FMath::Max(.001,Scale)),.0001));
+            if (D <= 110.)
+                TestTrue(TEXT("No launch spill or drips"), Light->Intensity == 0.f && View.SmokeAt(At-Aim*10.) == 0.f);
+            if (D > 24.)
+                TestTrue(TEXT("Bounded gel footprint"), Radius*Scale/(D-Radius*Scale) < .036);
+            if (D >= 524.)
+                TestTrue(TEXT("Visible full flight"), Scale == 1. && Light->Intensity > 0.f && Light->Intensity <= 1.f);
+        }
+        if (!Alt || Shard)
+        {
+            const FVector At = Eye + Aim*20.;
+            const float Before = Timer;
+            Update(Core, State, At, FVector::ZeroVector, CircuitPlay::Vault, true, true, Timer, 1.f/60, Alt, Shard);
+            const FVector Size = Visual->GetComponentScale();
+            TestTrue(TEXT("Contact stays seated without a floor assumption, spill or trail"),
+                Visual->IsVisible() && !Core->IsVisible() && Visual->GetComponentLocation().Equals(At,.001) &&
+                Size.GetMin() >= .75 && Size.GetMax() <= .93 && Light->Intensity == 0.f && Timer == Before);
+        }
+    };
+    Check(false,false);
+    Check(true,false);
+    Check(true,true);
+    return !HasAnyErrors();
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaVortexFlightArtTest, "ModArena.Gear.VortexFlightArt",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 bool FArenaVortexFlightArtTest::RunTest(const FString&)

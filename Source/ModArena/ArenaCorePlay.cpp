@@ -968,7 +968,8 @@ bool AArenaMode::PlayCircuitVolley(AArenaRunner* Who,uint8 Slot,bool bTight,uint
         Orb.NetId=++NextOrbId;
         CoreSim->Circuit.Add(MoveTemp(Orb));
         Gear->ShowLoadRelease(Slot,BioCount);
-        Who->Feedback(BioCount>=4?5:4);
+        // Every charged Vault volley uses the alternate trigger, even at one cell.
+        Who->Feedback(5);
         return true;
     }
     const uint8 SafeCount=FMath::Clamp<uint8>(Count,1,CircuitPlay::FTriggerState::MaxRocketLoad);
