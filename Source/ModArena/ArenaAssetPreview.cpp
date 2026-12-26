@@ -804,7 +804,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Anchor158"),       TEXT("q3f_anchor"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Kite158"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Weaver158"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Flamethrower158"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Tranquilizer158"), TEXT("q3f_tranquilizer"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Wrench158"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},

@@ -75,6 +75,8 @@ public:
     uint8 DisplaySlot() const {return Local.Selected;}
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
     uint32 ShotSequence() const { return PresentedShots; }
+    uint32 HeatSequence() const { return HeatShots; }
+    bool LastAirblast() const { return bLastAirblast; }
     uint32 SwiftSequence() const { return SwiftShots; }
     float WeaverDrive() const;
     bool LastSwiftRight() const { return bLastSwiftRight; }
@@ -106,6 +108,7 @@ private:
     friend class FArenaDuetCameraTest;
     friend class FArenaTranslocatorCueTest;
     friend class FArenaVaultCueTest;
+    friend class FArenaHeatCueTest;
     friend class FArenaMinigunCueTest;
     friend class FArenaWispCueTest;
     friend class FArenaUtilityCueTest;
@@ -131,6 +134,8 @@ private:
     uint8 Worn=255;
     FArenaHeldFlash HeldFlash;
     uint32 PresentedShots=0;
+    uint32 HeatShots=0;
+    bool bLastAirblast=false;
     uint32 SwiftShots=0;
     bool bLastSwiftRight=false;
     double WeaverPulseEnd=-1.;

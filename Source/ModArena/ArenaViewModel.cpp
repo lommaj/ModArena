@@ -464,12 +464,20 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Lens=74.f;
             Out.Depth=.317f;
             Out.Size=.92;
-            Out.Offset={6.8+3.*Tuck,8.2-5.4*Tuck,-3.25-1.62*Tuck};
+            Out.Offset={9.8,8.2-5.4*Tuck,-2.8-2.07*Tuck};
             Out.Tilt={-5.8+1.65*Tuck,-7.5+3.85*Tuck,13.};
             Out.Support={35.6,-15.77,-1.65};
             break;
         }
-        case EForm::Flamethrower: Out.Support={23.,-3.2,-4.8}; break;
+        case EForm::Flamethrower:{
+            const double Tuck=1.-Wide;
+            Out.Lens=74.f;
+            Out.Size=.914;
+            Out.Offset={6.5+4.*Tuck,6.3-6.*Tuck,-2.01-2.3*Tuck};
+            Out.Tilt={.4+1.5*Tuck,-11.3+4.*Tuck,7.+3.*Tuck};
+            Out.Support={22.41,-1.112,-6.912};
+            break;
+        }
         case EForm::Incendiary:   Out.Support={24.,-3.2,-5.0}; break;
         default: break;
         }
@@ -1452,7 +1460,7 @@ struct FArenaViewModel
     ArenaView::FMechanism Mechanism;
     const TCHAR* CollectorPath=nullptr;
     uint32 SeenShot=0;
-    uint32 SeenSwift=0;
+    uint32 SeenSwift=0, SeenHeat=0;
     uint64 CycleFrame=MAX_uint64;
     float PreviousFlash=0;
     double SeenBlade=-1.;
@@ -1528,7 +1536,7 @@ struct FArenaViewModel
         const bool bFieldGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Courier ||
             (Form==ArenaCatalog::EForm::Mender && !bInjector));
         Inputs.bCloseGrip=bFieldGrip || (bAlignToWeapon && (Form==ArenaCatalog::EForm::Anchor || Form==ArenaCatalog::EForm::Kite ||
-            Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
+            Form==ArenaCatalog::EForm::Flamethrower || Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S));
         Inputs.bDeagle=bInjector || (bAlignToWeapon &&
             (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol ||
              Form==ArenaCatalog::EForm::Tranquilizer));
@@ -1646,7 +1654,7 @@ struct FArenaViewModel
             LastSupportPressure=-1.f;
         }
         const bool bInjector=ArenaView::IsInjector(CollectorPath);
-        const bool bDeepPad=Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
+        const bool bDeepPad=Form==EForm::Flamethrower || Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
         const float CurPressure=float(Handling.Pressure);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
@@ -2090,6 +2098,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Build(this,State->Alloy,Entry);
         Model.SeenShot=Gear?Gear->ShotSequence():0;
         Model.SeenSwift=Gear?Gear->SwiftSequence():0;
+        Model.SeenHeat=Gear?Gear->HeatSequence():0;
     }
     Model.SyncLight(this,Viewer==this);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
@@ -2299,14 +2308,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         const bool Tube=Entry.Form==EForm::Anchor || Entry.Form==EForm::Incendiary;
         // Keep the broad right cuff on screen through the dip and return.
         const bool Tuck=Entry.Form==EForm::Tranquilizer || Entry.Form==EForm::RailPistol ||
-            Entry.Form==EForm::Courier || Entry.Form==EForm::Kite ||
+            Entry.Form==EForm::Courier || Entry.Form==EForm::Kite || Entry.Form==EForm::Flamethrower ||
             (Entry.Form==EForm::Mender && !ArenaView::IsInjector(Entry.Collector));
         const FVector Drop=Tuck?FVector(-1.,-1.5,-5.):FVector(-5.,3.,-6.);
         Ready.AddToTranslation(Drop*(Dip*Fit));
         Ready.SetRotation((FRotator((Tube?17.:-9.)*Dip,4.*Pull,(Tuck?-12.:-23.)*Dip).Quaternion()*Ready.GetRotation()).GetNormalized());
         // Brace the fixed fore-end during the collar stroke. The support
         // thumb would pass through the long side guard on a generic release.
-        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Weaver || Entry.Form==EForm::Courier || Entry.Form==EForm::Kite)?0.f:float(Dip);
+        SupportRelease=(Entry.Form==EForm::Anchor || Entry.Form==EForm::Weaver || Entry.Form==EForm::Courier || Entry.Form==EForm::Kite || Entry.Form==EForm::Flamethrower)?0.f:float(Dip);
         Reload.Palm=Frame.Support+FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull);
     }
     const bool RemoteShot=Watched && Gear && Model.SeenShot!=Gear->ShotSequence();
@@ -2336,6 +2345,13 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const float Period=Watched?Gear->RemoteShotPeriod():LocalPulsePeriod*2.f;
             (Model.LastLeft?Model.Offhand->Mechanism:Model.Mechanism).Fire(Period,FullMotion);
             Model.CycleFrame=GFrameCounter;
+        }
+    }else if(Entry.Form==EForm::Flamethrower && Field && Gear){
+        // Accepted cues reach both local and watched cameras before audio
+        // deduplication. No glow from prediction, a barrier or the backup.
+        if(Model.SeenHeat!=Gear->HeatSequence()){
+            Model.SeenHeat=Gear->HeatSequence();
+            Model.Mechanism.Fire(0.f,FullMotion,Gear->LastAirblast());
         }
     }else if(Entry.Form==EForm::Courier && Field && Gear){
         // Exact side arrives with the accepted action, independent of audio
@@ -2573,7 +2589,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
         else if(Model.Form==EForm::M4A1S)
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),SaltPresentation::Selector(SaltPresentation::QuietCarbine(this)));
-        else if(Model.Form!=EForm::Chorus && Model.Form!=EForm::Weaver) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
+        else if(Model.Form!=EForm::Chorus && Model.Form!=EForm::Weaver && Model.Form!=EForm::Flamethrower) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
         // Clearance holds a stationary pose and switches only the status
         // light. These two displays follow the trigger, not the cooldown.
@@ -3408,6 +3424,98 @@ bool FArenaMinigunCueTest::RunTest(const FString&)
         TestTrue(TEXT("Motion settings cancel coast and suppress new cues"),!Held.Active &&
             Held.Part->GetRelativeTransform().Equals(FTransform::Identity,.001) && Aligned());
     }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaHeatCueTest,"ModArena.Gear.HeatCue",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaHeatCueTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<ARelayRunner>();
+    auto* Shooter=World->SpawnActor<ARelayRunner>(FVector(600,0,200),FRotator::ZeroRotator);
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    auto* Other=World->SpawnActor<AArenaPlayer>();
+    auto* Own=Viewer?Viewer->FindComponentByClass<UArenaGear>():nullptr;
+    auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
+    if(!State || !PC || !Local || !Other || !Own || !Gear || !State->Alloy) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ARelayMode::StaticClass();
+    State->bFromLobby=State->Ready=true;
+    State->bLobbyOpen=false;
+    State->Playlist=TEXT("DM");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Other->SetPlayerId(2);
+    Shooter->SetPlayerState(Other);
+    State->AddPlayerState(Local);
+    State->AddPlayerState(Other);
+    Shooter->Health=Viewer->Health=100;
+    State->Layout=TEXT("PumpHouse");
+    State->Warmup=0;
+    Viewer->Volume=0.f;
+    Viewer->bReduced=Viewer->bStableView=false;
+    Viewer->EffectsPreset=1;
+    auto* Pool=State->FindComponentByClass<UArenaGearPool>();
+    if(!Pool) return false;
+    Viewer->RelayRole=Shooter->RelayRole=Relay::Pyro;
+    Viewer->RelayWeaponSlot=Shooter->RelayWeaponSlot=0;
+    auto Screen=[](const ArenaView::FMechanism& M,int32 Mode){
+        if(!M.HeatShield || !M.Emitter.IsValid() || !M.BlastEmitter.IsValid() || !M.Part.IsValid() ||
+           M.Emitter==M.BlastEmitter) return false;
+        const float Red=M.Emitter->K2_GetVectorParameterValue(TEXT("Signal")).R;
+        const float Blue=M.BlastEmitter->K2_GetVectorParameterValue(TEXT("Signal")).B;
+        if(Mode==2) return Red<.05f && Blue>1.f;
+        return Blue<.05f && (Mode==1?Red>1.75f:FMath::IsNearlyEqual(Red,1.45f,.01f));
+    };
+    Viewer->UpdateViewModel(State,.01f);
+    auto* First=Viewer->ViewModel.Get();
+    if(!TestTrue(TEXT("Pilot glyph at rest"),First && Screen(First->Mechanism,0))) return false;
+    Pool->PresentAction(Viewer->GetActorLocation(),1,Relay::Pyro,true);
+    Viewer->UpdateViewModel(State,.04f);
+    TestTrue(TEXT("Muted owner's accepted airblast"),Screen(First->Mechanism,2));
+    Viewer->UpdateViewModel(State,.32f);
+    TestTrue(TEXT("Pilot returns"),Screen(First->Mechanism,0));
+    Viewer->Health=0;
+    Viewer->RespawnFocus=Shooter;
+    PC->SetViewTarget(Shooter);
+    Gear->UpdatePresentation(Shooter,State,.01f);
+    auto* Watched=Shooter->ViewModel.Get();
+    if(!TestTrue(TEXT("Both held and watched pilots"),Watched && Screen(Watched->Mechanism,0) &&
+        Screen(Gear->HeldAction,0))) return false;
+    for(int32 I=0;I<6;++I){
+        Viewer->bStableView=I==3 || I==4;
+        Viewer->bReduced=I==5;
+        const bool Gust=I==2 || I>=4;
+        const uint32 Before=Gear->HeatSequence();
+        const auto X=Gear->HeldAction.Part->GetRelativeLocation().X;
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Relay::Pyro,Gust);
+        if(I==1) TestTrue(TEXT("Repeat starts from interrupted position"),
+            X<-.1 && FMath::IsNearlyEqual(Gear->HeldAction.Pose(0.).GetTranslation().X,X,.001));
+        Gear->UpdatePresentation(Shooter,State,.04f);
+        TestTrue(TEXT("Both views consume the same accepted trigger without a flash"),
+            Gear->HeatSequence()==Before+1 && Screen(Watched->Mechanism,Gust?2:1) &&
+            Screen(Gear->HeldAction,Gust?2:1) && Gear->RemoteFlashTime()==0.f);
+        const double Travel=-Gear->HeldAction.Part->GetRelativeLocation().X;
+        TestTrue(TEXT("Shield travel honors reduced and stable motion"),
+            (I>=3?Travel==0.:Travel>1.75) &&
+            Gear->HeldAction.Part->GetRelativeTransform().Equals(Watched->Mechanism.Part->GetRelativeTransform(),.001));
+        Gear->UpdatePresentation(Shooter,State,I==0?.045f:.32f);
+    }
+    TestTrue(TEXT("Both return to pilot"),Screen(Watched->Mechanism,0) && Screen(Gear->HeldAction,0));
+    const uint32 Last=Gear->HeatSequence();
+    Shooter->RelayWeaponSlot=1;
+    Pool->PresentAction(FVector::ZeroVector,2,Relay::Pyro,true);
+    Pool->PresentAction(FVector::ZeroVector,2,Relay::Count,false);
+    TestEqual(TEXT("Stale primary and backup cannot signal airblast"),Gear->HeatSequence(),Last);
     return !HasAnyErrors();
 }
 

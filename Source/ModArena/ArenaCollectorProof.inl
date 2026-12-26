@@ -52,11 +52,15 @@ static bool Exact(const UStaticMeshComponent* Part,const ArenaCatalog::FRow& Row
         Row.Form==EForm::Chime || Row.Form==EForm::Veil || Row.Form==EForm::Skip || Row.Form==EForm::Fold ||
         Row.Form==EForm::Reach || Row.Form==EForm::M4A1S || Row.Form==EForm::Deagle ||
         Row.Form==EForm::Mender || Row.Form==EForm::RailPistol || Row.Form==EForm::Warden ||
-        Row.Form==EForm::Anchor || Row.Form==EForm::Courier || Row.Form==EForm::Kite || Row.Form==EForm::Weaver ||
+        Row.Form==EForm::Anchor || Row.Form==EForm::Courier || Row.Form==EForm::Kite || Row.Form==EForm::Flamethrower || Row.Form==EForm::Weaver ||
         Row.Form==EForm::Tranquilizer;
     const FName Fixed=Baked?FName(*(TEXT("Chassis_")+Part->GetStaticMesh()->GetName().RightChop(3))):FName(TEXT("Signal"));
     const int32 Slot=Part->GetMaterialIndex(Fixed);
-    if(Baked && MatCount!=(Row.Form==EForm::Chorus?3:2)) return false;
+    if(Baked && MatCount!=((Row.Form==EForm::Chorus || Row.Form==EForm::Flamethrower)?3:2)) return false;
+    if(Row.Form==EForm::Flamethrower){
+        const int32 Gust=Part->GetMaterialIndex(TEXT("IonBlast"));
+        if(Gust==INDEX_NONE || !Part->GetMaterial(Gust)) return false;
+    }
     if(Row.Form==EForm::Chorus){
         const int32 Lower=Part->GetMaterialIndex(TEXT("IonLower"));
         if(Lower==INDEX_NONE || !Part->GetMaterial(Lower)) return false;

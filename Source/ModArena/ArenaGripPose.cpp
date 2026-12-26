@@ -255,6 +255,7 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Minigun) return FVector(.15,-1.55,2.65);
     if (Form==ArenaCatalog::EForm::Chorus) return FVector(.64,-1.5,2.385);
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
+    if (Form==ArenaCatalog::EForm::Flamethrower) return FVector(2.15,-1.342,5.78);
     if (Form==ArenaCatalog::EForm::Kite) return FVector(1.15,-1.342,7.28);
     if (Form==ArenaCatalog::EForm::Anchor) return FVector(4.15,-1.342,2.857);
     if (Form==ArenaCatalog::EForm::Chime || Form==ArenaCatalog::EForm::Skip) return FVector(1.15,-1.342,7.78);
@@ -642,7 +643,8 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Crown);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
-    const bool bCloseGrip = bInjector || Form == EForm::Courier || Form == EForm::Mender || Form == EForm::Anchor || Form == EForm::Kite || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
+    const bool bCloseGrip = bInjector || Form == EForm::Courier || Form == EForm::Mender || Form == EForm::Anchor || Form == EForm::Kite ||
+        Form == EForm::Flamethrower || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const float Cup = 10.f * Hook + (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;
@@ -698,6 +700,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // swings +Y directly forward along +X so the thumb lies sleekly along the handguard rail!
     const float ThumbSwingSign = bLeftHand ? -1.f : 1.f;
     const float ThumbBaseSwing = bInjector ? 41.5f : Form == EForm::Anchor ? 34.15f : Form == EForm::Kite ? 53.f :
+        Form == EForm::Flamethrower ? 37.75f :
         bCloseGrip ? 47.f : bPump ? 43.f : bChime ? 22.f : bWideForend ? 42.f : bNarrowForend ? 56.f : 50.f;
     // Close around the magazine, then cup the thumb and fingertips for the side tab.
     auto Angle = [ReloadGrip, Hook](float Rest, float Seat, float Pull) {

@@ -651,7 +651,8 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                     TargetL=Palm+Weapon.RotateVector((Contact->Front-Contact->Rear)*ArenaGripPose::HeldScale)-
                         SupportRotation.RotateVector(ArenaGripPose::SupportPalmLocalOffset());
                 }
-                TargetL+=Weapon.RotateVector(FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull));
+                if(GripForm!=ArenaCatalog::EForm::Weaver)
+                    TargetL+=Weapon.RotateVector(FVector(-9.*Dip,-2.*Dip,-6.*Dip+3.*Pull));
             }else if(ReloadProgress>0.f && ReloadProgress<1.f){
                 const auto Pose=ArenaView::HeldReloadPose(GripForm,ReloadProgress);
                 FVector Rear;
@@ -689,6 +690,24 @@ void FArenaLocomotionAnimProxy::ApplyWeaponGripPose(FPoseContext& Output) const
                     PoleR=(AimFwd*(17.-KickBack)+AimRight*(ElbowR*16.)-AimUp*22.+
                         FVector::UnitY()*Clearance+Unload).GetSafeNormal();
                     TargetR=ShR+PoleR*FVector::Distance(ShR,Elbow)-ToCuff.GetSafeNormal()*FVector::Distance(Elbow,Wrist);
+                }
+            }
+            // The Heavy's lateral handle puts the left wrist beyond arm
+            // length at steep pitches. Bring both targets back together
+            // before the two independent arm solves clamp their distances.
+            if (GripForm==ArenaCatalog::EForm::Weaver && Contact && Contact->bSupported)
+            {
+                const auto Lower=FindIdx(TEXT("lowerarm_l"));
+                const auto Hand=FindIdx(TEXT("hand_l"));
+                if (Lower.IsValid() && Hand.IsValid())
+                {
+                    const FVector Elbow=CSPose.GetComponentSpaceTransform(Lower).GetLocation();
+                    const FVector Wrist=CSPose.GetComponentSpaceTransform(Hand).GetLocation();
+                    const double Reach=.992*(FVector::Distance(ShL,Elbow)+FVector::Distance(Elbow,Wrist));
+                    const FVector Span=TargetL-ShL;
+                    const FVector Shift=Span.GetClampedToMaxSize(Reach)-Span;
+                    TargetL+=Shift;
+                    TargetR+=Shift;
                 }
             }
             SolveArmIK(TEXT("upperarm_r"), TEXT("lowerarm_r"), TEXT("hand_r"), TargetR, PoleR, &DesiredHandR, W);

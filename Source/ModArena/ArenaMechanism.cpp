@@ -106,6 +106,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
 {
     *this={};
     Tune=Profile(Form);
+    HeatShield=Form==EForm::Flamethrower;
     Swift=Form==EForm::Courier;
     FluxWheel=Form==EForm::Flux;
     Selector=Form==EForm::M4A1S;
@@ -127,6 +128,10 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
         if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))){
             const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
             if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
+            if(HeatShield && Emitter.IsValid()){
+                const int32 Gust=Mesh->GetMaterialIndex(TEXT("IonBlast"));
+                if(Gust!=INDEX_NONE) BlastEmitter=Mesh->CreateDynamicMaterialInstance(Gust);
+            }
             if(Form==EForm::Chorus && Emitter.IsValid()){
                 const int32 Lower=Mesh->GetMaterialIndex(TEXT("IonLower"));
                 if(Lower!=INDEX_NONE) LowerBank=Mesh->CreateDynamicMaterialInstance(Lower);
@@ -145,10 +150,23 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
         (Form==EForm::Mender && Parent->ComponentHasTag(TEXT("ArenaForm.injector")))) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
     if(Weaver) Spin(0.f,false);
+    else if(HeatShield) SyncHeat(false);
     else if(LowerBank.IsValid()) SyncBanks(0.f);
     else if(MeterSize) SyncMeter(0);
     else if(Tune.MatchCadence && Emitter.IsValid())
         Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*PulseIdle);
+}
+
+void FMechanism::SyncHeat(bool Subtle)
+{
+    const bool Gust=Airblast && HeatTime>0.f;
+    const float Glow=FMath::Clamp(HeatTime/.075f,0.f,1.f);
+    if(auto* FireLight=Emitter.Get())
+        FireLight->SetVectorParameterValue(TEXT("Signal"),
+            Tune.Light*(Gust?.012f:1.45f+(Subtle?.45f:2.25f)*Glow));
+    if(auto* AirLight=BlastEmitter.Get())
+        AirLight->SetVectorParameterValue(TEXT("Signal"),
+            FLinearColor(.126f,.807f,1.f)*(Gust?(Subtle?1.9f:3.35f):.012f));
 }
 
 void FMechanism::SyncBanks(float Pulse)
@@ -271,6 +289,18 @@ double FMechanism::TurnDegrees() const
 void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
 {
     if(!Part.IsValid() || Weaver) return;
+    if(HeatShield){
+        Airblast=Heavy;
+        HeatTime=Heavy?.30f:.155f;
+        SyncHeat(!Animate);
+        // Recover continuously from the current position. The 85 ms
+        // primary can interrupt the return leg of the 150 ms stroke.
+        HeatStart=Animate?FMath::Clamp(-Part->GetRelativeLocation().X,0.,Tune.Stroke):0.;
+        Age=Animate?0.:1.;
+        Active=Animate;
+        if(!Animate) Part->SetRelativeTransform(FTransform::Identity);
+        return;
+    }
     if(Rotary){
         if(!Animate){
             Advance(0.f,0.,false);
@@ -350,6 +380,10 @@ FTransform FMechanism::ArcPose(int32 Piece,double Load)
 
 FTransform FMechanism::Pose(double Reload) const
 {
+    if(HeatShield){
+        const double Open=FMath::Lerp(HeatStart,Tune.Stroke,FMath::SmoothStep(0.,.27,Age));
+        return FTransform(FVector(-Open*(1.-FMath::SmoothStep(.34,1.,Age)),0.,0.));
+    }
     if(Tune.Axis==6){
         // The blade stays rigid. Only the free ends trail the wrist,
         // pass the resting angle and settle around their tie point.
@@ -381,6 +415,10 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
 {
     if(!Part.IsValid()) return 0.f;
     if(Weaver) return Spin(Dt,Enabled);
+    if(HeatShield && HeatTime>0.f){
+        HeatTime=FMath::Max(0.f,HeatTime-FMath::Max(Dt,0.f));
+        SyncHeat(!Enabled);
+    }
     if(Rotary){
         if(!Enabled) Drum={};
         else Drum.Step(FMath::Max(0.f,Dt));
@@ -410,7 +448,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
         if(auto* Led=Emitter.Get()) Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*DialLevel(FMath::Max(ArcSignal,float(ArcLoad))));
         return float(ArcLoad);
     }
-    const bool Rack=Enabled && Reload>.725 && Reload<.895;
+    const bool Rack=Enabled && !HeatShield && Reload>.725 && Reload<.895;
     const bool Moving=Active || Rack || Racking;
     if(!Moving && Charge>=1.f) return 0.f;
     // A second camera query may arrive with no elapsed time. Preserve the
@@ -456,7 +494,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     SampledPulse=Pulse;
-    if(auto* Led=Emitter.Get(); Led && !Selector && !MeterSize && !LowerBank.IsValid()){
+    if(auto* Led=Emitter.Get(); Led && !Selector && !MeterSize && !HeatShield && !LowerBank.IsValid()){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);

@@ -32,6 +32,13 @@ static bool IsUtility(const AArenaState* State,int32 Slot,bool Alternate)
     return Alternate && State && State->Playlist=="SALTRUN" && (Slot==SaltShop::Chime || Slot==SaltShop::Veil);
 }
 
+static bool CurrentPyro(const AArenaRunner* Hero)
+{
+    const auto* Runner=Cast<ARelayRunner>(Hero);
+    return Runner && Runner->Health>0 && !Runner->Frozen && Runner->RelayRole==Relay::Pyro &&
+        !Runner->bFeigning && Runner->RelayWeaponSlot==0;
+}
+
 static bool CurrentSwift(const AArenaRunner* Hero)
 {
     const auto* Runner=Cast<ARelayRunner>(Hero);
@@ -61,6 +68,13 @@ void UArenaGearPool::StockImpulse(const AArenaState* State,int32 SourceId,uint8 
             // Capture accepted sides before the local audio deduplicator.
             // A Courier can fire twice from the same port if another orb
             // launched between shots. Never toggle a predicted owner bit.
+            if(GearRow->Form==ArenaCatalog::EForm::Flamethrower){
+                if(!ArenaActionAudio::CurrentPyro(Runner)) return;
+                if(auto* Gear=Runner->FindComponentByClass<UArenaGear>()){
+                    Gear->bLastAirblast=Alternate;
+                    ++Gear->HeatShots;
+                }
+            }
             if(GearRow->Form==ArenaCatalog::EForm::Courier){
                 if(!ArenaActionAudio::CurrentSwift(Runner)) return;
                 if(auto* Gear=Runner->FindComponentByClass<UArenaGear>()){
@@ -249,10 +263,11 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         (RelayGun && Row->Form==ArenaCatalog::EForm::Warden);
     const bool Rail=Row->Form==ArenaCatalog::EForm::Beam || Row->Form==ArenaCatalog::EForm::Sleeve;
     const bool Prism=Row->Form==ArenaCatalog::EForm::Prism;
+    const bool Pyro=Row->Form==ArenaCatalog::EForm::Flamethrower;
     const bool Chorus=Row->Form==ArenaCatalog::EForm::Chorus;
     const bool Duet=Row->Form==ArenaCatalog::EForm::Duet;
     const bool Present=!ArenaActionAudio::IsUtility(S,Slot,Alternate) &&
-        (Animate || Rail || Carbine || Prism || Chorus || Duet || Row->Form==ArenaCatalog::EForm::Arc);
+        (Animate || Rail || Carbine || Prism || Pyro || Chorus || Duet || Row->Form==ArenaCatalog::EForm::Arc);
     auto Fire=[&](ArenaView::FMechanism& Action,FArenaHeldFlash& Flash,const AArenaRunner* Shooter,bool Paired=false){
         // Recharge remains visible with motion disabled. The action plate's
         // mechanical period is independent of the actual firing interval.
@@ -299,7 +314,7 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
             auto* Shooter=Cast<AArenaRunner>(PS->GetPawn());
             auto* Gear=Shooter?Shooter->FindComponentByClass<UArenaGear>():nullptr;
             const auto* Held=Gear?Gear->HeldFor(uint8(Row->Form)):nullptr;
-            if(Present && Held && (Row->Form!=ArenaCatalog::EForm::Courier || ArenaActionAudio::CurrentSwift(Shooter)) &&
+            if(Present && Held && (!Pyro || ArenaActionAudio::CurrentPyro(Shooter)) && (Row->Form!=ArenaCatalog::EForm::Courier || ArenaActionAudio::CurrentSwift(Shooter)) &&
                (Row->Form!=ArenaCatalog::EForm::Mender ||
                 Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
                 const bool Paired=Duet && Gear->IsDualWielding() && Gear->DuetLeft.IsValid();
@@ -313,7 +328,7 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
                 }
                 if(Paired && Gear->bLastDuetLeft) Fire(Gear->DuetAction,Gear->DuetFlash,Shooter,true);
                 else Fire(Gear->HeldAction,Gear->HeldFlash,Shooter,Paired);
-                if(Animate || Chorus || Duet) ++Gear->PresentedShots;
+                if(Animate || Chorus || Duet || Pyro) ++Gear->PresentedShots;
             }
             if(Blade && !Alternate && Mounted){
                 auto* Salt=Cast<ASaltRunner>(Shooter);

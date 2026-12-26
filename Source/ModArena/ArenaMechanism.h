@@ -39,6 +39,13 @@ struct FMechanism
     // Mender alternates cassettes. Swift receives the port from the server.
     TWeakObjectPtr<UStaticMeshComponent> SecondFeed;
     bool SecondActive=false, NextSecond=false;
+    // Independent indicators for the Pyro primary and airblast. The
+    // narrow support pad remains fixed throughout the shield stroke.
+    bool HeatShield=false, Airblast=false;
+    float HeatTime=0.f;
+    double HeatStart=0.;
+    TWeakObjectPtr<UMaterialInstanceDynamic> BlastEmitter;
+    void SyncHeat(bool Subtle);
     bool Swift=false;
     void SelectSwiftFeed(bool RightSide) { if(Swift) NextSecond=RightSide; }
     // The two Chorus banks share a base material but have separate impulses.

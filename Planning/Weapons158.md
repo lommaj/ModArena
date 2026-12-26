@@ -59,6 +59,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 46 | `534b2bb` | Bastion and tactical support glove material change. All 88 checks, projections, Sunlock tool proof, collector and Saltworks reload matrix passed. Cold capture missing three meter segments. Glove banding persists in sun. |
 | 47 | `4d2982f` | Swift and Anchor mounted. 89 checks passed. Swift port hue and tactical glove shading returned for correction. |
 | 48 | `97fe0ae` | Kite and amber Swift. 90 checks, projection, collector and Cableworks jitter passed. Gallery produced black images despite a reported pass. |
+| 49 | `a31e370` | Tranquilizer, Weaver and tactical glove. 90/91 checks. Weaver cast reach and three projection failures. 69 visible gallery captures. Reload pose returned. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 
