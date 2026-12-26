@@ -1,5 +1,15 @@
 # Weapon surfaces · 1.5.8
 
+## PT90 · Vault casing and light
+
+The revised grip has a sloping thumb support. A thin gasket separates the worn side panel from the graphite housing. The clean Blender reimport measured 19,340 body and 5,712 action triangles. Both UV channels survived, with a 19.16 px atlas gap and five meter sectors. Across eight simulated hand poses the right thumb sat 0.084–0.106 cm from the support. The collar cleared by at least 0.253 cm through a complete turn.
+
+Repeat the three PT89 owner captures and motion sweep below. At the second primary launch the smaller lamp (9 cd, 125 cm radius) reduced clipping in the central 120 × 120 pixels from 2,775 to 1,107. The inner 40 × 40 count fell from 1,028 to 437. The nearest impact stayed close to 10% in the wider region and three direct hits still dealt 96 HP. All clipping counts here and for PT89 use the original 60 Hz first-person MP4. Compression changes counts in the phone copies.
+
+Run `./Tools/TestGear.ps1 -Circuit -LateJoin -ActionAudio` on clean loopback. The late observer joined on Wisp. Both observers saw the equipped Vault component after the owner respawned and picked it up again. Across the nine starting slots, nine accepted actions and nine cooldown refusals produced nine owner and nine observer cues.
+
+The owner view shows a clearer cheek edge in Pump House, with a cooler brass tint than r01. Check sun reflections over the bead layer and the nearly plain rubber at the rear. Review dropped, pickup and third-person motion in the renderer before full surface approval.
+
 ## PT85–89 · Vault in a live Circuit match
 
 Use Vault r01 as the target. Check the grip silhouette and worn brass against the reservoir at normal first-person distance. The metal now has directional brushing, local tarnish and polished fasteners. The glass has softer highlights over the beads. The brass still reads cooler under Pump House lighting. The flat cheek and the shelf over the firing hand need another pass.
