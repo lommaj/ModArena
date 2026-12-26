@@ -243,7 +243,7 @@ if($ArtPack){
         if($uses.Count -ne 4 -or $starter.Count -lt 12 -or $fastest -gt $expected.catalog.intervals[0].primaryMs+100){
             throw 'Insufficient evidence of the starter cadence from four active rivals'
         }
-        $observations|Export-Csv -LiteralPath "$dir\botIntervals.csv" -NoTypeInformation
+        $observations|Export-Csv -LiteralPath "$dir\botIntervals.csv"
         "PASS $($observations.Count) authorized intervals across four rivals. Fastest starter repeat $fastest ms."
     }
     $before=(Get-FileHash -LiteralPath $path,"$path.pin").Hash -join '/'
