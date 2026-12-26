@@ -19,7 +19,7 @@ Before battle passes, 180 GB launchers, and locked-down servers, PC shooters pea
 
 ### Download & Play in 60 Seconds (Windows 64-bit)
 
-No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.6 Release Notes](Docs/Release156.md) · [v1.5.5 Release Notes](Docs/Release155.md) · [v1.5.4 Release Notes](Docs/Release154.md) · [v1.5.3 Release Notes](Docs/Release153.md) · [v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
+No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.7 Release Notes](Docs/Release157.md) · [v1.5.6 Release Notes](Docs/Release156.md) · [v1.5.5 Release Notes](Docs/Release155.md) · [v1.5.4 Release Notes](Docs/Release154.md) · [v1.5.3 Release Notes](Docs/Release153.md) · [v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
 
 - **Windows 64-bit Client:** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)**
 - **Linux / Unraid Dedicated Server:** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Guide](Docs/UnraidServer.md)**
@@ -229,7 +229,7 @@ docker run -d \
   -e SWITCHES=16 \
   -e BOT_SLOTS=4 \
   -e GOAL=15 \
-  modarena-server:1.5.6
+  modarena-server:1.5.7
 ```
 
 - **One Port, Zero Headaches:** Single `7777/udp` port, non-root `UID 19001`, built-in UDP socket `HEALTHCHECK`, and automatic `NETWORK_VERSION=61469031` matching the official Windows Shipping client.
