@@ -52,6 +52,9 @@ struct FTake
     int32 Preroll=0;
     TSet<uint32> SeenFlights;
     bool Turning[2]={};
+    bool Moving=false,Strafing=false;
+    FVector ObserverStart,Stride,PreviousRoot,PreviousTip;
+    double StrafeTime=0.;
 
     bool Circuit() const { return Vault || Wisp; }
     bool Launcher() const { return Circuit() || Vortex; }
@@ -211,11 +214,13 @@ struct FTake
         }
         if(!S->bFromLobby || !S->bHumansOnly || S->Warmup>0 || Me->bMenu || Me->bFrontFocus ||
            !S->Playlist.Len()) return;
-        if(Launcher() && !Host && Camera.IsValid()){
+        if((Launcher() || Moving) && !Host && Camera.IsValid()){
             if(PC->GetViewTarget()!=Camera.Get()) return Stop(TEXT("lost side camera"));
         }else if(PC->GetViewTarget()!=Me) return;
         if(S->Playlist!="DM" && S->Playlist!="INSTAGIB" && S->Playlist!="INSTAFREEZE")
             return Stop(TEXT("wrong match"));
+        if(Moving && (Launcher() || S->Layout!="Foundry" || ArenaCatalog::IsCircuit(S)))
+            return Stop(TEXT("wrong moving match"));
         if(Launcher() && (S->Playlist!="DM" || S->Layout!="Foundry" || ArenaCatalog::IsCircuit(S)!=Circuit()))
             return Stop(TEXT("wrong launcher match"));
         auto* Hero=Host?Me:Peer;
@@ -276,6 +281,18 @@ struct FTake
             if(!Pressed || Released) return Stop(TEXT("unexpected shot"));
             Deadline=Hero->LastAccepted;
             ++Accepted;
+            if(Moving){
+                const double Speed=Hero->GetVelocity()|Stride;
+                const double Offset=(Hero->GetActorLocation()-Home)|Stride;
+                UE_LOG(LogTemp,Display,TEXT("REMOTE strafe n=%d speed=%.3f offset=%.3f"),Accepted,Speed,Offset);
+                if(Speed<50. || Offset<25.) return Stop(TEXT("shot without strafe"));
+                // Release after the first shot. For Pulse the player carries
+                // momentum through the rest of the burst under normal drag.
+                if(Accepted==1){
+                    Key(*PC,EKeys::A,false);
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE input A up"));
+                }
+            }
             if(Vortex){
                 const int32 Ammo=Gear->Charges(Slot());
                 if(Ammo!=ArenaCatalog::Base[Slot()].MaxCharge-Accepted) return Stop(TEXT("wrong Vortex debit"));
@@ -284,6 +301,19 @@ struct FTake
             }else UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=0 deadline=%.6f"),Accepted,Id,Life,Deadline);
         }
         if(!Pressed && Seen(TEXT("fire"))){
+            if(Moving){
+                if(!Strafing){
+                    Home=Hero->GetActorLocation();
+                    Stride=-FRotator(0.,Aim.Yaw,0.).RotateVector(FVector::RightVector);
+                    StrafeTime=W->GetTimeSeconds();
+                    Strafing=true;
+                    Key(*PC,EKeys::A,true);
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE input A down"));
+                    return;
+                }
+                if(W->GetTimeSeconds()-StrafeTime>.5) return Stop(TEXT("strafe blocked"));
+                if(((Hero->GetActorLocation()-Home)|Stride)<25. || (Hero->GetVelocity()|Stride)<300.) return;
+            }
             Key(*PC,EKeys::LeftMouseButton,true);
             Pressed=true;
             UE_LOG(LogTemp,Display,TEXT("REMOTE input LMB down"));
@@ -366,6 +396,25 @@ struct FTake
         return true;
     }
 
+    // Pulse has a free-moving 9 x .24 cm gold glint, not a beam across
+    // the muzzle. Sample the real registered component independently of
+    // PULSE_DRAW's path, including a glint already outside the side crop.
+    void RecordGlint(AArenaState& State) const
+    {
+        for(const auto* Part:TInlineComponentArray<UStaticMeshComponent*>(&State)){
+            if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame || Part->bOnlyOwnerSee ||
+               Part->GetStaticMesh()!=State.Block.Get() || Part->IsCollisionEnabled()) continue;
+            const FVector Size=Part->GetComponentScale()*100.;
+            if(Size.X<=0. || Size.X>9.01 || FMath::Abs(Size.Y-Size.X*(.24/9.))>.0001 ||
+               FMath::Abs(Size.Z-.44*Size.Y)>.0001) continue;
+            auto* Paint=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+            if(!Paint || !Paint->K2_GetVectorParameterValue(TEXT("Tint")).Equals(FLinearColor(1.f,.74f,.28f),.001f)) continue;
+            const FVector At=Part->GetComponentLocation(),Axis=Part->GetForwardVector();
+            UE_LOG(LogTemp,Display,TEXT("REMOTE glint engine=%llu at=%.5f,%.5f,%.5f dir=%.8f,%.8f,%.8f length=%.4f"),
+                uint64(GFrameCounter),At.X,At.Y,At.Z,Axis.X,Axis.Y,Axis.Z,Size.X);
+        }
+    }
+
     void Capture(UWorld* W,ELevelTick,float Dt)
     {
         auto* Pawn=Shooter.Get();
@@ -437,11 +486,14 @@ struct FTake
         const FVector Head=Rig->GetBoneLocation(TEXT("head"));
         const FVector Grip=Rig->GetBoneLocation(Socket);
         const FVector Tip=Item.Form==ArenaCatalog::EForm::Sleeve?
-            Action->GetComponentTransform().TransformPosition(ArenaView::Muzzle(Item.Form)):
+            Action->GetComponentTransform().TransformPosition(Moving?
+                Stock->GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation():ArenaView::Muzzle(Item.Form)):
             Stock->GetSocketLocation(TEXT("Muzzle"));
         const FVector Center=Stock->Bounds.Origin;
         // Vortex has a rocket jet but no separate translucent flash card.
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
+        if(Moving && Item.Form!=ArenaCatalog::EForm::Pulse && Gear.RemoteFlashSection()!=INDEX_NONE)
+            return Stop(TEXT("unexpected rail flash"));
         if(Item.Form==ArenaCatalog::EForm::Pulse || (Circuit() && Preroll>=30)){
             // Remaining time is decremented after the section is shown.
             // Probe the rendered card itself, even on a long frame.
@@ -486,6 +538,18 @@ struct FTake
             Look=Launcher()?FMath::Lerp(Head,Tip,.80):FMath::Lerp(Head,Center,.6)-FVector::UpVector*4.;
             const FVector Forward=Hero.GetActorForwardVector().GetSafeNormal2D();
             auto Select=[&](){
+                if(Moving){
+                    ObserverStart=Guest->GetActorLocation();
+                    Stride=Forward.RotateAngleAxis(-90.,FVector::UpVector);
+                    Home=Rig->GetComponentLocation();
+                    // Frame the full strafe once. The camera never follows the shooter.
+                    Look=(Head+Tip)*.5+Stride*65.;
+                    for(double Angle:{-74.,-82.,-66.}){
+                        Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*320.+FVector::UpVector*23.;
+                        if(Clear()) return true;
+                    }
+                    return false;
+                }
                 for(double Angle:{-66.,66.,-78.,78.,-53.,53.})
                     for(double Range:{216.,184.,255.}){
                         const double Side=Launcher()?(Angle==-66.?86.:Angle==66.?-86.:-Angle):Angle;
@@ -499,7 +563,7 @@ struct FTake
             Lens->PostProcessSettings=Guest->Eyes->PostProcessSettings;
             Lens->PostProcessBlendWeight=Guest->Eyes->PostProcessBlendWeight;
             // FLaunchFrame queries the first local player, not the render target.
-            if(Launcher()) W->GetFirstPlayerController()->SetViewTarget(Cam);
+            if(Launcher() || Moving) W->GetFirstPlayerController()->SetViewTarget(Cam);
         }
         const auto& PP=Lens->PostProcessSettings;
         if(!Clear() || (PP.bOverride_AutoExposureMethod && PP.AutoExposureMethod==EAutoExposureMethod::AEM_Manual))
@@ -521,6 +585,24 @@ struct FTake
         }
         UTextureRenderTarget2D* RT=Lens->TextureTarget;
         if(!RT) return Stop(TEXT("target"));
+        if(Moving){
+            const FVector Root=Rig->GetComponentLocation();
+            const FVector2D Face=Pixel(Head);
+            const double HeadPx=(Pixel(Tip)-Face).Size();
+            const double Depth=(Tip-Eye)|(Look-Eye).GetSafeNormal();
+            if(!Guest->GetActorLocation().Equals(ObserverStart,1.) || !Lens->GetComponentLocation().Equals(Eye,.01) ||
+               !Lens->GetForwardVector().Equals((Look-Eye).GetSafeNormal(),.001) ||
+               Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))) || HeadPx<160. || Depth<=0. ||
+               Rig->bHiddenInGame || Stock->bHiddenInGame || Action->bHiddenInGame || Mount->bHiddenInGame)
+                return Stop(TEXT("moving camera or obscured shooter"));
+            // Use the visible (network smoothed) skeleton, not capsule velocity.
+            UE_LOG(LogTemp,Display,TEXT("REMOTE motion f=%d engine=%llu offset=%.4f step=%.4f tipStep=%.4f depth=%.4f headPx=%.3f"),
+                Frame,uint64(GFrameCounter),(Root-Home)|Stride,Frame?((Root-PreviousRoot)|Stride):0.,
+                Frame?FVector::Dist(Tip,PreviousTip):0.,Depth,HeadPx);
+            PreviousRoot=Root;
+            PreviousTip=Tip;
+            if(Item.Form==ArenaCatalog::EForm::Pulse && Frame>=30) RecordGlint(*S);
+        }
         if(Launcher()){
             auto* Viewer=W->GetFirstPlayerController();
             if(!Viewer || Viewer->GetViewTarget()!=Cam) return Stop(TEXT("missing launch observer"));
@@ -627,6 +709,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Vault=FParse::Param(Args,TEXT("RemoteVault"));
     Take.Wisp=FParse::Param(Args,TEXT("RemoteWisp"));
     Take.Vortex=FParse::Param(Args,TEXT("RemoteVortex"));
+    Take.Moving=FParse::Param(Args,TEXT("RemoteMoving"));
     Take.Pre=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Take,&FTake::Direct);
     Take.Post=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Take,&FTake::Capture);
     FCoreDelegates::OnEnginePreExit.AddLambda([]{

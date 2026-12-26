@@ -9,6 +9,7 @@ from pathlib import Path
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,9 +31,29 @@ def palette():
         'Undersuit': ((.19,.185,.17),.01,.53,.78,(.34,.33,.3),3,(1,2,2),(0,0,0),0,.32,'knurl'),
         'Cool': ((.4,.66,.95),.1,.2,.3,(.7,.9,1),1,(1,1,1),(.12,.45,1),3,0,'ion'),
         'Ceramic': ((.19,.19,.2),.54,.28,.48,(.32,.34,.37),4,(2,3,1),(0,0,0),0,.06,'cast'),
-        'HotCopper': ((.99,.57,.22),.54,.23,.33,(1,.73,.36),1,(1,1,1),(1,.37,.085),2.85,.015,'metal'),
+        'Winding': ((.96,.61,.33),.93,.16,.26,(1,.82,.58),2.2,(1,8,1),(1,.29,.05),1.,.026,'metal'),
     })
     mats=forge.build_procedural_materials(GLOW, 3)
+    # Only the crown of a turn is hot. Bake the radial falloff into the
+    # emission map so the curved copper edges can catch real moving light.
+    tree=mats['Winding'].node_tree
+    nodes=tree.nodes
+    coord=next(n for n in nodes if n.type=='TEX_COORD')
+    metal=next(n for n in nodes if n.type=='BSDF_PRINCIPLED')
+    radius=nodes.new('ShaderNodeVectorMath')
+    radius.operation='MULTIPLY'
+    radius.inputs[1].default_value=(0,1,1)
+    tree.links.new(coord.outputs['Object'],radius.inputs[0])
+    dist=nodes.new('ShaderNodeVectorMath')
+    dist.operation='LENGTH'
+    tree.links.new(radius.outputs[0],dist.inputs[0])
+    heat=nodes.new('ShaderNodeMapRange')
+    heat.interpolation_type='SMOOTHSTEP'
+    heat.inputs['From Min'].default_value=7.56
+    heat.inputs['From Max'].default_value=7.78
+    heat.inputs['To Max'].default_value=1.22
+    tree.links.new(dist.outputs['Value'],heat.inputs[0])
+    tree.links.new(heat.outputs[0],metal.inputs['Emission Strength'])
     for name in ('Graphite','DarkSteel','Gunmetal','Ceramic','RawSteel','Undersuit'):
         surface_detail(mats[name],name=='Undersuit')
     return mats
@@ -116,14 +137,22 @@ def collar(b):
     b.cyl(16.5,0,0,4.8,6.9,mat='Ceramic',n=48)
     for x in (14.34,18.66):
         b.cyl(x,0,0,.68,7.89,mat='Gunmetal',n=48,bevel=.16)
-    # Round copper shoulders frame a narrow, brighter flat on every turn.
-    # Bed the insert into the winding and keep it below the steel cheeks.
+    # The A2 collar is one winding. Each conductor arches over its ceramic
+    # seat and disappears behind the cheeks. Dark gaps separate the turns.
     for i in range(36):
-        ang = tau*i/36
-        for r,w,depth,length,m,edge,segments in (
-                (7.09,1.16,1.24,3.46,'Copper',.47,2),
-                (7.67,.50,.19,2.67,'HotCopper',.072,1)):
-            b.box(16.5,r*cos(ang),r*sin(ang),length,depth,w,m,edge,segments,(ang,0,0))
+        sections=[]
+        for j in range(11):
+            u=sin((j-5)*.265)
+            ang=tau*i/36+.024*u
+            radius=7.22-.22*u*u-.45*u**6
+            ring=[]
+            for k in range(12):
+                theta=tau*k/12
+                r=radius+.56*cos(theta)
+                across=.495*sin(theta)
+                ring.append((r*cos(ang)-across*sin(ang),r*sin(ang)+across*cos(ang)))
+            sections.append((16.5+1.92*u,ring))
+        b.loft_x(sections,'Winding',0)
 
 
 def fastener(b,x,y,z):
@@ -231,23 +260,21 @@ def receiver(b):
 def garment(arm):
     def ring(x,r):
         t=min(1,max(0,(-x-20)/22))
-        for j in range(36):
-            a=tau*j/36
-            radius=r+.088*sin(a*5+x*.36)+.1*sin(2.5*x+2*sin(a*2))+.05*cos(3*a+x)+.04*cos(11*a+x*.13)
-            radius += (.54*sin(1.21*x+1.57*sin(a*2+x*.25))+.23*sin(2.55*x+2*a))*min(1,t*4)*(1-t*t)
+        for j in range(48):
+            a=tau*j/48
+            radius=r+.088*sin(a*5+x*.36)+.056*sin(2.5*x+2*sin(a*2))+.05*cos(3*a+x)+.04*cos(11*a+x*.13)
+            # Soft folded twill with a shallow sewn channel formed in the cloth.
+            # This avoids floating cords and keeps highlights continuous at bends.
+            fold=1.03*x+1.37*sin(2*a+x*.13)+.54*cos(3*a-x*.19)
+            seam=max(0.,cos(2*a-1.59+.08*sin(.38*x)))**42
+            radius += (.60*sin(fold)-.18*cos(2*fold)-.16*seam)*min(1,t*4)*(1-t*t)
             # Compression between the two bands. Leave the cuff bore clear.
             if -12 < x < -6:
                 radius += .31*sin(2.6*x+1.68*sin(2*a))-.09
             # The equipped forearm follows the bore. Only the fabric folds vary.
             yield radius*cos(a),radius*sin(a)
     arm.loft_x([(x,list(ring(x,5.62+.25*min(1,max(0,(-x-21)/18)))))
-                for x in range(-42,0)],'Undersuit',0)
-    for angle in (.62,.86,2.34,2.52):
-        seam=[]
-        for x in range(-42,-20):
-            y,z=list(ring(x,5.72+.25*min(1,(-x-21)/18)))[round(36*angle/tau)]
-            seam.append((x,y,z))
-        arm.pipe(seam,.105,'BlackRubber',n=8)
+                for x in [i*.5 for i in range(-84,-42)]+list(range(-21,0))],'Undersuit',0)
     for x in (-21.15,-20.6,-8,-7.5):
         arm.cyl(x,0,-.05,.36,5.89,5.31,'BlackRubber',n=36,bevel=.055)
     arm.box(1.06,-1.49,0,5.08,3.96,8.2,'Undersuit',1.06,3)
@@ -320,6 +347,22 @@ def check(paths,counts):
     (ROOT/'roundtrip.json').write_text(json.dumps(report,indent=2))
 
 
+def bake_sleeve(objs):
+    # Match the PT92 rotary finish pipeline. The byte-buffer PNG writer stores
+    # raw values, while Cycles supplies linear reflectance and radiance.
+    write=forge.save_image_array
+    def write_color(rgb,path,colorspace='sRGB'):
+        if colorspace=='sRGB':
+            rgb=np.clip(rgb,0.,1.)
+            rgb=np.where(rgb<=.0031308,12.92*rgb,1.055*rgb**(1/2.4)-.055)
+        write(rgb,path,colorspace)
+    forge.save_image_array=write_color
+    try:
+        return forge.bake_weapon_pbr(NAME,objs,ROOT/'textures',res=4096,samples=12)
+    finally:
+        forge.save_image_array=write
+
+
 def main():
     folder=ROOT/('study' if STUDY else 'review')
     for d in (folder,ROOT/'fbx',ROOT/'textures'):
@@ -366,7 +409,7 @@ def main():
             x,y=loop.uv
             loop.uv=(u+.007+x*(w-.014),v+.007+y*(h-.014))
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'LanceSource.blend'),compress=True)
-    tex=forge.bake_weapon_pbr(NAME,objs,ROOT/'textures',res=4096,samples=12)
+    tex=bake_sleeve(objs)
     for key,label in zip(('base_color','normal','orm','emissive'),('BaseColor','Normal','ORM','Emissive')):
         target=ROOT/'textures'/(label+'.png')
         Path(tex[key]).replace(target)

@@ -171,16 +171,50 @@ def audit(stage):
     return report
 
 
+def audit_winding(stage, result):
+    """Check exported byte values in the same color space as the Unreal sampler."""
+    import numpy as np
+    image = bpy.data.images.load(str(stage / 'textures' / 'Emissive.png'), check_existing=False)
+    try:
+        if tuple(image.size) != (4096, 4096) or image.is_float:
+            raise ValueError('Expected the 4K byte emission atlas')
+        image.colorspace_settings.name = 'Non-Color'
+        rgba = np.empty((4096, 4096, 4), dtype=np.float32)
+        image.pixels.foreach_get(rgba.reshape(-1))
+        # The receiver occupies the left 68%. Exclude the cold blue rail and
+        # cyan gauges by hue. Measure many texels to ignore isolated outliers.
+        rgb = rgba[:, :int(4096*.68), :3]
+        warm = rgb[(rgb[:,:,0] > .1) & (rgb[:,:,0] > 1.35*rgb[:,:,1]) & (rgb[:,:,1] > rgb[:,:,2])]
+        if len(warm) < 512:
+            raise ValueError('No measurable warm winding')
+        encoded = np.median(warm[np.argsort(warm[:,0])[-128:]], axis=0)
+        decoded = 3*np.where(encoded <= .04045, encoded/12.92, ((encoded+.055)/1.055)**2.4)
+        # Ignore the atlas boundary. Arm UVs have a .007 inset.
+        arm_peak = float(rgba[int(.505*4096):, int(.685*4096):, :3].max())
+        result['winding'] = dict(peak_rgb8=np.rint(255*encoded).astype(int).tolist(),
+                                 peak_linear=decoded.tolist(), arm_peak=arm_peak)
+        if not np.allclose(decoded, [1.22, .3538, .061], rtol=.08, atol=.004):
+            result['errors'].append('Copper emission differs from the authored crown after sRGB decode')
+        if arm_peak > 0:
+            result['errors'].append('Light in the sleeve UV region')
+        result['passed'] = not result['errors']
+    finally:
+        bpy.data.images.remove(image)
+
+
 def main():
     if not bpy.app.background:
         raise RuntimeError('Run in a fresh background Blender process')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stage', nargs='?', default=os.environ.get('MA_ATELIER'), type=Path)
     parser.add_argument('--report', action='store_true', help='Write lance_audit.json in the stage')
+    parser.add_argument('--finish', action='store_true', help='Verify the PT98 winding and non-emitting cloth')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
     if not args.stage:
         parser.error('Provide the folder containing fbx/ or set MA_ATELIER')
     result = audit(args.stage)
+    if args.finish:
+        audit_winding(args.stage, result)
     text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False)
     print(text, flush=True)
     if args.report:

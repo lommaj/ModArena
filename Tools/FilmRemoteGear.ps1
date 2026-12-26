@@ -10,7 +10,8 @@ param(
     [string]$Stage='D:\MA\Reels',
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [switch]$KeepFrames,
-    [string]$CheckOnly
+    [string]$CheckOnly,
+    [switch]$Moving
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -21,9 +22,11 @@ $wisp=$Mode -eq 'WISP'
 $circuit=$vault -or $wisp
 $vortex=$Mode -eq 'VORTEX'
 $launcher=$circuit -or $vortex
+if($Moving -and $launcher){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
+$movement=if($Moving){'-moving'}else{''}
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
-    (New-Item -ItemType Directory -Path "$Stage\Remote-$Mode-$setting-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
+    (New-Item -ItemType Directory -Path "$Stage\Remote-$Mode-$setting$movement-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName
 }
 Write-Host "Peer evidence $dir"
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
@@ -56,6 +59,7 @@ if(!$CheckOnly){
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
             if($vortex){$opts+='-RemoteVortex'}
+            if($Moving){$opts+='-RemoteMoving'}
             if($role -eq 'host'){$opts+="-port=$Port"}elseif($Reduced){$opts+='-RemoteReduced'}
             foreach($arg in $opts){$psi.ArgumentList.Add($arg)}
             $p=[Diagnostics.Process]::Start($psi)
@@ -91,6 +95,9 @@ if(!$CheckOnly){
 if((Get-Content -LiteralPath "$dir/module.txt") -cne $sha -or (Get-FileHash $module).Hash -cne $sha){throw 'Editor changed'}
 $server=Get-Content -LiteralPath "$dir/host.log" -Raw
 $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
+if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent -ne ($server -match 'REMOTE strafe ')){
+    throw 'Moving/stationary evidence mismatch'
+}
 $want=if($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
 $expected=if($Reduced){0}else{$want}
 $mesh=@{INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
@@ -221,7 +228,7 @@ if($wisp){
     $atlases=[regex]::Matches($client,'REMOTE atlas f=(\d+) body=(\d+) rotor=(\d+)')
     if($drums.Count -ne $count -or $atlases.Count -ne $count){throw 'Missing Vortex observations'}
     $turn=0.
-    $moving=@{}
+    $indexingShots=@{}
     for($i=0;$i -lt $count;++$i){
         $maps=$atlases[$i].Groups
         $angle=[double]$drums[$i].Groups[2].Value
@@ -230,10 +237,10 @@ if($wisp){
            [int]$drums[$i].Groups[1].Value -ne $i -or $angle -lt $turn-.02 -or $angle -gt 60*$n+.02){
             throw "Vortex drum or atlas mismatch at $i"
         }
-        if($angle -gt 60*($n-1)+1 -and $angle -lt 60*$n-1){$moving[$n]=$true}
+        if($angle -gt 60*($n-1)+1 -and $angle -lt 60*$n-1){$indexingShots[$n]=$true}
         $turn=$angle
     }
-    if($moving.Count -ne $expected -or [math]::Abs($turn-60*$expected) -gt .02){throw 'Missing Vortex indexing or recovery'}
+    if($indexingShots.Count -ne $expected -or [math]::Abs($turn-60*$expected) -gt .02){throw 'Missing Vortex indexing or recovery'}
 }
 if($launcher){
     # Pair each first visual with the socket sampled independently on that
@@ -356,6 +363,101 @@ if($Reduced){
 }elseif(!$launcher -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
+if($Moving){
+    $steps=[regex]::Matches($server,'REMOTE strafe n=(\d+) speed=([\d.]+) offset=([\d.]+)')
+    $motion=[regex]::Matches($client,'REMOTE motion f=(\d+) engine=(\d+) offset=([-\d.]+) step=([-\d.]+) tipStep=([\d.]+) depth=([\d.]+) headPx=([\d.]+)')
+    $bases=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
+    if($steps.Count -ne $want -or $motion.Count -ne $count -or $bases.Count -ne $want -or
+       $server -notmatch '(?s)REMOTE input A down.*REMOTE input LMB down.*REMOTE strafe n=1 .*REMOTE input A up.*REMOTE input LMB up'){
+        throw 'Missing moving input, shot or observer evidence'
+    }
+    if($Mode -eq 'DM'){
+        $traces=[regex]::Matches($client,'PULSE_DRAW span=0 length=([\d.]+) path=[\d.]+ valid=1 origin=([-\d.,]+) begin=([-\d.,]+) end=([-\d.,]+)')
+        if($traces.Count -ne $want){throw 'Incomplete Pulse glint paths'}
+    }elseif($client -match 'REMOTE (flash|glint) |PULSE_DRAW span=0 length=[^\r\n]* origin=' -or $flash -gt 0){
+        throw 'Unexpected separate rail flash or glint'
+    }
+    $minHead=1280.
+    $minStep=1e6
+    $minTipStepPx=1e6
+    $maxGapPx=0.
+    for($i=0;$i -lt $count;++$i){
+        $m=$motion[$i].Groups
+        $pose=$seen[$m[2].Value]
+        if(!$pose -or [int]$m[1].Value -ne $i -or [int]$pose.f -ne $i -or [double]$m[7].Value -lt 160 -or
+           ($i -and ($pose.eye -cne $fixedEye -or $pose.look -cne $fixedLook))){
+            throw "Stationary camera or head visibility failed at $i"
+        }
+        $fixedEye=$pose.eye
+        $fixedLook=$pose.look
+        $minHead=[math]::Min($minHead,[double]$m[7].Value)
+    }
+    for($i=0;$i -lt $want;++$i){
+        $engine=$bases[$i].Groups[1].Value
+        $pose=$seen[$engine]
+        $s=$steps[$i].Groups
+        if(!$pose -or [int]$s[1].Value -ne ($i+1) -or [double]$s[2].Value -lt 50 -or [double]$s[3].Value -lt 25){
+            throw "Host did not strafe through shot $i"
+        }
+        $f=[int]$pose.f
+        $m=$motion[$f].Groups
+        if($f -lt 30 -or [double]$m[3].Value -lt 2 -or [double]$m[4].Value -lt .25 -or [double]$m[5].Value -lt .25 -or
+           [double]$m[6].Value -le 1 -or (!$Reduced -and [int]$pose.seq -ne ($i+1))){
+            throw "No independent motion or mismatched shot on observer frame $f"
+        }
+        $minStep=[math]::Min($minStep,[double]$m[4].Value)
+        # A stale socket must fall outside the same 4 px tolerance on
+        # every shot. Axial motion alone can leave the screen lip still.
+        $prior=$seen[([long]$engine-1).ToString()]
+        [double[]]$was=$prior.tipPx.Split(',')
+        [double[]]$now=$pose.tipPx.Split(',')
+        if($was.Count -ne 2 -or $now.Count -ne 2){throw "Missing projected lip at $f"}
+        $tipStepPx=[math]::Sqrt([math]::Pow($now[0]-$was[0],2)+[math]::Pow($now[1]-$was[1],2))
+        if(![double]::IsFinite($tipStepPx) -or $tipStepPx -le 4){throw "Prior lip within 4 px at $f ($tipStepPx)"}
+        $minTipStepPx=[math]::Min($minTipStepPx,$tipStepPx)
+        if($Mode -eq 'DM'){
+            $tr=$traces[$i].Groups
+            $rootPoint=$tr[2].Value.Split(',')
+            $particles=[regex]::Matches($client,"REMOTE glint engine=$engine at=([-\d.,]+) dir=([-\d.,]+) length=([\d.]+)")
+            if($particles.Count -ne 1 -or (!$Reduced -and ($cards[$f].Groups[2].Value -ne '1' -or $cards[$f-1].Groups[2].Value -eq '1'))){
+                throw "Pulse glint or flash missing from first rendered tick $engine"
+            }
+            # The short glint starts 72 cm clear of the bore. Its 9 cm
+            # center path is inset 4.5 cm at either end. Also check the
+            # actual registered block against that line, even off camera.
+            $particle=$particles[0].Groups
+            [double[]]$at=$particle[1].Value.Split(',')
+            [double[]]$axis=$particle[2].Value.Split(',')
+            [double[]]$hit=$received[$i].Groups[2].Value.Split(',')[3..5]
+            $range=Get-PeerDistance $hit $rootPoint
+            $along=Get-PeerDistance $at $rootPoint
+            if($range -lt 500 -or $along -lt 76.49 -or $along -gt ($range-4.49) -or
+               [math]::Abs([double]$particle[3].Value-[double]$tr[1].Value) -gt .01){
+                throw "Pulse glint out of range at $f"
+            }
+            $begin=foreach($k in 0..2){[double]$rootPoint[$k]+76.5*$axis[$k]}
+            $endPoint=foreach($k in 0..2){$hit[$k]-4.5*$axis[$k]}
+            $center=foreach($k in 0..2){[double]$rootPoint[$k]+$along*$axis[$k]}
+            if((Get-PeerDistance $begin $tr[3].Value.Split(',')) -gt .05 -or
+               (Get-PeerDistance $endPoint $tr[4].Value.Split(',')) -gt .05 -or
+               (Get-PeerDistance $center $at) -gt .05){throw "Misaligned Pulse glint at $f"}
+        }else{
+            if($parts[3].Value -ne $engine){throw 'Rail origin and rendered beam on different ticks'}
+            $rootPoint=$parts[1].Value.Split(',')
+        }
+        # Conservative projection bound at 1280x720 and 48 degrees HFOV.
+        # The corner ray magnification is <1.13, depth may differ by gap.
+        $errorCm=Get-PeerDistance $rootPoint $pose.tip.Split(',')
+        $bound=1.13*640*$errorCm/([math]::Tan([math]::PI*24/180)*([double]$m[6].Value-$errorCm))
+        if($bound -gt 4){throw "Projected muzzle gap above 4 px at $f ($bound)"}
+        $maxGapPx=[math]::Max($maxGapPx,$bound)
+    }
+    $summary.moving=$true
+    $summary.minShotStepCm=$minStep
+    $summary.minHeadDistancePx=$minHead
+    $summary.muzzleGapBoundPx=$maxGapPx
+    Write-Host "Moving $Mode / minimum shooter step $minStep cm / minimum lip travel $minTipStepPx px / head separation $minHead px / muzzle gap <= $maxGapPx px"
+}
 if($launcher){$summary.turnDegrees=$turn; $summary.firstVisibleProxies=$flightIds.Count; $summary.renderedGapCm=$gap}
 if($vortex -or $vault){
     $summary.maxGapPx=$maxPx
