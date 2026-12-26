@@ -18,7 +18,7 @@ FMagazinePath MagazinePath(ArenaCatalog::EForm Form)
         case EForm::Spark: return {{-1.8,-1,-13.6},-.24,10};
         case EForm::Veil: return {{-4.1,-1,-12.2},-.27,9.5};
         case EForm::M4A1S: return {{18.0,-1,-9.0},.14,6};
-        case EForm::Deagle: return {{-2.0,-1,-13.0},-.22,10};
+        case EForm::Deagle: return {{-2.0,-1,-13.0},-.27,10};
         default: return {};
     }
 }

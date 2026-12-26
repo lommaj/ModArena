@@ -12,6 +12,7 @@
 #if !UE_SERVER
 #include "ArenaTimbre.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/SaltPresentation.h"
 #include "Components/AudioComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -288,7 +289,8 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
         }
     }
     if(!FMath::IsFinite(Me->Volume) || Me->Volume<=0) return;
-    const bool Suppressed=Row->Form==ArenaCatalog::EForm::Veil && !Alternate;
+    const bool Suppressed=(Row->Form==ArenaCatalog::EForm::Veil && !Alternate) ||
+        (Row->Form==ArenaCatalog::EForm::M4A1S && SaltPresentation::QuietCarbine(S,SourceId));
     const float Gain=FMath::Min(Me->Volume,1.f)*(Local?.46f:.32f)*(Suppressed?.36f:1.f);
     const auto Samples=ArenaTimbre::Samples(Row->Action,Alternate);
     if(Samples.IsEmpty()) return;

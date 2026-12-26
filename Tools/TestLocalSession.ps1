@@ -139,6 +139,7 @@ try {
         if($saltProof){
             if($SaltReloads -and $role -eq 'server'){
                 $argsList=$argsList.Replace('?Practice=0','?Practice=0?Front=Match')
+                if($SaltFrames){$argsList+=' -SaltFrameLane'}
             }
             $argsList+=' -FORCELOGFLUSH -UserDir="'+$saltDir.FullName+'\'+$role+'"'
             $argsList+=if($SaltThrows){' -SaltThrowProof'}else{' -SaltReloadProof'}

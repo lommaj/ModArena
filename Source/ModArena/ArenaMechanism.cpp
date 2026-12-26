@@ -90,6 +90,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     *this={};
     Tune=Profile(Form);
     FluxWheel=Form==EForm::Flux;
+    Selector=Form==EForm::M4A1S;
     Rotary=Form==EForm::Minigun;
     MeterSize=Form==EForm::Wisp?6:Form==EForm::Vault?5:0;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
@@ -384,7 +385,7 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     SampledPulse=Pulse;
-    if(auto* Led=Emitter.Get(); Led && !MeterSize && !LowerBank.IsValid()){
+    if(auto* Led=Emitter.Get(); Led && !Selector && !MeterSize && !LowerBank.IsValid()){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);
         Led->SetVectorParameterValue(TEXT("Signal"),Tune.Light*Level);

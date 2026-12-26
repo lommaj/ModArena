@@ -11,6 +11,7 @@
 #include "ArenaCatalog.h"
 #include "ArenaCollector.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/SaltPresentation.h"
 #include "Conversion/RelayMode.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
@@ -134,15 +135,23 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Size=.95;
         Out.Tilt={.15,1.5,8.};
         Out.Support={29.,-2.6,-3.7};
-        if(Form==EForm::Wave || Form==EForm::M4A1S) Out.Support={34.5,-0.5,-1.2};
+        if(Form==EForm::Wave) Out.Support={34.5,-0.5,-1.2};
+        if(Form==EForm::M4A1S){
+            const double Tuck=1.-Wide;
+            Out.Offset={4.,-2.61+5.91*Wide,-4.08+3.18*Wide};
+            Out.Tilt={-4.+2.*Tuck,-8.5+2.*Tuck,10.+3.*Tuck};
+            Out.Support={34.145,-.836,-3.02};
+        }
         if(Form==EForm::SaltPrism || Form==EForm::Reach){
             Out.Depth=.311f;
             Out.Size=Form==EForm::Reach?.94:.86;
             Out.Offset.Z-=.2;
             Out.Tilt.Yaw+=1.5;
             if(Form==EForm::Reach){
-                Out.Offset={4.,.2+4.8*Wide,-1.75+1.9*Wide};
-                Out.Tilt={-4.8,-7.5,7.};
+                // Preserve the bore ray at both widths while bringing the heel inboard.
+                const double Tuck=1.-.32*Wide;
+                Out.Offset={4.,-2.396+5.648*Wide,-3.819+2.563*Wide};
+                Out.Tilt={-4.8+2.*Tuck,-7.5+2.7*Tuck,7.+3.6*Tuck};
                 Out.Support={29.012,-.79,-3.49};
             }
         }
@@ -179,7 +188,13 @@ FFraming Framing(EForm Form,double Aspect)
         Out.Tilt={1.5,-9.5,7.};
         Out.Offset={0.,-3.07+2.2*Wide,.38+1.36*Wide};
         break;
-    case EForm::Spark: case EForm::Deagle:
+    case EForm::Deagle:
+        Out.Lens=74.f;
+        Out.Size=.965;
+        Out.Tilt={-1.,-10.5,10.};
+        Out.Offset={3.,-.8+1.3*Wide,-1.35+1.25*Wide};
+        break;
+    case EForm::Spark:
         Out.Lens=74.f;
         Out.Tilt={0.,-1.,5.};
         Out.Offset={3.,-.8+1.3*Wide,-.3};
@@ -1223,23 +1238,30 @@ static FVector CompactReloadPalm(ArenaCatalog::EForm Form,const FVector& Support
     auto Ramp=[T](double A,double B){return FMath::SmoothStep(A,B,T);};
     const bool Skip=Form==ArenaCatalog::EForm::Skip;
     const bool Reach=Form==ArenaCatalog::EForm::Reach;
-    const FVector Under=Reach?FVector(26.,-2.45,-18.7):Skip?FVector(21.,-2.45,-18.7):FVector(14.,-1.6,-17.5);
-    const FVector Outside(13.,-14.5,-17.5);
+    const bool QuietCarbine=Form==ArenaCatalog::EForm::M4A1S;
+    const FVector Under=QuietCarbine?FVector(27.,-2.45,-21.4):
+        Reach?FVector(26.,-2.45,-18.7):Skip?FVector(21.,-2.45,-18.7):FVector(14.,-1.6,-17.5);
+    const FVector Outside=QuietCarbine?FVector(14.,-14.5,-19.9):FVector(13.,-14.5,-17.5);
     const FVector Seat=Insert.TransformPosition(
+        QuietCarbine?FVector(20.5,-2.2+.29*Pressure,-15.32):
         Reach?FVector(20.1,-2.387+.28*Pressure,-10.88):
         Skip?FVector(14.1,-2.11+.30*Pressure,-11.85):FVector(13.1,-2.02+.30*Pressure,-10.74));
     FVector At=FMath::Lerp(Support,Under,Ramp(0.,.10));
     At=FMath::Lerp(At,Seat,Ramp(.09,.16));
-    At=FMath::Lerp(At,Under,Ramp(.64,.682));
-    At=FMath::Lerp(At,Outside,Ramp(.675,.703));
-    const double Rack=(Skip || Reach)?Ramp(.725,.795)-Ramp(.81,.895):Ramp(.725,.785)-Ramp(.785,.86);
-    const double Rise=Ramp(.70,.745),Fall=Ramp(.81,.87);
-    At=FMath::Lerp(At,Reach?FVector(7.8-3.3*Rack,-10.73+.456*Pressure,.91):
+    const bool Slide=Skip || Reach || QuietCarbine;
+    At=FMath::Lerp(At,Under,Slide?Ramp(.64,.674):Ramp(.64,.682));
+    At=FMath::Lerp(At,Outside,Slide?Ramp(.667,.698):Ramp(.675,.703));
+    const double Rack=Slide?Ramp(.725,.795)-Ramp(.81,.895):Ramp(.725,.785)-Ramp(.785,.86);
+    // Reach the slider before it starts moving and release on its return.
+    const double Rise=Slide?Ramp(.688,.725):Ramp(.70,.745);
+    const double Fall=Slide?Ramp(.856,.907):Ramp(.81,.87);
+    At=FMath::Lerp(At,QuietCarbine?FVector(8.7-2.6*Rack,-10.52+.60*Pressure,1.6):
+        Reach?FVector(7.8-3.3*Rack,-10.73+.456*Pressure,.91):
         Skip?FVector(6.2-2.3*Rack,-10.67+(.39+.39*Pressure)*Rack,3.):
         FVector(9.6-4.5*Rack,-10.5+(.73+.42*Pressure)*Rack,0.),Rise);
     At=FMath::Lerp(At,Outside,Fall);
-    At=FMath::Lerp(At,Under,Ramp(.86,.895));
-    At=FMath::Lerp(At,Support,Ramp(.89,.965));
+    At=FMath::Lerp(At,Under,Slide?Ramp(.894,.929):Ramp(.86,.895));
+    At=FMath::Lerp(At,Support,Slide?Ramp(.918,.965):Ramp(.89,.965));
     At.Y-=10.*(Rise*(1.-Rise)+Fall*(1.-Fall));
     return At;
 }
@@ -1367,7 +1389,7 @@ struct FArenaViewModel
             // so realistic walnut/steel CS guns aren't flanked by glowing neon bracelets.
             const bool bModernStrike=(Form==EForm::Spark || Form==EForm::Wave || Form==EForm::SaltPrism ||
                 Form==EForm::Fold || Form==EForm::Skip || Form==EForm::Chime ||
-                Form==EForm::Reach || Form==EForm::Veil || Form==EForm::Knot);
+                Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::Knot);
             if(bModernStrike){
                 const FLinearColor TacticalMatte(.055f,.062f,.068f,1.f);
                 GripSignal->SetVectorParameterValue(TEXT("Tint"),TacticalMatte);
@@ -1383,8 +1405,9 @@ struct FArenaViewModel
         FArenaGripInputs Inputs;
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
-        Inputs.bCloseGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach);
-        Inputs.bChime=Inputs.bCloseGrip || Inputs.bFold || (bAlignToWeapon && Form==ArenaCatalog::EForm::Chime);
+        Inputs.bCloseGrip=bAlignToWeapon && (Form==ArenaCatalog::EForm::Skip || Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S);
+        Inputs.bDeagle=bAlignToWeapon && Form==ArenaCatalog::EForm::Deagle;
+        Inputs.bChime=Inputs.bCloseGrip || Inputs.bFold || Inputs.bDeagle || (bAlignToWeapon && Form==ArenaCatalog::EForm::Chime);
         Inputs.Style=(Form==ArenaCatalog::EForm::Wisp || Inputs.bChime)?
             EArenaGripStyle::HeavyLauncher:ArenaGripPose::Classify(Form);
         Inputs.RootOffset=(bAlignToWeapon && Collector.IsValid() && Collector->GetStaticMesh())
@@ -1500,7 +1523,7 @@ struct FArenaViewModel
                 FVector Scale=Sleeve.GetScale3D();
                 const FVector Axis=Joint.GetAbs();
                 Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=
-                    (Form==EForm::Reach?2.29:Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32);
+                    (Form==EForm::Reach?2.29:Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip || Form==EForm::M4A1S)?1.75:1.32);
                 Sleeve.SetScale3D(Scale);
                 Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
                 Support->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
@@ -1522,7 +1545,7 @@ struct FArenaViewModel
             PalmRef={-0.8,0.6,-12.5};
             BaseWrist={30.-1.2*Handling.Pressure,26.,-94.+2.2*Handling.Pressure};
             break;
-        case EForm::Reach: case EForm::Fold: case EForm::Skip: case EForm::Chime:
+        case EForm::M4A1S: case EForm::Reach: case EForm::Fold: case EForm::Skip: case EForm::Chime:
             PalmRef={0.,0.,-12.6};
             BaseWrist={.342-1.4*Handling.Pressure,71.841,-61.859+2.4*Handling.Pressure};
             break;
@@ -1568,11 +1591,11 @@ struct FArenaViewModel
         }
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
-            (Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
+            (Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
             Form==EForm::Wisp?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
-        if((Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
+        if((Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip) && Pose.bSplit) Wrist=Pose.Insert.GetRotation()*Wrist;
         if(Form==EForm::Fold && Release>0.f)
             Wrist=FQuat::Slerp(FQuat::Identity,Pose.Insert.GetRotation(),Release)*Wrist;
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
@@ -1964,10 +1987,12 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             switch(Entry.Form){
             case EForm::Spark: Sight=2.39; break;
             case EForm::Wave: Sight=5.7; break;
+            case EForm::M4A1S: Sight=6.20; break;
             case EForm::Skip: Sight=4.31; break;
             case EForm::Fold: Sight=4.73; break;
             case EForm::Chime: Sight=4.72; break;
             case EForm::Veil: Sight=4.09; break;
+            case EForm::Deagle: Sight=6.15; break;
             default: break;
             }
             const bool Blade=Entry.Form==EForm::Knot;
@@ -2053,7 +2078,17 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 // At full reload weight the authored camera pose replaces
                 // hip framing. Move the assembly together, preserving the
                 // local pump, shell, magazine and both hand paths.
-                if(Entry.Form==EForm::Fold || Entry.Form==EForm::Skip){
+                if(Entry.Form==EForm::M4A1S){
+                    const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);
+                    Reload.Weapon.SetScale3D(FVector(Fit*.92));
+                    Reload.Weapon.AddToTranslation(FVector(4.,-4.*Narrow,-.6)*Fit);
+                    Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-9.,14.,-6.)).Quaternion());
+                }else if(Entry.Form==EForm::Reach){
+                    // Retain the hip scale and frame the long barrel clear of the center.
+                    Reload.Weapon.SetScale3D(FVector(Fit*Frame.Size));
+                    Reload.Weapon.AddToTranslation(FVector(2.4,-4.2,-6.)*Fit);
+                    Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-7.,15.,-6.)).Quaternion());
+                }else if(Entry.Form==EForm::Fold || Entry.Form==EForm::Skip){
                     const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);
                     if(Entry.Form==EForm::Fold){
                         Reload.Weapon.AddToTranslation(FVector(1.+2.*Narrow,-2.8*Narrow,0.)*Fit);
@@ -2135,7 +2170,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if((Entry.Form==EForm::Tide || Entry.Form==EForm::Fold || Entry.Form==EForm::Warden) &&
            Model.Mechanism.Part.IsValid())
             ForeEnd+=Model.Mechanism.Part->GetRelativeLocation();
-        if((Entry.Form==EForm::Chime || Entry.Form==EForm::Skip || Entry.Form==EForm::Reach) && SaltViewer && SupportRelease>0.f)
+        if((Entry.Form==EForm::Chime || Entry.Form==EForm::Skip || Entry.Form==EForm::Reach || Entry.Form==EForm::M4A1S) && SaltViewer && SupportRelease>0.f)
             Reload.Palm=CompactReloadPalm(Entry.Form,ForeEnd,Reload.Insert,ReloadPhase,Model.Handling.Pressure);
         else if(Entry.Form==EForm::Fold && SaltViewer && SupportRelease>0.f){
             // Follow the red shell from pickup to insertion. Lower the palm
@@ -2184,7 +2219,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.Core->SetRelativeTransform(Pose.Core);
     }else if(ArenaView::GunFlashScale(Model.Form)){
         const float Remaining=ContactTool?0.f:Watched && Gear?Gear->RemoteFlashTime():Flash-.060f;
-        const float Power=Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
+        const bool Quiet=Model.Form==EForm::M4A1S && SaltPresentation::QuietCarbine(this);
+        const float Power=Quiet || Viewer->bStableView || Viewer->bReduced || Viewer->EffectsPreset==0
             ?0.f:FMath::Clamp(Remaining/.025f,0.f,1.f);
         const float Strength=Dual && Model.LastLeft?0.f:Power;
         if(Dual){
@@ -2288,6 +2324,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                     SaltViewer->ShopNoticeUntil-GetWorld()->GetTimeSeconds()):FLinearColor::Red;
             Model.Trim->SetVectorParameterValue(TEXT("Signal"),Icon);
         }
+        else if(Model.Form==EForm::M4A1S)
+            Model.Trim->SetVectorParameterValue(TEXT("Signal"),SaltPresentation::Selector(SaltPresentation::QuietCarbine(this)));
         else if(Model.Form!=EForm::Chorus) Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*Level);
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
         // Clearance holds a stationary pose and switches only the status
@@ -2738,6 +2776,33 @@ bool FArenaUtilityCueTest::RunTest(const FString&)
         Gear->UpdatePresentation(Mate,State,.016f);
         TestTrue(TEXT("Muted observer still receives the next primary once"),
             Gear->ShotSequence()==Before+1 && Watched->Mechanism.Active && Tile(Watched,FLinearColor::Red));
+    }
+    // Spectating a teammate must follow the shooter's selector. Keep the
+    // mechanical clock live even when the flash and sound are attenuated.
+    Viewer->Kit=Mate->Kit=SaltShop::M4A1S;
+    Viewer->Ammo.Equip(Viewer->Kit);
+    Mate->Ammo.Equip(Mate->Kit);
+    for(bool Quiet:{true,false,true}){
+        Viewer->bSuppressed=!Quiet;
+        Mate->bSuppressed=Quiet;
+        Gear->UpdatePresentation(Mate,State,.05f);
+        auto* Rig=Mate->ViewModel.Get();
+        auto* Led=Gear->HeldAction.Emitter.Get();
+        if(!TestTrue(TEXT("Carbine world and camera emitters"),Rig && Led && Rig->Trim.IsValid() &&
+            Rig->Core.IsValid() && Gear->HeldFlash.Section!=INDEX_NONE)) return false;
+        TestTrue(TEXT("Resolve replicated shooter instead of spectator"),
+            SaltPresentation::QuietCarbine(State,2)==Quiet && SaltPresentation::QuietCarbine(State,1)!=Quiet);
+        Rig->CycleFrame=MAX_uint64;
+        const uint32 Before=Gear->ShotSequence();
+        Pool->PresentAction(Mate->GetActorLocation(),2,uint8(Mate->Kit),false);
+        Gear->UpdatePresentation(Mate,State,.008f);
+        const auto Target=SaltPresentation::Selector(Quiet);
+        TestTrue(TEXT("Public amber selector stays independent of recoil"),
+            Led->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Target,.001f) &&
+            Rig->Trim->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Target,.001f));
+        TestTrue(TEXT("Selector controls watched flash without losing a shot"),
+            Gear->ShotSequence()==Before+1 && Gear->RemoteFlashTime()>0.f &&
+            Rig->Core->GetRelativeScale3D().IsNearlyZero()==Quiet);
     }
     return !HasAnyErrors();
 }

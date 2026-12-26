@@ -68,8 +68,8 @@ const FRow Salt[]={
     {TEXT("CHIME"),TEXT("chime"),0,185,{.10f,1.f,.62f},EForm::Chime,TEXT("support"),3200,0,3,32,0,false,TEXT("/Game/Pickups/Armory/SM_Chime158")},
     {TEXT("KNOT"),TEXT("knot"),0,240,{1.f,.024f,.086f},EForm::Knot,TEXT("contact"),195,0,1,55,0,false,TEXT("/Game/Pickups/Armory/SM_Knot158")},
     {TEXT("VEIL"),TEXT("veil"),0,165,{1.f,.78f,.095f},EForm::Veil,TEXT("utility"),3500,0,2,34,0,false,TEXT("/Game/Pickups/Armory/SM_Veil158")},
-    {TEXT("M4A1S"),TEXT("m4a1s"),0,95,{.18f,.62f,1.f},EForm::M4A1S,TEXT("assault"),8000,0,2,33,0,true,TEXT("/Game/Pickups/Armory/SM_M4A1S")},
-    {TEXT("DEAGLE"),TEXT("deagle"),0,260,{.92f,.82f,.52f},EForm::Deagle,TEXT("sidearm"),6200,0,1,53,0,true,TEXT("/Game/Pickups/Armory/SM_Deagle")}
+    {TEXT("M4A1S"),TEXT("m4a1s"),0,95,{.18f,.62f,1.f},EForm::M4A1S,TEXT("assault"),8000,0,2,33,0,true,TEXT("/Game/Pickups/Armory/SM_M4A1S158")},
+    {TEXT("DEAGLE"),TEXT("deagle"),0,260,{.92f,.82f,.52f},EForm::Deagle,TEXT("sidearm"),6200,0,1,53,0,true,TEXT("/Game/Pickups/Armory/SM_Deagle158")}
 };
 const FRow Relay[]={
     {TEXT("SWIFT"),TEXT("swift"),0,95,{.02f,.95f,.66f},EForm::Courier,TEXT("courier"),8000,0,0,18,30,false,TEXT("/Game/Pickups/Armory/SM_Swift")},

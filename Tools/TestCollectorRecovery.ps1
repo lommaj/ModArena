@@ -59,7 +59,7 @@ $expected=foreach($group in @(
     'circuit duet=Duet158 loop=Loop vault=Vault158 chorus=Chorus158 needle=Needle nexus=Nexus bloom=Bloom wisp=Wisp158 crown=Crown impacthammer=ImpactHammer158 minigun=Minigun158 translocator=Translocator158',
     'beam lance=LanceSleeve','freeze rime=Rime','instafreeze glacier=Glacier158','surge surge=Surge',
     'relay swift=Swift bastion=Bastion mender=Mender anchor=Anchor kite=Kite weaver=Crew_Weaver flamethrower=Flamethrower tranquilizer=Tranquilizer railpistol=RailPistol',
-    'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip158 reach=Reach158 fold=Fold158 chime=Chime158 knot=Knot158 veil=Veil158 m4a1s=M4A1S deagle=Deagle',
+    'salt spark=Spark wave=Wave saltprism=SaltPrism skip=Skip158 reach=Reach158 fold=Fold158 chime=Chime158 knot=Knot158 veil=Veil158 m4a1s=M4A1S158 deagle=Deagle158',
     'relay_sidearm incendiary=Incendiary wrench=Wrench injector=Crew_Medic'
 )){
     $pack,$items=$group.Split(' ')

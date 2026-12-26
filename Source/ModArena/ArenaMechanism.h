@@ -72,6 +72,7 @@ struct FMechanism
     FProfile Tune;
     TWeakObjectPtr<UStaticMeshComponent> Part;
     TWeakObjectPtr<UMaterialInstanceDynamic> Emitter;
+    bool Selector=false;
     double Age=1, Start=0;
     // Observers need the actual firing interval, not the shortened slide duration.
     float ShotPeriod=0.f;

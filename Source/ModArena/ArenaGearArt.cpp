@@ -1,4 +1,5 @@
 #include "ArenaGear.h"
+#include "Conversion/SaltPresentation.h"
 #include "StreetMarket.h"
 #include "GoreLab.h"
 #include "ArenaBeamTrails.h"
@@ -663,10 +664,11 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
     const bool Ordinary=Type==EPath::Trace;
     const bool Tactical=Item->Form==EForm::Spark || Item->Form==EForm::Wave || Item->Form==EForm::SaltPrism ||
         Item->Form==EForm::Skip || Item->Form==EForm::Reach || Item->Form==EForm::Fold ||
-        Item->Form==EForm::Chime || Item->Form==EForm::Veil;
+        Item->Form==EForm::Chime || Item->Form==EForm::Veil || Item->Form==EForm::M4A1S || Item->Form==EForm::Deagle;
     const bool Fan=Item->Form==EForm::Fold || Item->Form==EForm::Tide;
     const bool Sniper=Item->Form==EForm::SaltPrism || Item->Form==EForm::Needle || Item->Form==EForm::Kite || Item->Form==EForm::Reach;
-    const bool Suppressed=Item->Form==EForm::Veil && !Burst;
+    const bool Suppressed=(Item->Form==EForm::Veil && !Burst) ||
+        (Item->Form==EForm::M4A1S && SaltPresentation::QuietCarbine(State,SourcePlayerId));
     const FLinearColor Tint=
         Item->Form==EForm::Nexus ? FLinearColor(.74f,.18f,1.f) :
         Item->Form==EForm::Vault ? FLinearColor(.32f,1.f,.06f) :

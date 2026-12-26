@@ -120,6 +120,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Wave:
     case EForm::Skip:
     case EForm::Reach:
+    case EForm::M4A1S:
     case EForm::Fold:
     case EForm::Chime:
     case EForm::SaltPrism:
@@ -256,8 +257,9 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Wisp) return FVector(1.85,-1.35,2.8);
     if (Form==ArenaCatalog::EForm::Chime || Form==ArenaCatalog::EForm::Skip) return FVector(1.15,-1.342,7.78);
     if (Form==ArenaCatalog::EForm::Fold) return FVector(.15,-1.342,8.28);
-    if (Form==ArenaCatalog::EForm::Reach) return FVector(2.15,-1.342,6.78);
+    if (Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S) return FVector(2.15,-1.342,6.78);
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
+    if (Form==ArenaCatalog::EForm::Deagle) return FVector(.15,-1.342,9.28);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot)
         return FVector(0.,0.,-5.) - KnotRotation().RotateVector(FVector(1.415,1.11,-14.55));
@@ -513,7 +515,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(13, FVector::UpVector, -GripSqueeze * 0.35f);
     if (Inputs.bCloseGrip)
     {
-        // Hook only the last two joints around the swept Skip and Reach grip.
+        // Hook only the last two joints around the swept carbine grips.
         SetDelta(6, FVector::UpVector, -12.4f);
         SetDelta(7, FVector::UpVector, -21.1f);
         SetDelta(9, FVector::UpVector, -15.2f);
@@ -521,17 +523,17 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         SetDelta(12, FVector::UpVector, -26.2f);
         SetDelta(13, FVector::UpVector, -36.5f);
     }
-    if (Inputs.bFold)
+    if (Inputs.bFold || Inputs.bDeagle)
     {
         // Progressively close the lower fingers along the raked backstrap.
         SetDelta(5, FVector::UpVector, -2.f);
-        SetDelta(6, FVector::UpVector, -13.9f);
+        SetDelta(6, FVector::UpVector, Inputs.bDeagle ? -12.9f : -13.9f);
         SetDelta(7, FVector::UpVector, -10.f);
         SetDelta(8, FVector::UpVector, -2.f);
-        SetDelta(9, FVector::UpVector, -18.f);
+        SetDelta(9, FVector::UpVector, Inputs.bDeagle ? -17.f : -18.f);
         SetDelta(10, FVector::UpVector, -10.f);
         SetDelta(11, FVector::UpVector, -2.f);
-        SetDelta(12, FVector::UpVector, -23.6f);
+        SetDelta(12, FVector::UpVector, Inputs.bDeagle ? -21.f : -23.6f);
         SetDelta(13, FVector::UpVector, -14.f);
     }
 
@@ -636,7 +638,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         Form == EForm::Crown || Form == EForm::Anchor || Form == EForm::Warden || Form == EForm::Weaver);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
-    const bool bCloseGrip = Form == EForm::Reach || Form == EForm::Skip;
+    const bool bCloseGrip = Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const float Cup = (bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.0f : 13.5f) +
         FMath::Clamp(Pressure, 0.f, 1.f) * 3.0f;

@@ -24,7 +24,7 @@ foreach($file in @((Get-Item -LiteralPath $exe)) + @(Get-ChildItem -LiteralPath 
     if("$((Get-FileHash -LiteralPath $file.FullName).Hash) $path" -notin $hashes){throw "Package mismatch $path"}
 }
 $assets=Get-Content -LiteralPath "$win\Manifest_UFSFiles_Win64.txt"
-foreach($name in 'Wave','Skip158','Chime158','Reach158','SaltPrism','Spark','Veil158','M4A1S','Deagle'){
+foreach($name in 'Wave','Skip158','Chime158','Reach158','SaltPrism','Spark','Veil158','M4A1S158','Deagle158'){
     foreach($part in 'Mag','Open'){
         $asset="ModArena/Content/Pickups/Armory/Reloads/SM_$($name)_$part.uasset"
         if(!($assets -match ('^'+[regex]::Escape($asset)+'(\s|$)'))){throw "Missing cooked mesh $asset"}

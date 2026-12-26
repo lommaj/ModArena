@@ -167,7 +167,7 @@ void ASaltRunner::ObserveReloadProof(ASaltRunState* State,float Dt)
                     return Path;
                 }();
                 if(!Folder.IsEmpty() && !FScreenshotRequest::IsScreenshotRequested()){
-                    constexpr float Marks[]={.09f,.25f,.40f,.57f,.73f,.84f,.94f};
+                    constexpr float Marks[]={.09f,.25f,.40f,.57f,.73f,.79f,.90f};
                     const float T=Gun.Progress(State->GetServerWorldTimeSeconds());
                     static int32 LastTrial=INDEX_NONE,LastMark=INDEX_NONE;
                     if(LastTrial!=Trial){ LastTrial=Trial; LastMark=INDEX_NONE; }
@@ -184,6 +184,12 @@ void ASaltRunner::ObserveReloadProof(ASaltRunState* State,float Dt)
 #endif
             if(Camera && !Empty && !bReloadProofSent && Gun.Loaded==Rule.Capacity-1 &&
                Gun.Reserve==Rule.Reserve && !Gun.Reloading()){
+#if WITH_EDITOR
+                if(FCString::Strifind(FCommandLine::Get(),TEXT("-SaltFrameDir="))){
+                    if(auto* ControllerPC=Cast<APlayerController>(GetController()))
+                        ControllerPC->SetControlRotation(FRotator(-4.,174.,0.));
+                }
+#endif
                 ServerReload(State->Flow.Serial,Index);
                 bReloadProofSent=true;
             }
@@ -290,6 +296,17 @@ bool ASaltRunMode::RunReloadProof()
     };
     auto StartTrial=[&](int32 Trial){
         const int32 Index=SaltReloadProof::Firearms[Trial/2];
+#if WITH_EDITOR
+        // Optional photo run only. Start on the surveyed east route out of
+        // the shaded buy room. The clients still walk and reload normally.
+        if(Trial==0 && FParse::Param(FCommandLine::Get(),TEXT("SaltFrameLane"))){
+            for(auto* P:Pair){
+                const FVector Start(2690.,P==Pair[0]?-1640.:120.,92.);
+                if(!P->TeleportTo(Start,FRotator(0.,174.,0.))) return false;
+                P->ForceNetUpdate();
+            }
+        }
+#endif
         for(auto* P:Pair){
             // Both clients inspect both perspectives. Issue the same test gun
             // to both sides without changing either team's purchase rules.

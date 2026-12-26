@@ -3,6 +3,8 @@
 #include "Conversion/CircuitPlay.h"
 #include "ArenaViewModel.h"
 #include "Conversion/SaltRun.h"
+#include "Conversion/SaltPresentation.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Conversion/RelayMode.h"
 #include "ArenaMode.h"
 #include "ArenaCatalog.h"
@@ -121,7 +123,12 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
     if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))
         HeldAction.Spin(Dt,Field->SpinFraction());
-    HeldFlash.Advance(Attachment.Get(),Dt,!Viewed);
+    const bool Carbine=Row.Form==ArenaCatalog::EForm::M4A1S;
+    const bool Quiet=Carbine && SaltPresentation::QuietCarbine(Hero);
+    if(Carbine && HeldAction.Emitter.IsValid())
+        HeldAction.Emitter->SetVectorParameterValue(TEXT("Signal"),SaltPresentation::Selector(Quiet));
+    // Retain the shot clock for the spectator's recoil even without light.
+    HeldFlash.Advance(Attachment.Get(),Dt,!Viewed && !Quiet);
 }
 
 void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
