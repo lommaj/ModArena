@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "Conversion/SaltRun.h"
 #include "UI/ArenaUIStyle.h"
 #include "UI/ArenaBuildLabel.h"
 #include "ArenaLiveLayout.h"
@@ -357,8 +358,10 @@ void AArenaHUD::DrawMatchInfo(const AArenaRunner* Hero,const AArenaState* State)
         }
     }
     int Row=0;
+    const auto* Shopper=Cast<ASaltRunner>(Hero);
     for(int I:Visible(State->Announcements,State->Elapsed,Me.FeedAfter)){
         const auto& E=State->Announcements[I];
+        if(E.Kind=="Buy" && Shopper && Shopper->bBuyMenuOpen) continue;
         FLine Line=Describe(E,*State,Me);
         if(Line.Tag.IsEmpty()) continue;
 #if WITH_EDITOR

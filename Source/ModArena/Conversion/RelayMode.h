@@ -74,7 +74,7 @@ public:
     int32 Spare() const {return RelayWeaponSlot?BackupReserve:Reserve;}
     int32 AbsorbArmor(int32 Damage);
     void ResetKit();
-    void RefillKit(bool Home);
+    bool RefillKit(bool Home);
     void UpdateKit(float Dt);
     void UpdateCrewArt(float Dt);
     TSharedPtr<struct FRelayCrewArt> CrewArt;

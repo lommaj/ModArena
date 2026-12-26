@@ -308,18 +308,22 @@ void ARelayBuildable::TickDispenser(float Dt, AArenaState* State)
         if(GetWorld()->LineTraceTestByChannel(At,Cand->GetActorLocation(),ECC_Visibility,Clear)) continue;
         auto* Recipient=Cast<ARelayRunner>(Cand);
         if(!Recipient) continue;
-        Served.Emplace(Cand->GetActorLocation());
-        Recipient->RefillKit(false);
+        const bool ToppedUp=Recipient->RefillKit(false);
+        const int32 BeforeHP=Recipient->Health, BeforeMetal=Recipient->Metal;
         if (Cand->Health < Recipient->MaxHP())
         {
             Cand->Health = FMath::Min(Recipient->MaxHP(), Cand->Health + 10);
             Cand->ForceNetUpdate();
         }
-        if (auto* RC = Cast<ARelayRunner>(Cand); RC && RC->RelayRole == Relay::Engineer && RC->Metal < 200)
+        if (Recipient->RelayRole == Relay::Engineer && Recipient->Metal < 200)
         {
-            RC->Metal = FMath::Min(200, RC->Metal + 25);
-            RC->ForceNetUpdate();
+            Recipient->Metal = FMath::Min(200, Recipient->Metal + 25);
+            Recipient->ForceNetUpdate();
         }
+        // Do not reveal a spy or advertise a refill to a full player.
+        if(Recipient->DisguiseTeam<0 && !Recipient->bFeigning &&
+           (ToppedUp || Recipient->Health!=BeforeHP || Recipient->Metal!=BeforeMetal))
+            Served.Emplace(Recipient->GetActorLocation());
     }
     if(!Served.IsEmpty()) ShowSupply(Served);
 }

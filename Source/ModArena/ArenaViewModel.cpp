@@ -1822,69 +1822,6 @@ struct FArenaViewModel
         // Start the sleeve turn before the fingers close on the magazine.
         const float Lift=float(Blend(.055,.16)-Blend(.88,.95));
         const double Extra=Compact?FMath::Clamp(Aspect*(9./16.)-1.,0.,1.):0.;
-        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook || LastBelt!=Belt || LastLift!=Lift ||
-           LastCuffPhase!=T || LastCuffWidth!=Extra ||
-           !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,ReloadGrip>0.f?.0001f:.02f)){
-            SupportForm=Form;
-            bSupportInjector=bInjector;
-            LastSupportPressure=CurPressure;
-            LastReloadGrip=ReloadGrip;
-            LastHook=Hook;
-            LastBelt=Belt;
-            LastLift=Lift;
-            LastCuffPhase=T;
-            LastCuffWidth=Extra;
-            ArenaGripPose::ApplyFirstPersonSupportPose(Support.Get(),ActiveSupBones,Form,CurPressure,bSupportIsLeft,bInjector,ReloadGrip,Hook);
-            // Moderate forearm sleeve reach along the bone axis so the wrist exits the
-            // lower viewport cleanly without distorting fingers or creating a floating stump.
-            if(ActiveSupBones.bValid[0] && ActiveSupBones.bValid[1]){
-                FTransform Sleeve=Support->GetBoneTransformByName(TEXT("cuff"),EBoneSpaces::ComponentSpace);
-                const auto Palm=Support->GetBoneTransformByName(TEXT("hand"),EBoneSpaces::ComponentSpace);
-                const FVector Joint=Sleeve.InverseTransformPosition(Palm.GetLocation());
-                FVector Scale=Sleeve.GetScale3D();
-                const FVector Axis=Joint.GetAbs();
-                double Length=(Form==EForm::Veil || Form==EForm::Deagle)?2.15:(bInjector || Form==EForm::Reach)?2.29:
-                    Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
-                if(Compact || (bDeepPad && bSupportIsLeft)){
-                    const bool Quiet=Form==EForm::M4A1S || bDeepPad;
-                    const bool Long=Form==EForm::Reach;
-                    const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
-                    // Follow the wrist up toward the side tab. Driving the
-                    // forearm toward the floor here folds it across the palm.
-                    const double Raise=Blend(.054,.14)-Blend(.895,.952);
-                    const double Turn=Blend(.637,.725)-Blend(.854,.914);
-                    const double ReachOut=Blend(.59,.662)-Blend(.88,.922);
-                    const double Grasp=Blend(.675,.730)-Blend(.826,.863);
-                    const bool Short=Form==EForm::Chime || Form==EForm::Skip;
-                    const double SeatAngle=32.+(Short?36.:22.)*FMath::Min(1.,3.6*Extra);
-                    const double PullAngle=Quiet?13.:Long?9.:23.;
-                    const double SeatSteer=Quiet || Long?3.:Form==EForm::Chime?26.5:17.;
-                    const double PullSteer=Quiet?16.:Long?19.:Form==EForm::Chime?34.:30.;
-                    // The wider the view, the farther the cuff must extend
-                    // while it passes the left edge on the way to the tab.
-                    const double Sweep=4.*Hook*(1.-Hook);
-                    const double Arc=FMath::Min(1.,1.5*Extra+.25)*Sweep;
-                    // The outward and return arcs take different routes past
-                    // the frame corner. Both corrections vanish during hold.
-                    const double Across=T<.8?10.:Short?18.5:28.;
-                    const double Outward=T<.8?6.:Short?16.:5.;
-                    Length=FMath::Lerp(Idle,5.65,double(Lift))-1.15*Belt+
-                        (.35+3.1*Extra)*ReachOut-(.65+2.*Extra)*Grasp+(.35+2.1*Extra)*Sweep;
-                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,SeatAngle,Raise)+
-                        (PullAngle-SeatAngle)*Turn-10.*Belt-Arc*Across;
-                    const double SteerDeg=SeatSteer*Raise+(PullSteer-SeatSteer)*Turn+
-                        (Quiet?13.:Long?-6.:0.)*Grasp-Arc*Outward;
-                    const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(BendDeg));
-                    const FQuat Steer(FVector(-.83,.44,.32).GetSafeNormal(),FMath::DegreesToRadians(SteerDeg));
-                    Sleeve.SetRotation((Steer*Bend*Sleeve.GetRotation()).GetNormalized());
-                }
-                Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=Length;
-                Sleeve.SetScale3D(Scale);
-                Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
-                Support->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
-                Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
-            }
-        }
         // Supinated palm-cup & diagonal bottom-left forearm orientation per weapon grip family.
         // Looking down +X, Roll ~ -108..-122 puts the palm UP cradling the underside of the forend,
         // the thumb low/horizontal along the -Y rail, and the cuff underside hidden below the wrist;
@@ -1985,7 +1922,86 @@ struct FArenaViewModel
         // True unmirrored SK_Glove_L uses positive scale (no negative-Y flip!).
         const FVector HandScale=bSupportIsLeft?FVector::OneVector:FVector(1,-1,1);
         const FVector Mirror(1,-1,1);
-        Support->SetRelativeTransform(FTransform(Wrist,PalmTarget-Wrist.RotateVector(PalmRef*Mirror),HandScale));
+        const FTransform HandTransform(Wrist,PalmTarget-Wrist.RotateVector(PalmRef*Mirror),HandScale);
+        if(SupportForm!=Form || bSupportInjector!=bInjector || LastReloadGrip!=ReloadGrip || LastHook!=Hook || LastBelt!=Belt || LastLift!=Lift ||
+           LastCuffPhase!=T || LastCuffWidth!=Extra ||
+           !FMath::IsNearlyEqual(CurPressure,LastSupportPressure,ReloadGrip>0.f?.0001f:.02f)){
+            SupportForm=Form;
+            bSupportInjector=bInjector;
+            LastSupportPressure=CurPressure;
+            LastReloadGrip=ReloadGrip;
+            LastHook=Hook;
+            LastBelt=Belt;
+            LastLift=Lift;
+            LastCuffPhase=T;
+            LastCuffWidth=Extra;
+            ArenaGripPose::ApplyFirstPersonSupportPose(Support.Get(),ActiveSupBones,Form,CurPressure,bSupportIsLeft,bInjector,ReloadGrip,Hook);
+            // Moderate forearm sleeve reach along the bone axis so the wrist exits the
+            // lower viewport cleanly without distorting fingers or creating a floating stump.
+            if(ActiveSupBones.bValid[0] && ActiveSupBones.bValid[1]){
+                FTransform Sleeve=Support->GetBoneTransformByName(TEXT("cuff"),EBoneSpaces::ComponentSpace);
+                const auto Palm=Support->GetBoneTransformByName(TEXT("hand"),EBoneSpaces::ComponentSpace);
+                const FVector Joint=Sleeve.InverseTransformPosition(Palm.GetLocation());
+                FVector Scale=Sleeve.GetScale3D();
+                const FVector Axis=Joint.GetAbs();
+                double Length=(Form==EForm::Veil || Form==EForm::Deagle)?2.15:(bInjector || Form==EForm::Reach)?2.29:
+                    Form==EForm::Fold?2.26:Form==EForm::Wisp?1.95:(Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                if(Compact || (bDeepPad && bSupportIsLeft)){
+                    const bool Quiet=Form==EForm::M4A1S || bDeepPad;
+                    const bool Long=Form==EForm::Reach;
+                    const double Idle=Quiet?4.:Long?3.26:Form==EForm::Skip?3.07:3.1;
+                    // Follow the wrist up toward the side tab. Driving the
+                    // forearm toward the floor here folds it across the palm.
+                    const double Raise=Blend(.054,.14)-Blend(.895,.952);
+                    const double Turn=Blend(.637,.725)-Blend(.854,.914);
+                    const double ReachOut=Blend(.59,.662)-Blend(.88,.922);
+                    const double Grasp=Blend(.675,.730)-Blend(.826,.863);
+                    const bool Short=Form==EForm::Chime || Form==EForm::Skip;
+                    const double SeatAngle=32.+(Short?36.:22.)*FMath::Min(1.,3.6*Extra);
+                    const double PullAngle=Quiet?13.:Long?9.:23.;
+                    const double SeatSteer=Quiet || Long?3.:Form==EForm::Chime?26.5:17.;
+                    const double PullSteer=Quiet?16.:Long?19.:Form==EForm::Chime?34.:30.;
+                    const double Sweep=4.*Hook*(1.-Hook);
+                    const double Arc=FMath::Min(1.,1.5*Extra+.25)*Sweep;
+                    const double Across=T<.8?10.:Short?18.5:28.;
+                    const double Outward=T<.8?6.:Short?16.:5.;
+                    Length=FMath::Lerp(Idle,5.65,double(Lift))-1.15*Belt+
+                        (.35+3.1*Extra)*ReachOut-(.65+2.*Extra)*Grasp+(.35+2.1*Extra)*Sweep;
+                    const double BendDeg=FMath::Lerp(Quiet?15.5:7.,SeatAngle,Raise)+
+                        (PullAngle-SeatAngle)*Turn-10.*Belt-Arc*Across;
+                    const double SteerDeg=SeatSteer*Raise+(PullSteer-SeatSteer)*Turn+
+                        (Quiet?13.:Long?-6.:0.)*Grasp-Arc*Outward;
+                    const FQuat Bend(FVector(-.04,-.17,.985).GetSafeNormal(),FMath::DegreesToRadians(BendDeg));
+                    const FQuat Steer(FVector(-.83,.44,.32).GetSafeNormal(),FMath::DegreesToRadians(SteerDeg));
+                    Sleeve.SetRotation((Steer*Bend*Sleeve.GetRotation()).GetNormalized());
+
+                    // Keep the fingers on the local tab while the elbow follows
+                    // the lower left edge of the camera through the wrist roll.
+                    const double Guide=Blend(.605,.694)-Blend(.902,.949);
+                    if(Guide>0. && !Joint.IsNearlyZero()){
+                        const FTransform InView=HandTransform*Parent;
+                        const double HalfWidth=.415*FMath::Max(Aspect,16./9.);
+                        const FVector Exit(47.,-47.*(HalfWidth+.17),-13.);
+                        const FVector Goal=InView.InverseTransformPosition(Exit)-Palm.GetLocation();
+                        const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
+                        const FVector Heading=FMath::Lerp(Rest,Goal.GetSafeNormal(),Guide).GetSafeNormal();
+                        Sleeve.SetRotation((FQuat::FindBetweenNormals(Rest,Heading)*Sleeve.GetRotation()).GetNormalized());
+                        // On SK_Glove_L, the pivot is 9 cm from the joint and
+                        // the hem continues another 2.6 cm past the pivot.
+                        Length=FMath::Lerp(Length,.82*Goal.Size()/Joint.Size(),Guide);
+                    }
+                }
+                Scale[Axis.X>=Axis.Y && Axis.X>=Axis.Z?0:Axis.Y>Axis.Z?1:2]*=Length;
+                Sleeve.SetScale3D(Scale);
+                Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
+                Support->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
+                Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
+                // The wrist transform changes immediately. Supply the matching
+                // local bones in this frame, including the first frame at rest.
+                if(Compact) Support->RefreshBoneTransforms();
+            }
+        }
+        Support->SetRelativeTransform(HandTransform);
         const int32 SignalIndex=Support->GetMaterialIndex(TEXT("Signal"));
         if(!bTacticalSupport && SignalIndex!=INDEX_NONE && GripSignal.IsValid()) Support->SetMaterial(SignalIndex,GripSignal.Get());
         Support->SetVisibility(true);
@@ -2468,20 +2484,15 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                 // At full reload weight the authored camera pose replaces
                 // hip framing. Move the assembly together, preserving the
                 // local pump, shell, magazine and both hand paths.
-                // Keep Reach's rack grip below the sight line and the short
-                // M4 sleeve above it on narrow views. Move both hands and
-                // the stock together, only during the full-motion tab pull.
-                const double TabPull=SupportRelease>0.f?
-                    FMath::SmoothStep(.66f,.72f,Progress)-FMath::SmoothStep(.83f,.88f,Progress):0.;
                 if(Entry.Form==EForm::M4A1S){
                     const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);
                     Reload.Weapon.SetScale3D(FVector(Fit*.92));
-                    Reload.Weapon.AddToTranslation(FVector(4.,-4.*Narrow,-.6+2.85*Narrow*TabPull)*Fit);
+                    Reload.Weapon.AddToTranslation(FVector(4.,-4.*Narrow,-.6)*Fit);
                     Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-9.,14.,-6.)).Quaternion());
                 }else if(Entry.Form==EForm::Reach){
                     // Retain the hip scale and frame the long barrel clear of the center.
                     Reload.Weapon.SetScale3D(FVector(Fit*Frame.Size));
-                    Reload.Weapon.AddToTranslation(FVector(2.4,-4.2-2.5*TabPull,-6.-2.85*TabPull)*Fit);
+                    Reload.Weapon.AddToTranslation(FVector(2.4,-4.2,-6.)*Fit);
                     Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+FRotator(-7.,15.,-6.)).Quaternion());
                 }else if(Entry.Form==EForm::Fold || Entry.Form==EForm::Skip){
                     const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);
@@ -2491,6 +2502,24 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
                         Reload.Weapon.AddToTranslation(FVector(6.+2.*Narrow,-4.*Narrow,-1.)*Fit);
                         Reload.Weapon.SetRotation((FRotator(0.,5.,0.).Quaternion()*Reload.Weapon.GetRotation()).GetNormalized());
                     }
+                }
+                // Ease the receiver back toward upright for an overhand grip.
+                // This preserves the authored local contacts on the tab and lid.
+                const bool Medic=Entry.Form==EForm::Chime;
+                if(!Viewer->bStableView && !Reduced && (Medic || Entry.Form==EForm::M4A1S ||
+                    Entry.Form==EForm::Reach || Entry.Form==EForm::Skip)){
+                    const double Narrow=FMath::Clamp((16./9.-Ratio)/(16./9.-4./3.),0.,1.);
+                    const double Pull=FMath::SmoothStep(Medic?.552f:.605f,Medic?.717f:.719f,Progress)-
+                        FMath::SmoothStep(.862f,Medic?.947f:.940f,Progress);
+                    const bool Carbine=Entry.Form==EForm::M4A1S;
+                    const bool Long=Entry.Form==EForm::Reach;
+                    const FVector Move=Medic?FVector(1.,-1.-2.65*Narrow,-9.7):
+                        Carbine?FVector(0.,-1.-2.25*Narrow,-2.):Long?FVector(0.,0.,1.):FVector(1.,-.5,-4.);
+                    const FRotator Tilt(Medic?-4.:Carbine || Long?0.:-2.,0.,Medic?-40.:Carbine?-30.:Long?-26.:-38.);
+                    // Preserve the right sleeve hem below narrow frames.
+                    const double Drop=(Carbine?3.05:Entry.Form==EForm::Skip?1.08:0.)*FMath::Min(1.,2.3*Narrow);
+                    Reload.Weapon.AddToTranslation((Move*Pull-FVector(0.,0.,Drop))*Fit);
+                    Reload.Weapon.SetRotation((Reload.Weapon.Rotator()+Tilt*Pull).Quaternion());
                 }
                 const FTransform Base=Ready;
                 Ready.Blend(Base,Reload.Weapon,Reload.Weight);

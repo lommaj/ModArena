@@ -1737,13 +1737,14 @@ void ASaltHUD::DrawHUD()
             Label(Action+Kits[Nearby->Kit].Name().ToString(),Width-244,78,230,1.04f,Accent);
         }
     }
-    if(!Lobby && !Player->ShopNotice.IsEmpty() && Player->ShopNoticeUntil>GetWorld()->GetTimeSeconds()){
+    const bool ShowShopNotice=!Lobby && !Player->ShopNotice.IsEmpty() && Player->ShopNoticeUntil>GetWorld()->GetTimeSeconds();
+    if(ShowShopNotice){
         const float Below=Buying?Layout.Below()+68.f:Controls?97.f:68.f;
         DrawRect(Ink,Origin,Top+Below*Scale,Width*Scale,32*Scale);
         Label(Player->ShopNotice,14,Below+16,Width-28,1.06f,Alert);
     }
-    // Pro Arsenal hint line in Buy menu (never disturbs cards 0..14 layout).
-    if(Buying){
+    // The transient purchase response and the shortcut hint share one line.
+    if(Buying && !ShowShopNotice){
         const float ProY=Layout.Below()+70.f;
         DrawRect(Ink,Origin,Top+ProY*Scale,Width*Scale,28*Scale);
         Label(TEXT("PRO ARSENAL HOTKEYS:   [M] M4A1-S ($2900 CT)    [X] DESERT EAGLE ($700)    [V] MOLOTOV ($400)"),

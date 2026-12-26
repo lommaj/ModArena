@@ -23,6 +23,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
@@ -255,6 +256,152 @@ class FAuditRunner final : public IAutomationLatentCommand
             bStaged = false;
             ++Index;
         }
+        return false;
+    }
+
+    bool bGrappleReview=false;
+    FVector HookOrigin, HookLast, HookAt;
+    FRotator HookFacing;
+    int32 HookNear=0;
+    double HookDistance=0., HookTravel=0., HookReleaseZ=0., HookRise=0.;
+
+    // Two independent real-time Pump House takes. Practice suppresses local input
+    // polling, so drive Q and vault through the same authoritative entry point.
+    // ArenaRunner::Tick and character movement own every centimetre after the cut.
+    bool RecordGrapple()
+    {
+        if(FScreenshotRequest::IsScreenshotRequested()) return false;
+        constexpr int32 Take=110, Attach=9, Drop=85;
+        auto* P=Hero.Get();
+        auto* GS=State.Get();
+        auto* PC=Cast<APlayerController>(P->GetController());
+        auto Fail=[&](const TCHAR* Reason){
+            Test.AddError(FString::Printf(TEXT("GRAPPLE_FILM frame=%d %s location=%s"),FilmFrame,Reason,*P->GetActorLocation().ToString()));
+            return true;
+        };
+        if(!PC || !PC->GetHUD() || !P->Eyes || !P->HasAuthority() || GS->Layout!=TEXT("PumpHouse") ||
+            !GS->bFromLobby || GS->Warmup>0 || GS->Winner>=0 || P->Health<=0 || P->Frozen)
+            return Fail(TEXT("requires a live Pump House practice runner"));
+        if(!FMath::IsNearlyEqual(P->GetWorld()->GetDeltaSeconds(),1.f/30.f,.0002f))
+            return Fail(TEXT("requires fixed 30 fps"));
+        if(FilmFrame==Take*2){
+            UE_LOG(LogTemp,Display,TEXT("GRAPPLE_FILM complete frames=%d"),FilmFrame);
+            return true;
+        }
+        const bool Reduced=FilmFrame>=Take;
+        const int32 Step=FilmFrame%Take;
+        // The unobstructed painted flanks below the louvres on the east and west
+        // switchboards. No test wall, substitute hub, or artificial cable.
+        const FVector Target=Reduced?FVector(-1651,-373,110):FVector(1665,375,110);
+        if(!bStaged){
+            if(P->bGrappling || P->GrappleBeam || P->GrappleAnchorNode || !P->GrappleShoes.IsEmpty())
+                return Fail(TEXT("carry-over grapple"));
+            GS->bLobbyOpen=false;
+            GS->Rules.Switches|=FArenaRules::OffhandGrapple;
+            P->bMenu=P->bCleanView=P->bStableView=false;
+            P->SetFrontFocus(false);
+            P->bPractice=true;
+            P->bReduced=Reduced;
+            P->EffectsPreset=1;
+            P->PlayerFov=100.f;
+            PC->SetViewTarget(P);
+            PC->GetHUD()->bShowHUD=true;
+            const FVector Start=Reduced?FVector(580,142,92):FVector(-580,-142,92);
+            const FRotator Look=(Target-Start-FVector(0,0,66)).Rotation();
+            P->SetActorLocationAndRotation(Start,FRotator(0,Look.Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+            PC->SetControlRotation(Look);
+            P->GetCharacterMovement()->StopMovementImmediately();
+            P->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+            HookNear=0;
+            HookTravel=HookRise=0.;
+            HookDistance=1.e6;
+            WaitFrames=15;
+            bStaged=true;
+        }
+        const FVector Here=P->GetActorLocation(), Eye=P->Eyes->GetComponentLocation();
+        if(Step<Attach) PC->SetControlRotation((Target-Eye).Rotation());
+        P->UpdateViewModel(GS,1.f/30.f);
+        if(WaitFrames>0){ --WaitFrames; return false; }
+        if(!PC->GetHUD()->bShowHUD || P->bCleanView || PC->GetViewTarget()!=P || P->bReduced!=Reduced)
+            return Fail(TEXT("lost player camera, HUD or comfort setting"));
+        if(Step==Attach){
+            HookOrigin=HookLast=Here;
+            P->ServerSetGrapple(true,FVector_NetQuantize10(Eye),FVector_NetQuantizeNormal(PC->GetControlRotation().Vector()));
+            HookAt=FVector(P->GrappleAnchor);
+            const FVector Face=Reduced?FVector::ForwardVector:-FVector::ForwardVector;
+            if(!P->bGrappling || !FVector(P->GrappleNormal).Equals(Face,.001) || !HookAt.Equals(Target+4.*Face,1.))
+                return Fail(TEXT("live switchboard latch missed"));
+            P->UpdateGrappleVisual(GS);
+            UE_LOG(LogTemp,Display,TEXT("GRAPPLE_FILM attach frame=%d reduced=%d anchor=%s distance=%.2f"),FilmFrame,int(Reduced),*HookAt.ToString(),FVector::Dist(Here,HookAt));
+        }
+        if(Step>=Attach && Step<Drop){
+            auto* Hub=P->GrappleAnchorNode.Get();
+            auto* Cable=Cast<UInstancedStaticMeshComponent>(P->GrappleBeam.Get());
+            if(!P->bGrappling || !IsValid(Hub) || !IsValid(Cable) || !Hub->IsVisible() || !Cable->IsVisible() ||
+                Cable->GetInstanceCount()<1 || !Hub->GetComponentLocation().Equals(HookAt,.15) || P->GrappleShoes.Num()!=3)
+                return Fail(TEXT("missing deployed hub, braid or three shoes"));
+            FTransform Cord;
+            if(!Cable->GetInstanceTransform(Cable->GetInstanceCount()-1,Cord,true) ||
+                !Cord.TransformPosition(FVector(50,0,0)).Equals(HookAt+Hub->GetForwardVector()*4.10,.15))
+                return Fail(TEXT("braid detached from socket"));
+            for(const auto& Pad:P->GrappleShoes){
+                if(!IsValid(Pad) || !Pad->IsVisible()) return Fail(TEXT("missing shoe"));
+                const double Dot=FVector::DotProduct(Hub->GetForwardVector(),Pad->GetForwardVector());
+                if(((Reduced || Step>=Attach+5) && Dot<.999) || (!Reduced && Step==Attach && Dot>.01))
+                    return Fail(TEXT("wrong shoe motion"));
+            }
+            if(FVector::Dist(Here,HookLast)>58.) return Fail(TEXT("discontinuous pull"));
+            HookLast=Here;
+            HookTravel=FMath::Max(HookTravel,FVector::Distance(Here,HookOrigin));
+            const FVector To=HookAt-Eye;
+            const double Range=To.Size();
+            HookDistance=FMath::Min(HookDistance,Range);
+            // Hold the latch above and left of the reticle. The eye follows the
+            // player normally, including the last steep look down at the socket.
+            const double Weight=FMath::SmoothStep(0.,15.,double(Step-Attach));
+            const double Pan=FMath::Asin(FMath::Min(.92,.32*Weight*Range/FMath::Max(1.,To.Size2D())));
+            HookFacing=FRotator(FMath::RadiansToDegrees(FMath::Atan2(To.Z,To.Size2D()*FMath::Cos(Pan)))-9.*Weight,
+                To.Rotation().Yaw+FMath::RadiansToDegrees(Pan),0.);
+            PC->SetControlRotation(HookFacing);
+            if(Step>=Drop-12){
+                // Measure the real camera projection. Leave the build strip,
+                // health panels, center reticle and right hand unobstructed.
+                int32 W=0,H=0;
+                PC->GetViewportSize(W,H);
+                FVector2D Pixel;
+                if(Range>125. || W<960 || H<540 || !PC->ProjectWorldLocationToScreen(HookAt,Pixel) ||
+                    Pixel.X<W*.20 || Pixel.X>W*.44 || Pixel.Y<H*.20 || Pixel.Y>H*.60)
+                    return Fail(TEXT("close-up outside clear HUD window"));
+                FHitResult Block;
+                FCollisionQueryParams Query(SCENE_QUERY_STAT(GrappleFrame),false,P);
+                if(P->GetWorld()->LineTraceSingleByChannel(Block,Eye,HookAt,ECC_Visibility,Query))
+                    return Fail(TEXT("occluded latch"));
+                ++HookNear;
+            }
+        }
+        if(Step==Drop){
+            HookReleaseZ=Here.Z;
+            P->ServerSetGrapple(false,FVector_NetQuantize10(Eye),FVector_NetQuantizeNormal(PC->GetControlRotation().Vector()),!Reduced);
+            P->UpdateGrappleVisual(GS);
+            if(P->bGrappling || (P->GrappleBeam && P->GrappleBeam->IsVisible()) ||
+                (!Reduced && P->GetCharacterMovement()->PendingLaunchVelocity.Z<300.))
+                return Fail(TEXT("failed cable release or vault"));
+        }
+        if(Step>=Drop){
+            HookRise=FMath::Max(HookRise,Here.Z-HookReleaseZ);
+            if((Reduced || Step>=Drop+4) && (P->bGrappling || P->GrappleBeam || P->GrappleAnchorNode || !P->GrappleShoes.IsEmpty()))
+                return Fail(TEXT("stale grapple after release"));
+            const double Turn=FMath::SmoothStep(0.,22.,double(Step-Drop));
+            PC->SetControlRotation(FRotator(FMath::Lerp(HookFacing.Pitch,-9.,Turn),HookFacing.Yaw-98.*Turn,0.));
+        }
+        if(Step==Take-1){
+            UE_LOG(LogTemp,Display,TEXT("GRAPPLE_FILM take reduced=%d travel=%.2f minimumEye=%.2f near=%d rise=%.2f expired=1"),
+                int(Reduced),HookTravel,HookDistance,HookNear,HookRise);
+            if(HookNear!=12 || HookTravel<2100. || (!Reduced && HookRise<38.) || (Reduced && HookRise>15.))
+                return Fail(TEXT("insufficient pull, close-up or wrong release motion"));
+            bStaged=false;
+        }
+        FScreenshotRequest::RequestScreenshot(OutDir/FString::Printf(TEXT("Frame%04d.png"),FilmFrame++),true,false);
         return false;
     }
 
@@ -1395,6 +1542,7 @@ public:
         bSurfaceReview = FParse::Param(FCommandLine::Get(), TEXT("RosterSurfaces"));
         bGroundReview = FParse::Param(FCommandLine::Get(), TEXT("GroundReview"));
         bMeasureOnly = (bRosterReview || bSurfaceReview || bGroundReview) && FParse::Param(FCommandLine::Get(), TEXT("MeasureOnly"));
+        bGrappleReview = FParse::Param(FCommandLine::Get(),TEXT("GrappleReview"));
         bStrafeFilm = FParse::Value(FCommandLine::Get(), TEXT("StrafeFilm="), OutDir);
         IFileManager::Get().MakeDirectory(*OutDir, true);
     }
@@ -1414,6 +1562,10 @@ public:
         {
             Test.AddError(TEXT("VisualAudit lost hero or state"));
             return true;
+        }
+        if (bGrappleReview){
+            if(!bStrafeFilm){ Test.AddError(TEXT("GrappleReview requires -StrafeFilm=<directory>")); return true; }
+            return RecordGrapple();
         }
         if (bStrafeFilm && bReloadReview) return RecordReload();
         if (bStrafeFilm && bVariantReview) return RecordVariants();

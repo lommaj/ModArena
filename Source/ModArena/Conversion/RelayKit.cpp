@@ -48,9 +48,9 @@ void ARelayRunner::ResetKit()
     ForceNetUpdate();
 }
 
-void ARelayRunner::RefillKit(bool Home)
+bool ARelayRunner::RefillKit(bool Home)
 {
-    if(!HasAuthority() || Health<=0) return;
+    if(!HasAuthority() || Health<=0) return false;
     const auto Main=Spec(RelayRole,false), Side=Spec(RelayRole,true);
     const int32 OldReserve=Reserve, OldBackup=BackupReserve, OldArmor=RelayArmor, OldGren=GrenadeStock;
     Reserve=FMath::Min(Main.Spare,Reserve+Main.Size);
@@ -59,8 +59,9 @@ void ARelayRunner::RefillKit(bool Home)
     if(Home) GrenadeStock=FMath::Min<int32>(4,GrenadeStock+1);
     const bool bReload=(ClipSize() && Loaded()==0);
     if(bReload) ServerReloadKit();
-    if(!bReload && (Reserve!=OldReserve || BackupReserve!=OldBackup || RelayArmor!=OldArmor || GrenadeStock!=OldGren))
-        ForceNetUpdate();
+    const bool Changed=Reserve!=OldReserve || BackupReserve!=OldBackup || RelayArmor!=OldArmor || GrenadeStock!=OldGren;
+    if(!bReload && Changed) ForceNetUpdate();
+    return Changed;
 }
 int32 ARelayRunner::AbsorbArmor(int32 Damage)
 {
