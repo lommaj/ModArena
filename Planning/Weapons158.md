@@ -130,6 +130,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 88 | `b448039` | All 12 narrow cases passed. Three 16∶9 sprint comparisons failed by up to 4.76 px. Kept open for PT89. |
 | 89 | `29a7f12` | Adjusted the widescreen mount and replaced the Vault contact flash with short gel arcs. All 48 motion cases passed across four widths. Three direct hits still dealt 96 total damage. See [surface and glare checks](WeaponSurfaces158.md). |
 | 90 | `48d5fe2` | Vault gained a sculpted thumb support, worn cheek, graphite finish and compact muzzle lamp. Verified 105 tests, 147 reference views, 48 motion cases, 28,224 projections, 1,733 packages and the Circuit late-join audio run. See [surface comparison](WeaponSurfaces158.md). |
+| 91 | `1e7c100` | Centered Vault on the pad and restored charge restart and remote alternate flash. Verified both triggers, late pickup after respawn, actual Duet drop, full and reduced observer footage, 105 automated tests, 49 views, 28,224 projections and 1,733 packages. [Independent Vault surface pass](WeaponSurfaces158.md), player review pending. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

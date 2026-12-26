@@ -1,5 +1,23 @@
 # Weapon surfaces · 1.5.8
 
+## PT91 · Vault pickup and observer review
+
+**Independent surface pass for Vault r01. Player review pending.** The same PT90 sculpt and four texture maps are installed. The rotating pickup now centers on the body instead of orbiting around the firing grip. The authority still grants the weapon at the same point. A new charge can begin immediately after cancellation while increases remain rate limited. The remote nozzle flashes on both accepted triggers. Reduced effects keep the charge display with no flash or collar motion.
+
+```powershell
+./Tools/FilmCollectorGear.ps1
+./Tools/FilmRemoteGear.ps1 -Mode VAULT
+./Tools/FilmRemoteGear.ps1 -Mode VAULT -Reduced
+```
+
+The first test places the player 1.91 m from the pad, facing Vault at 106° FOV. The first-person camera runs alone for 120 ticks. From that cold start, the body and collar held 64 px maps for 18 ticks, 512 for 21 and 1,024 for 81. Ordinary running approaches still need separate timing. The initial external capture stayed at 64 px because its lens had no streaming view. The 48° cameras now submit their own view using the same distance and FOV rules as the viewport. All 300 visible close-up samples reached 2,048 px, with 60 further samples showing removal. No forced residency was added.
+
+The staged player picked up 24 ammo, selected Vault, died and respawned. Circuit dropped Duet, as it does for every death. Collecting it enabled dual wield. Vault returned on the original pad after 12.02 s. The edit omits the wait. The test moves the player between contact points and does not demonstrate a reach animation.
+
+In a separate live session with one joining client, the listen host collected Vault, aimed at a wall and fired a primary followed by a five-cell alternate. The observer recorded 164 consecutive frames in full effects and 171 in reduced effects, with 1,024 px body and collar textures throughout. Both received the count and release states. Full effects showed two bore flashes and two 60° turns. Replay the PT89 owner tests for direct hits, partial release and both lighting environments.
+
+The independent reviewer compared the PT90 Blender detail and grip, r01, the PT91 owner captures, player camera, pickup close-ups and remote motion. The worn cheek and gel read at play size. The brass remains cooler indoors and the rubber relief is lighter than the reference. Track the brief cold-start blur separately. This pass covers Vault only. Duet has its own finish review.
+
 ## PT90 · Vault casing and light
 
 The revised grip has a sloping thumb support. A thin gasket separates the worn side panel from the graphite housing. The clean Blender reimport measured 19,340 body and 5,712 action triangles. Both UV channels survived, with a 19.16 px atlas gap and five meter sectors. Across eight simulated hand poses the right thumb sat 0.084–0.106 cm from the support. The collar cleared by at least 0.253 cm through a complete turn.
