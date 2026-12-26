@@ -25,6 +25,8 @@ struct FView
     UProceduralMeshComponent* Hand;
 };
 
+#include "ArenaGearDuet.inl"
+
 struct FTrial
 {
     TArray<FCheck> Plan;
@@ -163,6 +165,15 @@ struct FTrial
             if(!Clean(Private) || Private.Life || Private.Ack) return Fail(TEXT("peer inventory exposed"));
         }
         if(Mode && (!Bag.Life || !W.Bag.Life)) return;
+        if(FParse::Param(FCommandLine::Get(),TEXT("GearDuet"))){
+            static FDuetTake Pair;
+            Age=0.f; // The paired trial has its own per-phase timeout.
+            if(Pair.Tick(S,Dt,Mode,PC,Owner,A,B,GA,GB,V,W,Ack)){
+                Step=-1;
+                if(Pair.Phase==13) UE_LOG(LogTemp,Display,TEXT("GEAR %s passed"),Role);
+            }
+            return;
+        }
         const uint16 Starters=Circuit?CircuitStarterMask:1;
         // A remote client's private bag is still the unreplicated default.
         if(!Clean(W.Bag,Owner?1:Starters) || GB->ConfirmedSlot() || B->Health<=0 || GB->IsDualWielding())

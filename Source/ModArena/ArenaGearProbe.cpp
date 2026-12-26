@@ -13,6 +13,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -140,7 +141,7 @@ void UArenaGearPool::CheckGear(AArenaState* State,float Dt)
             [](UArenaGear* Gear){Gear->ServerSelect(255,Gear->Inventory.Life,++Gear->RequestId);});
         return;
     }
-    if(FParse::Param(FCommandLine::Get(),TEXT("GearExhaustion"))){
+    if(FParse::Param(FCommandLine::Get(),TEXT("GearExhaustion")) || FParse::Param(FCommandLine::Get(),TEXT("GearDuet"))){
         static ArenaGearExhaustion::FTrial Trial;
         Trial.Tick(*State,Dt,Available,Items.IsEmpty() && !ArmorItem,
             [](UArenaGear* Gear)->ArenaGearExhaustion::FView{

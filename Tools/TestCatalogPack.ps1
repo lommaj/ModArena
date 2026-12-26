@@ -68,7 +68,7 @@ function Confirm-PackActions([string]$Text,[switch]$Restart){
     $modes='DM','TDM','CTF'
     $names='Beacon','Swell','Flare'
     $actions='pulse','fan','burst'
-    $remaining=if($ResourcePack){-1,3,15}else{-1,11,51}
+    $remaining=if($ResourcePack){-1,3,15}else{-1,15,79}
     $count=if($Restart){3}else{9}
     if($uses.Count -ne $count -or $sounds.Count -ne $count){throw "Expected $count actions, got $($uses.Count) uses and $($sounds.Count) local sounds"}
     for($i=0;$i -lt $count;$i++){
@@ -192,7 +192,7 @@ if($ArtPack){
     }
     Confirm-PackActions $text
     if($IntervalPack){
-        # Use only the first long, unassisted DM. The following sessions
+        # Use the first long DM with a staged rival start. The following sessions
         # include scripted local uses, different teams and a stock restore.
         $streams=@(foreach($file in Get-ChildItem "$dir\Saved\Stats" -Filter '*.jsonl'){
             $history=@(Get-Content -LiteralPath $file.FullName | ConvertFrom-Json)

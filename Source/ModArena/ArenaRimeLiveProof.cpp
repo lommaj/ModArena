@@ -102,6 +102,16 @@ struct FTake
         if(Age==41) return Stop();
         const TCHAR* Label=Frame==Fire-5?TEXT("Ready"):Age==0?TEXT("Shot"):Age==2?TEXT("Spent"):
             Age==5?TEXT("Refill"):Age==10?TEXT("Recovered"):Age==38?TEXT("Settled"):nullptr;
+        const bool Motion=FParse::Param(FCommandLine::Get(),TEXT("RimeMotion"));
+        if(Motion && Frame>=Fire-19){
+            if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("overlapping capture"));
+            const int32 Index=Frame-(Fire-19);
+            FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
+                FPaths::ProjectSavedDir()/FString::Printf(TEXT("Frame%04d.png"),Index)),false,false);
+            if(Label){
+                UE_LOG(LogTemp,Display,TEXT("RIME_LIVE image=%s index=%d"),Label,Index);
+            }
+        }
         if(!Label) return;
         UStaticMeshComponent *Stock=nullptr,*Fins=nullptr;
         for(auto* Part:TInlineComponentArray<UStaticMeshComponent*>(Hero)){
@@ -132,7 +142,7 @@ struct FTake
             UE_LOG(LogTemp,Display,TEXT("RIME_LIVE %s row=%d x=%d y=%d gain=%.3f slide=%.3f age=%d"),
                 Label,Row,FMath::RoundToInt32(P.X),FMath::RoundToInt32(P.Y),Gain,Slide,Age);
         }
-        FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
+        if(!Motion) FScreenshotRequest::RequestScreenshot(FPaths::ConvertRelativePathToFull(
             FPaths::ProjectSavedDir()/FString::Printf(TEXT("%s.png"),Label)),false,false);
     }
 };

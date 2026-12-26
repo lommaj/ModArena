@@ -4,7 +4,8 @@
 param(
     [string]$Root=(Split-Path -Parent $PSScriptRoot),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [string]$Stage=(Join-Path $Root 'Saved\RimeLive')
+    [string]$Stage=(Join-Path $Root 'Saved\RimeLive'),
+    [switch]$Motion
 )
 $ErrorActionPreference='Stop'
 $module=Join-Path $Root 'Binaries\Win64\UnrealEditor-ModArena.dll'
@@ -30,6 +31,7 @@ foreach($a in @("$Root\ModArena.uproject",$url,'-game','-d3d12','-RenderOffscree
     '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-NoTeamBots','-RimeLive',"-UserDir=$dir","-AbsLog=$log")){
     $start.ArgumentList.Add($a)
 }
+if($Motion){$start.ArgumentList.Add('-RimeMotion')}
 $proc=[Diagnostics.Process]::Start($start)
 try{
     $proc.BeginOutputReadLine()
@@ -47,8 +49,23 @@ if($run -match 'RIME_LIVE failure|Ensure condition failed|Fatal error' -or $run 
 }
 Add-Type -AssemblyName System.Drawing
 $levels=@{}
+$images=@{}
+if($Motion){
+    $files=@(Get-ChildItem -LiteralPath "$dir\Saved" -Filter 'Frame*.png' -File|Sort-Object Name)
+    if($files.Count -lt 61 -or $files.Count -gt 65){throw 'Unexpected motion length'}
+    for($i=0;$i -lt $files.Count;$i++){
+        if($files[$i].Name -cne ('Frame{0:D4}.png' -f $i) -or !$files[$i].Length){throw "Invalid frame $i"}
+    }
+}
 foreach($name in 'Ready','Shot','Spent','Refill','Recovered','Settled'){
-    $im=[Drawing.Bitmap]::new("$dir\Saved\$name.png")
+    $path="$dir\Saved\$name.png"
+    if($Motion){
+        $index=[regex]::Matches($run,"RIME_LIVE image=$name index=(\d+)")
+        if($index.Count -ne 1){throw "Missing or duplicate $name"}
+        $images[$name]=[int]$index[0].Groups[1].Value
+        $path=$files[$images[$name]].FullName
+    }
+    $im=[Drawing.Bitmap]::new($path)
     try{
         if($im.Width -ne 1280 -or $im.Height -ne 720){throw "Wrong size for $name"}
         $levels[$name]=foreach($row in 0..2){
@@ -68,6 +85,11 @@ foreach($name in 'Ready','Shot','Spent','Refill','Recovered','Settled'){
         }
         Write-Host "$name strip brightness $($levels[$name] -join ', ')"
     }finally{$im.Dispose()}
+}
+if($Motion -and ($images.Ready -ne 14 -or $images.Shot -ne $files.Count-41 -or
+   $images.Spent -ne $images.Shot+2 -or $images.Refill -ne $images.Shot+5 -or
+   $images.Recovered -ne $images.Shot+10 -or $images.Settled -ne $images.Shot+38)){
+    throw 'Rime timing mismatch'
 }
 foreach($row in 0..2){
     $high=[math]::Min($levels.Ready[$row],[math]::Min($levels.Recovered[$row],$levels.Settled[$row]))

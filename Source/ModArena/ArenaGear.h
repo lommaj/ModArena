@@ -195,7 +195,7 @@ public:
     UArenaGearPool();
     bool FacingSniperReady(double Side) const;
 #if WITH_EDITOR
-    bool VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame) const;
+    bool VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame,bool StageRival) const;
 #endif
     bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                    const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;

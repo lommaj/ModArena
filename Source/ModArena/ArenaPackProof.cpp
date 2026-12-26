@@ -15,7 +15,7 @@
 
 // Validate the actual server inventories, including each DM runner's own bag.
 // The explicit parameter keeps this independent of the runtime filter under test.
-bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame) const
+bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Mask,bool FirstFrame,bool StageRival) const
 {
     auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
     auto* Gear=Hero.FindComponentByClass<UArenaGear>();
@@ -36,7 +36,11 @@ bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Ma
             return !Pawn || !Pawn->Scorecard() || Pawn->Scorecard()->IsABot()!=(Pawn.Get()!=&Hero);
         }))) return false;
     static bool TookAllowedItem=false;
-    if(FirstFrame) TookAllowedItem=false;
+    static TWeakObjectPtr<AArenaRunner> Staged;
+    if(FirstFrame){
+        TookAllowedItem=false;
+        Staged.Reset();
+    }
     // Watch both actual cooldown transitions, including a pickup consumed
     // by another player on the same frame it becomes available again.
     if(FParse::Param(FCommandLine::Get(),TEXT("PackResources")) && Mask==7){
@@ -62,7 +66,8 @@ bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Ma
         if(!Kit || !Valid(Kit->Inventory) || Kit->Equipped!=Kit->Inventory.Selected) return false;
         if(Mask==7 && S.Playlist=="DM" && Pawn!=&Hero){
             if(FirstFrame && (Kit->Grant(8) || Kit->Charges(8)!=0)) return false;
-            if(!TookAllowedItem && (Kit->Inventory.Owned&6)){
+            if(!TookAllowedItem && (Kit->Inventory.Owned&6) &&
+               (!StageRival || (Pawn==Staged.Get() && (Kit->Inventory.Owned&2) && !(Available&2)))){
                 TookAllowedItem=true;
                 UE_LOG(LogTemp,Display,TEXT("PACK rival pickup id=%d owned=%d mask=7"),
                     Pawn->Scorecard()->GetPlayerId(),int32(Kit->Inventory.Owned));
@@ -79,6 +84,23 @@ bool UArenaGearPool::VerifyPack(const AArenaState& S,AArenaRunner& Hero,int32 Ma
             if(!FMath::IsNearlyEqual(Refill[6]+S.Elapsed,2.25f,.04f)) return false;
         }
         if(Available!=Expected || !bArmorAvailable) return false;
+        if(StageRival){
+            // A wandering rival can miss both pads during the entire first
+            // round. Stage only its position. The live pickup must change
+            // that same rival's inventory and consume the allowed pad.
+            if(Mask!=7 || S.Playlist!="DM" || !(Available&2)) return false;
+            for(AArenaRunner* Pawn:Mode->Players){
+                if(Pawn==&Hero || Pawn->Health<=0) continue;
+                auto* Kit=Pawn->FindComponentByClass<UArenaGear>();
+                if(Kit->Inventory.Owned&2) continue;
+                Pawn->GetCharacterMovement()->StopMovementImmediately();
+                Pawn->SetActorLocation(ArenaGear::Point(S.Layout,0)+FVector(0,0,20),false,nullptr,ETeleportType::TeleportPhysics);
+                Staged=Pawn;
+                UE_LOG(LogTemp,Display,TEXT("PACK staged rival id=%d slot=1"),Pawn->Scorecard()->GetPlayerId());
+                break;
+            }
+            if(!Staged.IsValid()) return false;
+        }
         // A direct grant must obey the same policy as touching a pickup.
         if(Mask==7 && (Gear->Grant(8) || Gear->Charges(8)!=0)) return false;
     }
@@ -158,7 +180,7 @@ struct FActions
         const FKey Keys[]={EKeys::One,EKeys::Two,EKeys::Three};
         const bool Custom=FParse::Param(FCommandLine::Get(),TEXT("PackResources"));
         const bool Alt=Timed() && (Round==2 || Round==0);
-        const int32 Initial[]={-1,Custom?4:12,Custom?16:52};
+        const int32 Initial[]={-1,Custom?4:16,Custom?16:80};
         const TCHAR* Names[]={TEXT("Beacon"),TEXT("Swell"),TEXT("Flare")};
         ++Frames;
         auto Next=[&](int32 Step){Phase=Step;Frames=0;};
@@ -392,7 +414,7 @@ void Check(AArenaState& S,float Dt)
            !Artwork(S.Rules,Art && !Base,false) || !Policy(S.Rules,Custom && !Base))
             return Stop(TEXT("mode or effective rules"));
         const auto* Pool=S.FindComponentByClass<UArenaGearPool>();
-        if(!Pool || !Pool->VerifyPack(S,*P,Base?511:7,Checks==0)) return Stop(TEXT("pickup pool or inventory"));
+        if(!Pool || !Pool->VerifyPack(S,*P,Base?511:7,Checks==0,!Round && !Restart)) return Stop(TEXT("pickup pool or inventory"));
         if(!Checks){
             if(Base && ArenaSlotArt::Resolve(S).Find(0)) return Stop(TEXT("art leaked into base game"));
             Actions=FActions();

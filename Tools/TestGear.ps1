@@ -22,10 +22,18 @@ param(
     [switch]$Circuit,
     [switch]$Exhaustion,
     [switch]$PulseLoss,
-    [switch]$Beacon
+    [switch]$Beacon,
+    # Two live clients. Pick up the observer's death drop and fire both pistols.
+    [switch]$Duet
 )
 $ErrorActionPreference='Stop'
 if($PulseLoss){$PulseDelay=$true}
+if($Duet){
+    if(!$Circuit -or $Delayed -or $PulseProof -or $PulseDelay -or $PulseBurst -or $LateJoin -or $FallFilm -or $Beacon -or $Exhaustion){
+        throw 'Duet requires an isolated -Circuit -Duet run with two clients on clean loopback'
+    }
+    $ActionAudio=$true
+}
 if($Beacon -and (!$Circuit -or $Delayed -or $ActionAudio -or $PulseProof -or $PulseDelay -or $PulseBurst -or $LateJoin -or $FallFilm -or $Exhaustion)){
     throw 'Beacon requires an isolated -Circuit -Beacon run with two clients on clean loopback'
 }
@@ -100,6 +108,7 @@ function Start-GearPeer([string]$Role,[int]$WatchId=-1){
     }
     if($Circuit){$argsList+='-GearCircuit'}
     if($Beacon){$argsList+='-GearBeacon'}
+    if($Duet){$argsList+='-GearDuet'}
     if($FallFilm){
         $argsList+='-FallFilm'
         if($Role -eq 'first'){
@@ -206,6 +215,66 @@ function Confirm-BeaconEvidence {
     [ordered]@{sha256=$hash;catalog=$catalog;port=$Port;session=$streams[0].BaseName;owner=$joins[0].actor
         observer=$joins[1].actor;beacon=$disc;accepted=$uses.Count;peers=$roles.Count;passed=$true} |
         ConvertTo-Json | Set-Content -LiteralPath "$run\report.json" -Encoding utf8
+}
+
+function Confirm-DuetEvidence {
+    $streams=@(Get-ChildItem -LiteralPath "$run\server" -File -Recurse -Filter '*.jsonl')
+    if($streams.Count -ne 1){throw 'Expected one Duet authority ledger'}
+    $until=$clock.Elapsed.TotalSeconds+5
+    do{
+        $events=@((Read-GearLog $streams[0].FullName) -split '\r?\n' | Where-Object {$_.EndsWith('}')} | ConvertFrom-Json)
+        if(@($events|Where-Object event -eq 'participant.spawn').Count -ge 4){break}
+        Start-Sleep -Milliseconds 100
+    }while($clock.Elapsed.TotalSeconds -lt $until)
+    $joins=@($events|Where-Object event -eq 'participant.join')
+    if($joins.Count -ne 2 -or $joins[0].actor -eq $joins[1].actor){throw 'Expected two distinct Duet players'}
+    $a=$joins[0].actor
+    $b=$joins[1].actor
+    $seq=0
+    $ledger=foreach($e in $events){
+        if($e.session -cne $streams[0].BaseName -or $e.seq -ne (++$seq) -or $e.map -cne 'PumpHouse' -or $e.version -ne 1){
+            throw "Bad Duet envelope $seq"
+        }
+        if($e.event -in 'participant.leave','pickup.gear','pickup.armor','score.frags','round.win','round.close'){throw "Unexpected $($e.event)"}
+        if($e.event -in 'gear.use','impact.damage','score.deaths','participant.spawn'){"$($e.actor) $($e.event) $($e.value)"}
+    }
+    $shot="$a gear.use 0"
+    $expected="$a participant.spawn 1","$b participant.spawn 1",$shot,$shot,"$b impact.damage 100","$b score.deaths 1","$b participant.spawn 2",
+        $shot,$shot,$shot,$shot,"$a impact.damage 100","$a score.deaths 1","$a participant.spawn 2"
+    if(($ledger -join ',') -cne ($expected -join ',')){throw "Unexpected Duet action/death order. $ledger"}
+    $phases='solo','single','rapid','drop','collect','right','left','altRight','altLeft','away','back','death','reset'
+    $period=0,240000,125000,0,0,132000,132000,68750,68750,0,0,0,0
+    $side=0,1,1,0,0,1,2,1,2,0,0,0,0
+    $alt=0,1,0,0,1,1
+    $roles=[ordered]@{server='server';first='owner';second='observer'}
+    foreach($key in $roles.Keys){
+        $body=Read-GearLog $owned[$key].Path
+        $role=$roles[$key]
+        $rows=[regex]::Matches($body,'\bDUET (?:server|owner|observer) n=[^\r\n]+')
+        if($rows.Count -ne $phases.Count -or $body -match 'ACTION_DROP|GEAR failed'){throw "Incomplete Duet proof on $role"}
+        for($i=0;$i -lt $phases.Count;++$i){
+            $slot=if($i -eq 9){9}else{0}
+            $dual=[int]($i -ge 4 -and $i -le 10)
+            $drop=[int]($i -in 3,11,12)
+            $want="DUET $role n=$i phase=$($phases[$i]) owner=$a observer=$b slot=$slot dual=$dual drop=$drop side=$($side[$i]) us=$($period[$i])"
+            if($rows[$i].Value.TrimEnd() -cne $want){throw "Expected $want"}
+        }
+        $sounds=[regex]::Matches($body,'ACTION_SOUND [^\r\n]+')
+        if($key -eq 'server'){
+            if($sounds.Count -or [regex]::Matches($body,'ACTION_BATCH count=1\b').Count -ne 6){throw 'Wrong Duet server batches'}
+        }else{
+            if($sounds.Count -ne 6){throw "Wrong Duet cue count on $role"}
+            for($j=0;$j -lt 6;++$j){
+                if($sounds[$j].Value -cnotmatch "^ACTION_SOUND source=$a local=$([int]($key -eq 'first')) action=duet alt=$($alt[$j]) samples=[1-9]\d*\s*$"){
+                    throw "Wrong Duet cue $j on $role"
+                }
+            }
+        }
+    }
+    if((Get-FileHash -LiteralPath $module).Hash -ne $hash){throw 'Editor module changed during Duet proof'}
+    [ordered]@{sha256=$hash;catalog=$catalog;session=$streams[0].BaseName;owner=$a;observer=$b;phases=$phases;accepted=6;peers=3;passed=$true} |
+        ConvertTo-Json | Set-Content -LiteralPath "$run\report.json" -Encoding utf8
+    Write-Host 'PASS Circuit Duet solo, death drop, pickup, four paired shots, holster, re-equip and solo respawn.'
 }
 
 function Confirm-GearEvidence {
@@ -408,6 +477,14 @@ try{
     Start-GearPeer first
     Wait-GearEvent server 'GEAR first connected'
     Start-GearPeer second
+    if($Duet){
+        Wait-GearEvent server 'GEAR server passed'
+        Wait-GearEvent first 'GEAR owner passed'
+        Wait-GearEvent second 'GEAR observer passed'
+        Confirm-DuetEvidence
+        [pscustomobject]@{Passed=$true;Seconds=[Math]::Round($clock.Elapsed.TotalSeconds,2);Logs=$run}
+        return
+    }
     if($Beacon){
         Wait-GearEvent server 'GEAR server passed'
         Wait-GearEvent first 'GEAR owner passed'

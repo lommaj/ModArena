@@ -17,7 +17,7 @@ if($Circuit){
 }else{
     $catalog='arena'
     $actions='pulse','fan','burst','orbit','bounce','splash','channel','focus','field'
-    $counts=-1,12,52,-1,8,10,80,7,2
+    $counts=-1,16,80,-1,10,12,100,10,40
     $slots=0..8
 }
 # Construct an independent ledger using the published stock reserves.
