@@ -77,9 +77,9 @@ const FRow Relay[]={
     {TEXT("MENDER"),TEXT("mender"),0,115,{.16f,1.f,.66f},EForm::Mender,TEXT("medic"),8000,0,0,22,36,false,TEXT("/Game/Pickups/Armory/SM_Mender158")},
     {TEXT("ANCHOR"),TEXT("anchor"),0,780,{1.f,.54f,.09f},EForm::Anchor,TEXT("keeper"),8000,0,0,95,105,false,TEXT("/Game/Pickups/Armory/SM_Anchor158")},
     {TEXT("KITE"),TEXT("kite"),0,480,{.52f,.83f,1.f},EForm::Kite,TEXT("scout"),8000,0,0,62,75,false,TEXT("/Game/Pickups/Armory/SM_Kite158")},
-    {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
+    {TEXT("WEAVER"),TEXT("weaver"),0,75,{.72f,.22f,1.f},EForm::Weaver,TEXT("engineer"),4500,0,0,16,43,false,TEXT("/Game/Pickups/Armory/SM_Weaver158")},
     {TEXT("PYRO"),TEXT("flamethrower"),0,85,{1.f,.36f,.08f},EForm::Flamethrower,TEXT("pyro"),1200,0,0,14,24,false,TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
-    {TEXT("TRANQ"),TEXT("tranquilizer"),0,340,{.18f,.92f,.52f},EForm::Tranquilizer,TEXT("spy"),5200,0,0,26,40,false,TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},
+    {TEXT("TRANQ"),TEXT("tranquilizer"),0,340,{.18f,.92f,.52f},EForm::Tranquilizer,TEXT("spy"),5200,0,0,26,40,false,TEXT("/Game/Pickups/Armory/SM_Tranquilizer158")},
     {TEXT("RAILPISTOL"),TEXT("railpistol"),0,290,{.16f,.84f,1.f},EForm::RailPistol,TEXT("engineer"),6000,0,0,32,48,false,TEXT("/Game/Pickups/Armory/SM_RailPistol158")}
 };
 const FRow RelaySidearmsArr[]={

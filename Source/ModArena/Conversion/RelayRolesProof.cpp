@@ -27,9 +27,9 @@ static constexpr FItem Items[]={
     {TEXT("mender"),TEXT("/Game/Pickups/Armory/SM_Mender158")},
     {TEXT("anchor"),TEXT("/Game/Pickups/Armory/SM_Anchor158")},
     {TEXT("kite"),TEXT("/Game/Pickups/Armory/SM_Kite158")},
-    {TEXT("weaver"),TEXT("/Game/Pickups/Relay/Crew/SM_Crew_Weaver")},
+    {TEXT("weaver"),TEXT("/Game/Pickups/Armory/SM_Weaver158")},
     {TEXT("flamethrower"),TEXT("/Game/Pickups/Armory/SM_Flamethrower")},
-    {TEXT("tranquilizer"),TEXT("/Game/Pickups/Armory/SM_Tranquilizer")},
+    {TEXT("tranquilizer"),TEXT("/Game/Pickups/Armory/SM_Tranquilizer158")},
     {TEXT("railpistol"),TEXT("/Game/Pickups/Armory/SM_RailPistol158")}
 };
 static_assert(UE_ARRAY_COUNT(Items)==Relay::Count);

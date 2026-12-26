@@ -54,7 +54,10 @@ struct FMechanism
     void IndexWisp(FLoadCue Cue,bool Animate,float Interval);
     FLoadCue PreviousLoad;
     double IndexStroke=0.;
-    void Spin(float Dt,float Fraction);
+    // A continuous motor, independent of the individual shot cycle.
+    bool Weaver=false;
+    float SpinDemand=0.f;
+    float Spin(float Dt,bool Enabled);
     static FTransform ArcPose(int32 Piece,double Load);
     static float DialLevel(float Load){ return .24f+1.21f*Load; }
     static constexpr int32 Left=0, Right=1, Needle=2;

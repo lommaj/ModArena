@@ -716,7 +716,7 @@ bool FArenaGalleryAssemblyTest::RunTest(const FString&)
     Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Shell->RegisterComponent();
     ArenaGallery::FAssembly Parts;
-    for(const TCHAR* Stock:{ArenaMenderStock,ArenaSwiftStock,ArenaArcStock,TEXT("/Game/Pickups/Armory/SM_Injector158")}){
+    for(const TCHAR* Stock:{ArenaMenderStock,ArenaSwiftStock,ArenaArcStock,TEXT("/Game/Pickups/Armory/SM_Weaver158"),TEXT("/Game/Pickups/Armory/SM_Injector158")}){
         if(!ArenaGallery::Assemble(*this,Parts,Stock)) return false;
         Shell->SetStaticMesh(Parts[0].Mesh);
         if(!ArenaView::FMechanism::Mount(Root,Shell,false,false) ||
@@ -803,15 +803,15 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Mender158"),       TEXT("q3f_mender"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Anchor158"),       TEXT("q3f_anchor"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Kite158"),         TEXT("q3f_kite"),        nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Weaver"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Weaver158"),       TEXT("q3f_weaver"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Flamethrower"), TEXT("q3f_flamethrower"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Incendiary"),   TEXT("q3f_incendiary"),  nullptr, nullptr, 74.0, 10.0},
-        {TEXT("SM_Tranquilizer"), TEXT("q3f_tranquilizer"), nullptr, nullptr, 74.0, 10.0},
+        {TEXT("SM_Tranquilizer158"), TEXT("q3f_tranquilizer"), nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_Wrench158"),       TEXT("q3f_wrench"),      nullptr, nullptr, 74.0, 10.0},
         {TEXT("SM_RailPistol158"),   TEXT("q3f_railpistol"),  nullptr, nullptr, 74.0, 10.0},
         // Wave 1 Relay Crew hero assemblies (live UE5 D3D12 verification)
         {TEXT("SM_Injector158"), TEXT("crew_medic"), nullptr, nullptr,  74.0, 10.0},
-        {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver"),            TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"),  74.0, 10.0},
+        {TEXT("SM_Weaver158"),       TEXT("crew_weaver"),            nullptr, nullptr,  74.0, 10.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack"),      TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         {TEXT("SM_Crew_Frag"),         TEXT("crew_frag"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
         {TEXT("SM_Crew_Conc"),         TEXT("crew_conc"),              TEXT("/Game/Pickups/Relay/Crew"), TEXT(""), 74.0, 18.0},
@@ -822,7 +822,7 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack"),           TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            74.0, 10.0},
         // Round 3 decal-facing Crew views (Screen_ECG, Pressure_Gauge, Caution back panel, Timer_Dial top)
         {TEXT("SM_Injector158"), TEXT("crew_medic_rear"), nullptr, nullptr, 155.0, 18.0},
-        {TEXT("SM_Crew_Weaver"),       TEXT("crew_weaver_rear"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT("/Game/Pickups/Relay/Crew"), 152.0, 14.0},
+        {TEXT("SM_Weaver158"),       TEXT("crew_weaver_rear"),       nullptr, nullptr, 152.0, 14.0},
         {TEXT("SM_Crew_EngineerPack"), TEXT("crew_engineerpack_back"), TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                           158.0, 12.0},
         {TEXT("SM_Crew_Detpack"),      TEXT("crew_detpack_top"),       TEXT("/Game/Pickups/Relay/Crew"), TEXT(""),                            65.0, 52.0},
         // Wave 2 CS 1.6 / SaltProps157 (6 multi-material 2K PBR props on studio slate)
@@ -860,7 +860,8 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
 
     constexpr int32 Width=1280, Height=720;
     FPreviewScene Stage(FPreviewScene::ConstructionValues()
-        .SetEditor(true).SetTransactional(false).SetCreateDefaultLighting(true).SetForceMipsResident(true));
+        // EditorPreview suppresses scene primitives when launched with -game.
+        .SetEditor(false).SetTransactional(false).SetCreateDefaultLighting(true).SetForceMipsResident(true));
     Stage.SetLightDirection(FRotator(-28.f,132.f,0.f));
     Stage.SetLightBrightness(2.9f);
     Stage.SetLightColor(FColor(255,248,238));
@@ -1021,6 +1022,29 @@ bool FArenaRenderWeaponGallery::RunTest(const FString&)
         auto* Resource=Target->GameThread_GetRenderTargetResource();
         if (Resource && Resource->ReadPixels(Pixels) && Pixels.Num()==Width*Height)
         {
+            // A valid GPU readback may contain just tonemapper dither or
+            // the smooth studio plane. Require light and local detail.
+            int32 Lit=0,Edges=0;
+            for (int32 Y=Height/8; Y<7*Height/8; ++Y)
+            {
+                for (int32 X=Width/8; X<7*Width/8; ++X)
+                {
+                    const int32 K=Y*Width+X;
+                    const FColor P=Pixels[K];
+                    if (FMath::Max3(P.R,P.G,P.B)>=32) ++Lit;
+                    auto Contrast=[P](FColor Q)
+                    {
+                        return FMath::Max3(FMath::Abs(int32(P.R)-Q.R),
+                            FMath::Abs(int32(P.G)-Q.G),FMath::Abs(int32(P.B)-Q.B));
+                    };
+                    if (Contrast(Pixels[K-4])>=24 || Contrast(Pixels[K-4*Width])>=24) ++Edges;
+                }
+            }
+            if (Lit<Width*Height/200 || Edges<Width*Height/2000)
+            {
+                AddError(FString::Printf(TEXT("Empty gallery frame %s (lit=%d edges=%d)"),Shot.OutName,Lit,Edges));
+                return false;
+            }
             const FString FilePath=OutDir/FString::Printf(TEXT("%s.bgra"),Shot.OutName);
             if (TUniquePtr<FArchive> Writer{IFileManager::Get().CreateFileWriter(*FilePath)})
             {

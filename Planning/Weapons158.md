@@ -58,6 +58,7 @@ These checkpoints distinguish measured results from player acceptance. No versio
 | 45 | `99a4bac` | Mender framing and rail pistol passed projections and collector. Sunlock and jittered Cableworks passed real repairs and treatment for both owners, untagged controls, private signals and expiry. 87 of 88 checks passed. Engineer self recharge needs a separate expectation. |
 | 46 | `534b2bb` | Bastion and tactical support glove material change. All 88 checks, projections, Sunlock tool proof, collector and Saltworks reload matrix passed. Cold capture missing three meter segments. Glove banding persists in sun. |
 | 47 | `4d2982f` | Swift and Anchor mounted. 89 checks passed. Swift port hue and tactical glove shading returned for correction. |
+| 48 | `97fe0ae` | Kite and amber Swift. 90 checks, projection, collector and Cableworks jitter passed. Gallery produced black images despite a reported pass. |
 
 Pulse C3 passed independent concept review. Initial staging identified 48 undersized faces in four fastener slots. The corrected import and fresh reload match all 30,856 triangles. Glacier's baked frost pattern stays static. Its sliding plate and cyan indicator provide the moving feedback. The PT10 comparison uses the preserved editor binary before the first 1.5.8 compile. Repeat on the final candidate.
 

@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Stage,
-    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
+    [ValidateSet('Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158',IgnoreCase=$false)][string]$Id,
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install
@@ -28,7 +28,7 @@ if($Stage -eq $root -or $Stage.StartsWith("$root\", [StringComparison]::OrdinalI
 }
 # Only the selected identifier influences filenames. Never take paths from a manifest or receipt.
 $rig=Get-Content -LiteralPath "$Stage/rig.json" -Raw | ConvertFrom-Json -AsHashtable
-if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
+if($rig.id -isnot [string] -or $rig.id -cnotin 'Pulse158','Glacier158','Prism158','Arc158','Eclipse158','Flux158','Vortex158','Comet158','Vault158','Wisp158','Chorus158','Knot158','Wrench158','Injector158','Mender158','RailPistol158','Swift158','Bastion158','Kite158','Weaver158','Tranquilizer158','Flamethrower158','Anchor158','Chime158','Veil158','Skip158','Reach158','M4A1S158','Deagle158','Fold158','Duet158','Translocator158','ImpactHammer158','Minigun158' -or ($Id -and $Id -cne $rig.id)){
     throw 'Expected a supported rig.json id matching the requested rig.'
 }
 $Id=$rig.id
@@ -69,6 +69,12 @@ $contacts=if($Id -ceq 'Pulse158'){
     @{grip_r=1,0,-8;grip_l=18,0,-5;muzzle=45,0,.87}
 }elseif($Id -ceq 'Anchor158'){
     @{grip_r=4,0,-9.5;grip_l=20,0,-8;muzzle=32.63,0,.11}
+}elseif($Id -ceq 'Weaver158'){
+    @{grip_r=2,0,-9.5;grip_l=34,-15,-2;muzzle=58.05,0,-.59}
+}elseif($Id -ceq 'Tranquilizer158'){
+    @{grip_r=0,0,-6.5;grip_l=4,-1.5,-7.5;muzzle=25,0,1.4}
+}elseif($Id -ceq 'Flamethrower158'){
+    @{grip_r=2,0,-9.5;grip_l=19,0,-7;muzzle=51,0,0}
 }elseif($Id -ceq 'Kite158'){
     @{grip_r=1,0,-8;grip_l=18,0,-4.5;muzzle=35,0,3.76}
 }elseif($Id -ceq 'Bastion158'){
@@ -141,9 +147,10 @@ $packages=@(
     if($utility -or $Id -ceq 'Injector158'){"$surfaces/M_AF_${Id}_Utility.uasset"}
     "$surfaces/MI_AF_Hero_$Id.uasset"
     "$surfaces/MI_AF_$($Id)_Ion.uasset"
+    if($Id -ceq 'Flamethrower158'){"$surfaces/MI_AF_$($Id)_Blast.uasset"}
     if($Id -ceq 'Translocator158'){"$surfaces/MI_AF_$($Id)_Beacon.uasset"}
     if($Id -ceq 'Knot158'){"$surfaces/M_AF_Knot158_Paint.uasset"}
-    if($Id -cin 'Pulse158','Vault158','Wisp158','Bastion158','Kite158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
+    if($Id -cin 'Pulse158','Vault158','Wisp158','Bastion158','Kite158','Weaver158'){"$surfaces/M_AF_${Id}_Meter.uasset"}
     foreach($map in $maps){"$surfaces/T_$($Id)_$map.uasset"}
 )
 
@@ -228,8 +235,8 @@ if($Id -ceq 'Pulse158' -and ($results.meter.parent -cne 'M_AF_Pulse158_Meter' -o
    $results.meshes[$stock].lods[0].uv_channels -lt 2 -or $rig.ion[0] -ne 1)){
     throw 'Incomplete Pulse meter audit'
 }
-if($Id -cin 'Vault158','Wisp158','Bastion158','Kite158'){
-    $sectors=if($Id -ceq 'Vault158'){5}elseif($Id -ceq 'Bastion158'){12}elseif($Id -ceq 'Kite158'){10}else{6}
+if($Id -cin 'Vault158','Wisp158','Bastion158','Kite158','Weaver158'){
+    $sectors=if($Id -ceq 'Vault158'){5}elseif($Id -ceq 'Bastion158'){12}elseif($Id -ceq 'Kite158'){10}elseif($Id -ceq 'Weaver158'){8}else{6}
     if($results.meter.parent -cne "M_AF_${Id}_Meter" -or $results.meter.uv_channel -ne 1 -or
        $results.meter.rows -ne $sectors -or $results.meter.pickup_signal -ne 3 -or
        $results.meshes[$stock].lods[0].uv_channels -lt 2 -or
@@ -238,6 +245,10 @@ if($Id -cin 'Vault158','Wisp158','Bastion158','Kite158'){
         throw "Incomplete $Id sector or action audit"
     }
 }
+if($Id -ceq 'Flamethrower158' -and ($results.meshes[$stock].slots.Count -ne 3 -or
+    $results.meshes[$stock].slots -cnotcontains 'IonBlast' -or
+    $results.meshes[$stock].slots -cnotcontains 'Ion' -or
+    $results.meshes[$action].slots.Count -ne 1)){throw 'Check both fixed fire and air glyphs'}
 if($Id -ceq 'Chorus158' -and ($results.meshes[$stock].slots.Count -ne 3 -or
    $results.meshes[$stock].slots -cnotcontains 'IonLower' -or $results.meshes[$stock].slots -cnotcontains 'Ion')){
     throw 'Chorus needs both emitter slots'

@@ -101,6 +101,7 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Eclipse:
     case EForm::Crown:
     case EForm::Warden:
+    case EForm::Weaver:
     case EForm::ImpactHammer:
     case EForm::Vault:
     case EForm::Minigun:
@@ -133,7 +134,6 @@ EArenaGripStyle Classify(ArenaCatalog::EForm Form)
     case EForm::Mender:
     case EForm::Anchor:
     case EForm::Kite:
-    case EForm::Weaver:
     default:
         return EArenaGripStyle::TwoHandedRifle;
     }
@@ -261,12 +261,13 @@ FVector FirstPersonGloveOffset(const UStaticMesh* Mesh, ArenaCatalog::EForm Form
     if (Form==ArenaCatalog::EForm::Fold) return FVector(.15,-1.342,8.28);
     if (Form==ArenaCatalog::EForm::Reach || Form==ArenaCatalog::EForm::M4A1S) return FVector(2.15,-1.342,6.78);
     if (Form==ArenaCatalog::EForm::Veil) return FVector(-.41,-1.471,7.384);
-    if (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol) return FVector(.15,-1.342,9.28);
+    if (Form==ArenaCatalog::EForm::Deagle || Form==ArenaCatalog::EForm::RailPistol ||
+        Form==ArenaCatalog::EForm::Tranquilizer) return FVector(.15,-1.342,9.28);
     if (Form==ArenaCatalog::EForm::Duet) return FVector(-.87,-1.442,7.295);
     if (Form==ArenaCatalog::EForm::Knot || Form==ArenaCatalog::EForm::Wrench)
         return FVector(0.,0.,-5.) - ToolRotation(Form==ArenaCatalog::EForm::Wrench).RotateVector(FVector(1.415,1.11,-14.55));
     if (Form==ArenaCatalog::EForm::ImpactHammer || Form==ArenaCatalog::EForm::Vault ||
-        Form==ArenaCatalog::EForm::Warden) return FVector(.85,-1.35,3.3);
+        Form==ArenaCatalog::EForm::Warden || Form==ArenaCatalog::EForm::Weaver) return FVector(.85,-1.35,3.3);
 
     // SK_Glove_R authored palm/grip center sits at (-1.0, 0.0, -14.8) in Body space,
     // with index_03 trigger tip at (+5.62, +0.78, -12.52).
@@ -368,7 +369,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Mender:    { static const FContact C{{1,0,-8.0}, {18,0,-5.0}}; return &C; }
     case EForm::Anchor:    { static const FContact C{{4,0,-9.5}, {20,0,-8.0}}; return &C; }
     case EForm::Kite:      { static const FContact C{{1,0,-8.0}, {18,0,-4.5}}; return &C; }
-    case EForm::Weaver:    { static const FContact C{{2,0,-9.5}, {18,0,-7.5}}; return &C; }
+    case EForm::Weaver:    { static const FContact C{{2,0,-9.5}, {34,-15,-2}}; return &C; }
     // Standalone special modes
     case EForm::Beam:      { static const FContact C{{3,0,-13.73}, {22,0,-12.26}}; return &C; }
     case EForm::Sleeve:    { static const FContact C{{3,0,0}, {}, false}; return &C; }
@@ -380,7 +381,7 @@ const FContact* Contacts(ArenaCatalog::EForm Form)
     case EForm::Translocator: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}, false}; return &C; }
     case EForm::Flamethrower: { static const FContact C{{2,0,-9.5}, {19,0,-7.0}}; return &C; }
     case EForm::Incendiary:   { static const FContact C{{3,0,-9.5}, {20,0,-7.5}}; return &C; }
-    case EForm::Tranquilizer: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}}; return &C; }
+    case EForm::Tranquilizer: { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}, false}; return &C; }
     case EForm::Wrench:       { static const FContact C{{0,0,-5.0}, {}, false}; return &C; }
     case EForm::RailPistol:   { static const FContact C{{0,0,-6.5}, {4,-1.5,-7.5}, false}; return &C; }
     // 1.5.4 Roadmap weapons (BFG10K, M4A1-S, Desert Eagle)
@@ -638,7 +639,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     // Tune palm-cup openness to the forend width (shotgun pump / heavy launcher slightly wider than SMG/rifle rail).
     using ArenaCatalog::EForm;
     const bool bWideForend = (Form == EForm::Fold || Form == EForm::Bloom ||
-        Form == EForm::Crown || Form == EForm::Weaver);
+        Form == EForm::Crown);
     const bool bNarrowForend = (Form == EForm::Skip || Form == EForm::Spark || Form == EForm::Veil || Form == EForm::Duet);
     const bool bPump = Form == EForm::Fold;
     const bool bCloseGrip = bInjector || Form == EForm::Courier || Form == EForm::Mender || Form == EForm::Anchor || Form == EForm::Kite || Form == EForm::Reach || Form == EForm::Skip || Form == EForm::M4A1S;
@@ -708,7 +709,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, 1.f, -16.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, SeatBend, 30.f));
     SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, 8.f, 18.f));
-    if (Form == EForm::Warden && bLeftHand)
+    if ((Form == EForm::Warden || Form == EForm::Weaver) && bLeftHand)
     {
         // Close the last two fingers around the tapered forward post.
         SetDelta(8, FVector::UpVector, 3.85f * .68f);

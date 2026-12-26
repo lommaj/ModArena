@@ -4,6 +4,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCadence.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 #include "Conversion/SaltShop.h"
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
@@ -103,11 +104,16 @@ public:
         }
         const int32 Time=Since<0?-1:Period<.24 && Since<22?Since%8:Since;
         P->Flash=Time<0?0.f:FMath::Max(0.f,.085f-float(Time)/30.f);
+        // The reference rig has no Relay player clock. Drive the actual
+        // rotor through a metered ramp and release it during the same cut.
+        if(Item.Form==EForm::Weaver)
+            ArenaView::Review.LoadCount=Frame>0 && Frame<14?uint8(FMath::Min(Frame,8)):0;
         if(Item.Form==EForm::Wisp) ArenaView::Review.LoadCount=Since<0?0:(RailReview && Frame>=60?2:1);
         P->UpdateViewModel(S,1.f/30);
         PC->PlayerCameraManager->UpdateCamera(1.f/30);
         if((ReferenceViews && Frame==-2 && (Item.Form==EForm::Chime || Item.Form==EForm::Veil ||
            Item.Form==EForm::Warden || Item.Form==EForm::Kite || Injector)) ||
+           (ReferenceViews && Item.Form==EForm::Weaver && (Frame==-2 || Frame==4 || Frame==9 || Frame==16)) ||
            (Injector && Frame==13)){
             // Wait only for the utility display used in this editor capture.
             TInlineComponentArray<UStaticMeshComponent*> Shells(P);
@@ -121,7 +127,8 @@ public:
                 Panel->EnsureIsComplete();
                 const auto Value=Panel->K2_GetVectorParameterValue(TEXT("Signal"));
                 UE_LOG(LogTemp,Display,TEXT("UTILITY_TILE %s %s"),Item.Collector,*Value.ToString());
-                const auto Expected=Item.Form==EForm::Kite?FLinearColor(0,0,0,1):
+                const auto Expected=Item.Form==EForm::Weaver?FLinearColor(Frame==9?8.f:Frame==4?4.f:0.f,0,0,1):
+                    Item.Form==EForm::Kite?FLinearColor(0,0,0,1):
                     Item.Form==EForm::Warden?FLinearColor(3,0,0,1):
                     ArenaView::Review.SampleTreatment?FLinearColor(0,1,.5f,1):FLinearColor::Red;
                 if(!Value.Equals(Expected)) return Fail(TEXT("Incorrect utility symbol"));
@@ -292,6 +299,8 @@ bool FArmoryMotionTest::RunTest(const FString&)
             float Peak=0;
             double Travel=0.;
             for(int32 I=0;I<=Hz;++I){
+                if(Drive.Weaver)
+                    Drive.SpinDemand=I<Hz*.6f?FMath::Min(1.f,float(I)/(Hz*Relay::SpinSeconds)):0.f;
                 Peak=FMath::Max(Peak,Drive.Advance(1.f/Hz));
                 const auto& Pose=Part->GetRelativeTransform();
                 Moved|=!Pose.Equals(FTransform::Identity,.001);
@@ -355,6 +364,88 @@ bool FArmoryMotionTest::RunTest(const FString&)
             TestTrue(TEXT("Reduced motion cancels the stroke"),Part->GetRelativeTransform().Equals(FTransform::Identity));
         }
     }
+    return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaWeaverMotorTest,"ModArena.Gear.WeaverMotor",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EditorContext|EAutomationTestFlags::EngineFilter)
+bool FArenaWeaverMotorTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<ARelayState>();
+    auto* P=World->SpawnActor<ARelayRunner>();
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    if(!State || !P || !Card) return false;
+    World->SetGameState(State);
+    State->GameModeClass=ARelayMode::StaticClass();
+    State->Playlist=TEXT("CTF");
+    State->Ready=State->bFromLobby=true;
+    State->bLobbyOpen=false;
+    State->Winner=-1;
+    State->Warmup=0;
+    World->TimeSeconds=5.;
+    Card->Team=0;
+    Card->SetPlayerId(24);
+    P->SetPlayerState(Card);
+    State->AddPlayerState(Card);
+    P->RelayRole=Relay::Weaver;
+    P->RelayWeaponSlot=0;
+    P->ResetKit();
+    auto* Gear=P->FindComponentByClass<UArenaGear>();
+    auto* Pool=State->FindComponentByClass<UArenaGearPool>();
+    if(!Gear || !Pool) return false;
+    auto* Root=NewObject<USceneComponent>(P);
+    Root->RegisterComponent();
+    auto* Shell=NewObject<UStaticMeshComponent>(P);
+    Shell->SetupAttachment(Root);
+    Shell->ComponentTags.Add(TEXT("ArenaCollector"));
+    Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Shell->SetStaticMesh(LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Pickups/Armory/SM_Weaver158")));
+    Shell->RegisterComponent();
+    ArenaView::FMechanism Drive;
+    if(!Drive.Mount(Root,Shell,false,true)) return false;
+    Drive.Bind(Root,ArenaCatalog::EForm::Weaver);
+    if(!TestTrue(TEXT("Held Weaver motor"),Drive.Weaver && Drive.Emitter.IsValid() &&
+        Drive.Part.IsValid() && Drive.Tune.Pivot.Equals(FVector(0,0,-.59),.001))) return false;
+    auto Sample=[&](float Dt,int32 Count,bool Animate=true){
+        Drive.SpinDemand=Gear->WeaverDrive();
+        Drive.Advance(Dt,0.,Animate);
+        const auto Pose=Drive.Part->GetRelativeTransform();
+        const auto Signal=Drive.Emitter->K2_GetVectorParameterValue(TEXT("Signal"));
+        return Pose.TransformPosition(Drive.Tune.Pivot).Equals(Drive.Tune.Pivot,.001) &&
+            Signal.Equals(FLinearColor(float(Count),0,0));
+    };
+    TestTrue(TEXT("Idle sector count"),Sample(0,0) && !Drive.Active);
+    P->ServerHandling(true,false);
+    for(int32 I=0;I<8;++I){
+        World->TimeSeconds=5.+Relay::SpinSeconds*(I+.5)/8.;
+        TestTrue(TEXT("No sector ahead of spin"),Sample(.06f,I) && !P->CanPredictShot(false));
+    }
+    World->TimeSeconds=5.5;
+    TestTrue(TEXT("Full spin"),Sample(.05f,8) && P->CanPredictShot(false) && Drive.RotorSpeed==1.);
+    const double Angle=Drive.RotorAngle;
+    Drive.Fire(.075f);
+    TestTrue(TEXT("A round cannot reset the moving wheel"),Sample(0.f,8) && Drive.RotorAngle==Angle);
+    P->ServerHandling(false,false);
+    TestTrue(TEXT("Input clears before the drum coasts to rest"),Sample(.1f,0) && Drive.RotorAngle!=Angle &&
+        Drive.RotorSpeed>0. && Drive.RotorSpeed<1.);
+    TestTrue(TEXT("Coast complete"),Sample(.3f,0) && !Drive.Active);
+    if(!TestTrue(TEXT("Alternate bypasses spin"),P->SpendRound(true))) return false;
+    Pool->PresentAction(P->GetActorLocation(),24,Relay::Weaver,true);
+    TestTrue(TEXT("Accepted counter pulse"),Sample(.055f,8) && Drive.Active && P->SpinFraction()==0.f);
+    TestTrue(TEXT("Comfort mode parks the rotor only"),Sample(.04f,8,false) &&
+        Drive.Part->GetRelativeTransform().Equals(FTransform::Identity,.001));
+    World->TimeSeconds+=.15;
+    TestTrue(TEXT("Alternate pulse expired"),Sample(.01f,0) && !Drive.Active);
+    P->RelayWeaponSlot=1;
+    Pool->PresentAction(P->GetActorLocation(),24,Relay::Weaver,true);
+    P->RelayWeaponSlot=0;
+    TestTrue(TEXT("Stale shot after switch discarded"),Sample(.01f,0));
+    P->ServerReloadKit();
+    TestTrue(TEXT("Reload leaves no false indication"),P->ReloadEnd>0.f && Sample(.025f,0));
     return !HasAnyErrors();
 }
 

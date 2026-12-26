@@ -444,7 +444,7 @@ bool FArenaGearProjection::RunTest(const FString&)
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
                     const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
                         Entry->Form==ArenaCatalog::EForm::ImpactHammer || Entry->Form==ArenaCatalog::EForm::Vault ||
-                        Entry->Form==ArenaCatalog::EForm::Warden;
+                        Entry->Form==ArenaCatalog::EForm::Warden || Entry->Form==ArenaCatalog::EForm::Weaver;
                     const bool Drum=Entry->Form==ArenaCatalog::EForm::Comet;
                     const bool Diamond=Entry->Form==ArenaCatalog::EForm::Prism;
                     const FVector Palm=Centered?FVector(0.,0.,-12.6):

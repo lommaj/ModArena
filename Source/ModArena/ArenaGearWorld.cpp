@@ -51,6 +51,16 @@ FQuat ArenaGear::DuetLeftRotation()
         FQuat(FVector::RightVector,UE_DOUBLE_PI)).GetNormalized();
 }
 
+float UArenaGear::WeaverDrive() const
+{
+    const auto* Heavy=Cast<ARelayRunner>(GetOwner());
+    if(!Heavy || Heavy->RelayRole!=Relay::Weaver || Heavy->RelayWeaponSlot || Heavy->ReloadEnd>0 ||
+       Heavy->Health<=0 || Heavy->Frozen) return 0.f;
+    // Read the replicated start clock on the observed pawn, never the viewer.
+    if(Heavy->SpinStart>=0.f) return Heavy->SpinFraction();
+    return GetWorld()->GetTimeSeconds()<WeaverPulseEnd?1.f:0.f;
+}
+
 void UArenaGear::RemoveDuetLeft()
 {
     ArenaWear::Remove(DuetLeft);
@@ -118,12 +128,11 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
             HeldAction.IndexWisp(Load,Animate,CircuitPlay::FTriggerState::RocketLoadIntervalSec*(Hero->HasteTime>0.f?.74f:1.f));
         }
     }
-    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.SecondFeed.IsValid()) ||
+    if(HeldAction.Weaver) HeldAction.SpinDemand=Mask?0.f:WeaverDrive();
+    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid()) ||
         ArenaWear::MechanismMotion(PC));
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
-    if(Field && !Mask && Visual==uint8(ArenaCatalog::EForm::Weaver))
-        HeldAction.Spin(Dt,Field->SpinFraction());
     const bool Carbine=Row.Form==ArenaCatalog::EForm::M4A1S;
     const bool Quiet=Carbine && SaltPresentation::QuietCarbine(Hero);
     if(Carbine && HeldAction.Emitter.IsValid())

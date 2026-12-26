@@ -13,6 +13,7 @@ static constexpr float PulseIdle=2.1f, PulsePeak=6.f;
 
 FMechanism::FProfile FMechanism::Profile(EForm Form)
 {
+    if(Form==EForm::Tranquilizer) return {0,2.,.3,FVector::ZeroVector,FLinearColor(1.f,.27f,.035f),false};
     if(Form==EForm::Courier) return {0,2.,.105,FVector::ZeroVector,FLinearColor(1.f,.34191f,.03434f),false};
     // The Soldier's silver collar retracts along a fixed journal.
     if(Form==EForm::Anchor) return {0,2.4,.56,FVector::ZeroVector,FLinearColor(1.f,.39157f,.07036f),false};
@@ -109,6 +110,7 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
     FluxWheel=Form==EForm::Flux;
     Selector=Form==EForm::M4A1S;
     Rotary=Form==EForm::Minigun;
+    Weaver=Form==EForm::Weaver;
     MeterSize=Form==EForm::Wisp?6:Form==EForm::Vault?5:0;
     if(Tune.Axis>=1 && Tune.Axis<=3) Age=0;
     if(!Parent) return;
@@ -142,7 +144,8 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
         Form==EForm::Kite ||
         (Form==EForm::Mender && Parent->ComponentHasTag(TEXT("ArenaForm.injector")))) Emitter.Reset();
     // Only held collectors have a dynamic emitter. Pickups keep their authored level.
-    if(LowerBank.IsValid()) SyncBanks(0.f);
+    if(Weaver) Spin(0.f,false);
+    else if(LowerBank.IsValid()) SyncBanks(0.f);
     else if(MeterSize) SyncMeter(0);
     else if(Tune.MatchCadence && Emitter.IsValid())
         Emitter->SetVectorParameterValue(TEXT("Signal"),Tune.Light*PulseIdle);
@@ -208,13 +211,32 @@ void FMechanism::SyncCradle(bool Deployed)
     if(Disc->IsVisible()!=Docked) Disc->SetVisibility(Docked);
 }
 
-void FMechanism::Spin(float Dt,float Fraction)
+float FMechanism::Spin(float Dt,bool Enabled)
 {
-    if(!Part.IsValid() || Tune.Axis!=1) return;
-    RotorSpeed=FMath::FInterpConstantTo(RotorSpeed,double(Fraction),double(Dt),3.);
-    RotorAngle=FMath::Fmod(RotorAngle+RotorSpeed*Dt*745.,360.);
+    if(!Part.IsValid() || !Weaver) return 0.f;
+    const float Demand=FMath::Clamp(SpinDemand,0.f,1.f);
+    // The last sector means full spin. Clearing the input clears this
+    // indicator immediately, even as the stationary housing surrounds a
+    // coasting drum. An accepted alternate briefly powers all eight.
+    const int32 Sectors=FMath::FloorToInt(8.f*Demand);
+    if(auto* Led=Emitter.Get())
+        Led->SetVectorParameterValue(TEXT("Signal"),FLinearColor(float(Sectors),0.f,0.f));
+    if(!Enabled){
+        RotorAngle=RotorSpeed=0.;
+    }else{
+        // Integrate the moving interval separately from the constant-speed
+        // remainder. A long frame can contain the entire coast to rest.
+        const double Step=FMath::Max(0.,double(Dt));
+        const double Before=RotorSpeed;
+        const double Ramp=FMath::Min(Step,FMath::Abs(double(Demand)-Before)/3.);
+        RotorSpeed=FMath::FInterpConstantTo(Before,double(Demand),Step,3.);
+        const double Turns=.5*(Before+RotorSpeed)*Ramp+RotorSpeed*(Step-Ramp);
+        RotorAngle=FMath::Fmod(RotorAngle+Turns*745.,360.);
+    }
+    Active=RotorSpeed>0.;
     const FQuat Rotation(FVector::ForwardVector,FMath::DegreesToRadians(RotorAngle));
     Part->SetRelativeTransform(FTransform(Rotation,Tune.Pivot-Rotation.RotateVector(Tune.Pivot)));
+    return float(RotorSpeed);
 }
 
 void FMechanism::FDrum::Step(double Seconds)
@@ -248,7 +270,7 @@ double FMechanism::TurnDegrees() const
 
 void FMechanism::Fire(float Cooldown,bool Animate,bool Heavy)
 {
-    if(!Part.IsValid()) return;
+    if(!Part.IsValid() || Weaver) return;
     if(Rotary){
         if(!Animate){
             Advance(0.f,0.,false);
@@ -358,6 +380,7 @@ FTransform FMechanism::Pose(double Reload) const
 float FMechanism::Advance(float Dt,double Reload,bool Enabled)
 {
     if(!Part.IsValid()) return 0.f;
+    if(Weaver) return Spin(Dt,Enabled);
     if(Rotary){
         if(!Enabled) Drum={};
         else Drum.Step(FMath::Max(0.f,Dt));

@@ -1252,7 +1252,7 @@ bool FArenaLocomotionAnimTest::RunTest(const FString&)
         // Read the posed joints rather than the requested angles. The rig
         // faces +Y. Aiming must not move the feet or separate the two grips.
         using FormType=ArenaCatalog::EForm;
-        for(const auto Form:{FormType::Flamethrower,FormType::Pulse,FormType::Bloom,FormType::Spark,FormType::Sleeve}){
+        for(const auto Form:{FormType::Flamethrower,FormType::Pulse,FormType::Bloom,FormType::Spark,FormType::Sleeve,FormType::Weaver}){
             const auto* Contact=ArenaGripPose::Contacts(Form);
             if(!TestNotNull(TEXT("Pitch grip"),Contact)) continue;
             FQuat Level;

@@ -76,6 +76,7 @@ public:
     bool SampleHold(bool Secondary){return Hold.Sample(GFrameCounter,Local.Life,Local.Selected,Secondary);}
     uint32 ShotSequence() const { return PresentedShots; }
     uint32 SwiftSequence() const { return SwiftShots; }
+    float WeaverDrive() const;
     bool LastSwiftRight() const { return bLastSwiftRight; }
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     const UProceduralMeshComponent* HeldDuetLeft() const { return DuetLeft.Get(); }
@@ -132,6 +133,7 @@ private:
     uint32 PresentedShots=0;
     uint32 SwiftShots=0;
     bool bLastSwiftRight=false;
+    double WeaverPulseEnd=-1.;
     ArenaView::FMechanism HeldAction;
     bool Watching=false;
     void UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float Dt);

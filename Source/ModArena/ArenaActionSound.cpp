@@ -68,6 +68,15 @@ void UArenaGearPool::StockImpulse(const AArenaState* State,int32 SourceId,uint8 
                     ++Gear->SwiftShots;
                 }
             }
+            // Counter fire bypasses the primary's spin gate. Stamp the accepted
+            // cue once, before predicted owner audio is discarded.
+            if(GearRow->Form==ArenaCatalog::EForm::Weaver){
+                const auto* Heavy=Cast<ARelayRunner>(Runner);
+                if(!Heavy || Heavy->Health<=0 || Heavy->Frozen || Heavy->RelayRole!=Relay::Weaver ||
+                   Heavy->RelayWeaponSlot || Heavy->ReloadEnd>0) return;
+                if(auto* Gear=Heavy->FindComponentByClass<UArenaGear>())
+                    Gear->WeaverPulseEnd=Alternate?State->GetWorld()->GetTimeSeconds()+.14:-1.;
+            }
             if(Runner && Runner->Health>0 && !Runner->Frozen) Mesh=Runner->GetMesh();
             break;
         }
