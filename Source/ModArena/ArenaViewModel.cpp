@@ -3413,6 +3413,27 @@ bool FArenaCharacterGripTest::RunTest(const FString&)
     if(!Model || !Model->Grip.IsValid() || !Model->Support.IsValid()) return false;
     auto* Right=Model->Grip.Get();
     auto* Left=Model->Support.Get();
+    // Resolve the expected asset from the fixture, independently of the
+    // package lookup shared by the live binding and MatchesCharacterGrip.
+    auto Bound=[](AArenaRunner* Pawn,UPoseableMeshComponent* Hand,const TCHAR* Name,bool IsLeft){
+        const auto* Rig=Pawn->ViewModel.Get();
+        const FString Asset=FString::Printf(TEXT("/Game/Rigs/Grip/Roster158/SK_%s_%s"),Name,IsLeft?TEXT("L"):TEXT("R"));
+        return Rig && Hand && Hand->GetOwner()==Pawn && Hand->GetAttachParent()==Rig->Body.Get() &&
+            Hand->IsRegistered() && Hand->IsVisible() && !Hand->bHiddenInGame && Hand->bOnlyOwnerSee &&
+            Hand->GetSkinnedAsset() && Hand->GetSkinnedAsset()==LoadObject<USkeletalMesh>(nullptr,*Asset) &&
+            Hand->GetMaterial(7)==Pawn->GetMesh()->GetMaterial(0) && ArenaView::MatchesCharacterGrip(Hand,IsLeft);
+    };
+    // Check the committed skinning buffer before another tick can repair
+    // a missed refresh. GetBoneTransformByName recomputes from local FK.
+    auto Committed=[](UPoseableMeshComponent* Hand){
+        const auto& Poses=Hand->GetComponentSpaceTransforms();
+        for(const FName Bone:FArenaGripBoneCache::BoneNames){
+            const int32 Index=Hand->GetBoneIndex(Bone);
+            if(!Poses.IsValidIndex(Index) || Poses[Index].ContainsNaN() ||
+               !Poses[Index].Equals(Hand->GetBoneTransformByName(Bone,EBoneSpaces::ComponentSpace),.01)) return false;
+        }
+        return true;
+    };
     auto Fallback=[&]{
         return Right->GetSkinnedAsset() && Right->GetSkinnedAsset()->GetName()==TEXT("SK_Glove_R") &&
             Left->GetSkinnedAsset() && Left->GetSkinnedAsset()->GetName()==TEXT("SK_Glove_L") &&
@@ -3427,12 +3448,16 @@ bool FArenaCharacterGripTest::RunTest(const FString&)
     TArray<FTransform> Rest;
     for(auto* Hand:{Right,Left}) for(const FName Bone:FArenaGripBoneCache::BoneNames)
         Rest.Add(Hand->GetBoneTransformByName(Bone,EBoneSpaces::ComponentSpace));
-    for(const TCHAR* Name:{TEXT("Variant_Cryo"),TEXT("Q3_Ranger"),TEXT("Q3_Visor"),TEXT("Q3F_Trooper"),
-        TEXT("UT_Commando"),TEXT("UT_Xan"),TEXT("CS_CT"),TEXT("CS_T")}){
+    const TCHAR* Names[]={TEXT("Variant_Cryo"),TEXT("Q3_Ranger"),TEXT("Q3_Visor"),TEXT("Q3F_Trooper"),
+        TEXT("UT_Commando"),TEXT("UT_Xan"),TEXT("CS_CT"),TEXT("CS_T")};
+    TArray<USkeletalMesh*> Skins;
+    for(const TCHAR* Name:Names){
         auto* Skin=LoadObject<USkeletalMesh>(nullptr,*(FString(TEXT("/Game/Rigs/Roster/SK_"))+Name));
         if(!TestNotNull(Name,Skin)) return false;
+        Skins.Add(Skin);
         Wear(Skin);
-        if(!TestTrue(FString::Printf(TEXT("Exact matched pair %s"),Name),Matched())) return false;
+        if(!TestTrue(FString::Printf(TEXT("Exact matched pair %s"),Name),Matched() &&
+            Bound(Hero,Right,Name,false) && Bound(Hero,Left,Name,true) && Committed(Right) && Committed(Left))) return false;
         int32 I=0;
         for(auto* Hand:{Right,Left}) for(const FName Bone:FArenaGripBoneCache::BoneNames)
             if(!TestTrue(FString::Printf(TEXT("Grip pose %s %s"),Name,*Bone.ToString()),
@@ -3450,6 +3475,112 @@ bool FArenaCharacterGripTest::RunTest(const FString&)
     TestTrue(TEXT("Glacier restores Field"),Matched() && !Model->bTacticalGrip && !Model->bTacticalSupport);
     Wear(nullptr);
     TestTrue(TEXT("Outfit loss clears both overrides"),Fallback() && !ArenaView::MatchesCharacterGrip(Left,true));
+
+    // Lance is a separate arm-only path. Swap on the same mounted receiver
+    // and then go back to the same carbine components at zero elapsed time.
+    ArenaView::Review.Item=&ArenaCatalog::Rows(TEXT("beam"))[0];
+    Hero->UpdateViewModel(State,0.f);
+    auto* Arm=Model->LanceArm.Get();
+    if(!TestTrue(TEXT("Lance waits for the outfit"),Arm && !Arm->GetStaticMesh())) return false;
+    for(int32 I=0;I<Skins.Num();++I){
+        Wear(Skins[I]);
+        const FString Path=FString(TEXT("/Game/Rigs/FirstPerson/SM_Arm_"))+Names[I];
+        if(!TestTrue(FString::Printf(TEXT("Seated forearm %s"),Names[I]),Model->LanceArm.Get()==Arm &&
+            Arm->IsVisible() && Arm->IsRegistered() && !Arm->bHiddenInGame && Arm->GetOwner()==Hero &&
+            Arm->GetStaticMesh()==LoadObject<UStaticMesh>(nullptr,*Path) && ArenaView::MatchesCharacter(Arm) &&
+            Right->bHiddenInGame && !Left->IsVisible())) return false;
+    }
+    Wear(nullptr);
+    TestTrue(TEXT("Lance drops a stale arm"),!Arm->GetStaticMesh());
+    const TWeakObjectPtr<UStaticMeshComponent> PriorArm=Arm;
+    ArenaView::Review.Item=&ArenaCatalog::Base[0];
+    Wear(Skins[0]);
+    if(!TestTrue(TEXT("Carbine restores both grips without a third arm"),!Model->LanceArm.IsValid() &&
+        !PriorArm.IsValid() && Matched() && Bound(Hero,Right,Names[0],false) && Bound(Hero,Left,Names[0],true) &&
+        Committed(Right) && Committed(Left))) return false;
+
+    // Use the actual DM respawn camera and inventory lookup. A watched
+    // player can receive an outfit while already in the viewer's camera.
+    ArenaView::Review={};
+    auto* Focus=World->SpawnActor<AArenaRunner>(FVector(600.,0.,0.),FRotator::ZeroRotator);
+    auto* Card=World->SpawnActor<AArenaPlayer>();
+    if(!Focus || !Card) return false;
+    Focus->SetPlayerState(Card);
+    Focus->GetMesh()->EmptyOverrideMaterials();
+    Focus->GetMesh()->SetSkeletalMesh(Skins[1]);
+    Hero->Health=0;
+    Hero->RespawnFocus=Focus;
+    Hero->UpdateRespawnView(PC,State);
+    Hero->UpdateViewModel(State,0.f);
+    Focus->UpdateViewModel(State,0.f);
+    auto* Watched=Focus->ViewModel.Get();
+    if(!TestTrue(TEXT("Follow uses subject hands, hides observer hands"),PC->GetViewTarget()==Focus &&
+        !Right->IsVisible() && !Left->IsVisible() && Watched && !Watched->PrivateFill.IsValid() &&
+        Bound(Focus,Watched->Grip.Get(),Names[1],false) && Bound(Focus,Watched->Support.Get(),Names[1],true))) return false;
+    auto* WatchR=Watched->Grip.Get();
+    auto* WatchL=Watched->Support.Get();
+    Focus->GetMesh()->SetSkeletalMesh(Skins[4]);
+    if(!TestNotNull(TEXT("Follow team material"),Focus->GetMesh()->CreateDynamicMaterialInstance(0))) return false;
+    Focus->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Follow rebinds Commando on both sides in one update"),
+        WatchR==Watched->Grip.Get() && WatchL==Watched->Support.Get() &&
+        Bound(Focus,WatchR,Names[4],false) && Bound(Focus,WatchL,Names[4],true) &&
+        Committed(WatchR) && Committed(WatchL));
+    Wear(Skins[2]);
+    Hero->Health=100;
+    Hero->RespawnFocus=nullptr;
+    Hero->UpdateRespawnView(PC,State);
+    Focus->UpdateViewModel(State,0.f);
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Return displays the outfit changed while watching"),PC->GetViewTarget()==Hero &&
+        !WatchR->IsVisible() && !WatchL->IsVisible() && Matched() &&
+        Bound(Hero,Right,Names[2],false) && Bound(Hero,Left,Names[2],true));
+
+    // During a held grenade the fore-end is dormant. Rebind the *visible*
+    // left hand immediately and the other one on its first frame back.
+    auto* RelayState=World->SpawnActor<ARelayState>();
+    auto* Courier=World->SpawnActor<ARelayRunner>(FVector(-600.,0.,0.),FRotator::ZeroRotator);
+    if(!Courier || !RelayState || !RelayState->Alloy) return false;
+    World->SetGameState(RelayState);
+    RelayState->GameModeClass=ARelayMode::StaticClass();
+    RelayState->Playlist=TEXT("CTF");
+    RelayState->bFromLobby=RelayState->Ready=true;
+    PC->Possess(Courier);
+    PC->SetViewTarget(Courier);
+    Courier->RelayRole=Relay::Courier;
+    Courier->GetMesh()->EmptyOverrideMaterials();
+    Courier->GetMesh()->SetSkeletalMesh(Skins[3]);
+    auto Step=[&]{Courier->UpdateViewModel(RelayState,0.f);};
+    Step();
+    auto* Field=Courier->ViewModel.Get();
+    if(!TestTrue(TEXT("Courier begins supported"),Field && Bound(Courier,Field->Support.Get(),Names[3],true))) return false;
+    auto* ForeEnd=Field->Support.Get();
+    Courier->PrimeStartedAt=RelayState->GetServerWorldTimeSeconds();
+    Step();
+    auto* Prime=Field->PrimeHand.Get();
+    if(!TestTrue(TEXT("Held shell swaps to character left"),Prime && Prime!=ForeEnd &&
+        Bound(Courier,Prime,Names[3],true) && !ForeEnd->IsVisible() && Field->PrimeProp.IsValid())) return false;
+    const auto Grasp=Prime->GetComponentSpaceTransforms();
+    auto Holding=[&](const TCHAR* Name){
+        if(Field->PrimeHand.Get()!=Prime || ForeEnd->IsVisible() || !Field->PrimeProp.IsValid() ||
+           !Field->PrimeProp->IsVisible() || Field->PrimeProp->GetAttachParent()!=Prime ||
+           !Bound(Courier,Field->Grip.Get(),Name,false) || !Bound(Courier,Prime,Name,true) || !Committed(Prime) ||
+           Grasp.Num()!=Prime->GetComponentSpaceTransforms().Num()) return false;
+        for(int32 I=0;I<Grasp.Num();++I)
+            if(!Grasp[I].Equals(Prime->GetComponentSpaceTransforms()[I],.01)) return false;
+        return true;
+    };
+    Courier->GetMesh()->SetSkeletalMesh(Skins[4]);
+    Step();
+    TestTrue(TEXT("Same held shell rebinds Commando without losing finger pose"),Holding(Names[4]));
+    if(!TestNotNull(TEXT("Prime team material"),Courier->GetMesh()->CreateDynamicMaterialInstance(0))) return false;
+    Step();
+    TestTrue(TEXT("Held grenade shares the replacement team material"),Holding(Names[4]));
+    Courier->PrimeStartedAt=-1.f;
+    Step();
+    TestTrue(TEXT("Release restores the refreshed support only"),!Prime->IsVisible() &&
+        Field->PrimeProp.IsValid() && !Field->PrimeProp->IsVisible() && Field->Support.Get()==ForeEnd &&
+        Bound(Courier,ForeEnd,Names[4],true) && Committed(ForeEnd));
     return !HasAnyErrors();
 }
 

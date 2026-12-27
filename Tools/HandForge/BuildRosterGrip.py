@@ -18,6 +18,7 @@ import numpy as np
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import Glove as g
+import NativeHand
 
 NAMES = ('Variant_Cryo', 'Q3_Ranger', 'Q3_Visor', 'CS_CT', 'CS_T',
          'Q3F_Trooper', 'UT_Commando', 'UT_Xan')
@@ -71,7 +72,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def glove(sign, side, key):
+def glove(sign, side, key, native):
     ob = g.mesh_object(sign, key)
     flex = g.rig(ob, sign, side)
     # Independent, closed parts in the original grip. Keep the two distal
@@ -88,6 +89,14 @@ def glove(sign, side, key):
     discard = set()
     for label, a, b, _ in g.labels:
         if label == 'palm':
+            palm = [tuple(bm.faces[i].verts[j].index for j in range(3)) for i in range(a, b)]
+            if not native:
+                break
+            continue
+        if label in ('tendon', 'lamella', 'tip', 'trail'):
+            discard.update(v for i in range(a,b) for v in bm.faces[i].verts)
+            continue
+        if label == 'palm welt':
             break
         verts = {v for i in range(a, b) for v in bm.faces[i].verts}
         if label in ('lock', 'lock bezel', 'readout', 'meter'):
@@ -107,7 +116,12 @@ def glove(sign, side, key):
                     v.co = wrist + axis*(-2.4+.045*(d+2.4)) + r*(.49+.043*(d+11.6))
         else:
             discard.update(verts)
+    # Preserve palm indices after removing the sleeve extras and generic splines.
+    bm.verts.ensure_lookup_table()
+    skin = [[bm.verts[i] for i in tri] for tri in palm]
     bmesh.ops.delete(bm, geom=list(discard), context='VERTS')
+    bm.verts.index_update()
+    palm = [[v.index for v in tri] for tri in skin]
     bm.to_mesh(ob.data)
     bm.free()
     ob.data.update()
@@ -117,7 +131,7 @@ def glove(sign, side, key):
         if ob.data.materials[poly.material_index].name == 'Woven':
             for i in poly.loop_indices:
                 uv.data[i].uv *= 2.65
-    return ob, flex
+    return ob, flex, palm
 
 
 def join(ob, path):
@@ -157,15 +171,21 @@ def audit(ob):
     assert len(m.materials) == 8 and len(m.uv_layers) == 1
     assert all(len(p.vertices) == 3 and p.area > 1.e-8 for p in m.polygons)
     assert all(abs(sum(g.weight for g in v.groups)-1.) < .001 for v in m.vertices)
-    cuff = ob.vertex_groups['cuff'].index
+    rigid = {ob.vertex_groups[k].index for k in ('cuff','hand')}
     outfit = m.materials.find('Outfit')
     assert outfit != -1
     for f in m.polygons:
         if f.material_index == outfit:
-            assert all(any(w.group == cuff and w.weight == 1. for w in m.vertices[i].groups)
-                       for i in f.vertices)
+            groups = [w.group for i in f.vertices for w in m.vertices[i].groups
+                      if w.group in rigid and w.weight == 1.]
+            assert len(groups)==3 and len(set(groups))==1
     m.calc_tangents()
-    assert all(l.tangent.length > .9 and l.normal.length > .9 for l in m.loops)
+    for poly in m.polygons:
+        for i in poly.loop_indices:
+            corner = m.loops[i]
+            if corner.tangent.length <= .9 or corner.normal.length <= .9:
+                raise ValueError((ob.name, poly.index, poly.area, corner.normal[:], corner.tangent[:],
+                                  [m.uv_layers.active.data[j].uv[:] for j in poly.loop_indices]))
     m.free_tangents()
     # Compare each face corner in exported order, allowing split normals,
     # UV seams and the FBX importer's polygon/loop ordering.
@@ -188,13 +208,15 @@ def animate(ob):
 
 
 def build(args, name, side):
+    sample = NativeHand.sample(args.native,name,side) if args.native else None
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
     key = 'SK_'+name+'_'+side
     sign = 1 if side == 'R' else -1
     source = args.sleeves/(name+'_'+side+'.blend')
-    ob, flex = glove(sign, side, key)
+    ob, flex, palm = glove(sign, side, key, sample is not None)
     garment = join(ob, source)
+    dorsal = NativeHand.attach(ob,sample,palm,sign) if sample else 0
     original, slots = audit(ob)
     ob.parent.select_set(True)
     g.save_fbx(key, True)
@@ -222,6 +244,9 @@ def build(args, name, side):
     report = dict(triangles=len(faces), garment=garment, sections={s:slots.count(s) for s in sorted(set(slots))}, flex=flex, slots=sorted(set(slots)),
                   bounds=[np.min(points, axis=0).tolist(), np.max(points, axis=0).tolist()],
                   sha256=digest(path), sleeve=digest(source), passed=True)
+    if sample:
+        report.update(dorsal=dorsal, actor=digest(sample[2]))
+        assert report['sections']['Outfit']==dorsal+garment
     print(key, report, flush=True)
     return key, report
 
@@ -232,6 +257,7 @@ if __name__ == '__main__':
     parser.add_argument('--sleeves', type=Path, default=Path('D:/MA/Grip104Sleeve'))
     parser.add_argument('--tiles', type=Path, required=True)
     parser.add_argument('--only', choices=NAMES)
+    parser.add_argument('--native', type=Path, help='Root containing the dressed character workfiles')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     args.out.mkdir(exist_ok=True, parents=True)
     g.out, g.log = args.out, args.out/'rig.log'

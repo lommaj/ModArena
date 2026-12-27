@@ -2,9 +2,10 @@
 
 python MeasureGripVisibility.py "D:/MA/Playtests158/PT103/Study/*/OwnerGrip-045.json"
 Prints JSON lines. Projected counts include self-occlusion. Visible counts also
-include all three other opaque meshes. Pixel-center geometry only, two-sided,
+include the other opaque meshes. Pixel-center geometry only, two-sided,
 no HUD, alpha, temporal filtering or post FX. Not a contact or fidelity test.
 For roster hands, each side's "outfit" counts only the Outfit material.
+Its sleeve and dorsal counts split the material by rigid cuff/hand attachment.
 These pixels also belong to the existing bone regions. Legacy hands omit it.
 """
 import argparse
@@ -96,7 +97,50 @@ def hem(vertices, points, bones):
     return round(float(gap.max()), 3)
 
 
-def hand_stats(hand, points, faces, winner, nearest, side):
+def outfit_stats(hand, faces, front, visible, names):
+    # The seals, meter and palm share these bones. Start from the actual
+    # Outfit section before splitting by attachment, including hidden faces.
+    if names.count("cuff") != 1 or names.count("hand") != 1:
+        raise ValueError("missing or duplicate outfit bones")
+    end = 0
+    slots = set()
+    for slot, first, count in hand["sections"]:
+        if (slot in slots or type(first) is not int or type(count) is not int
+                or first != end or count <= 0):
+            raise ValueError("duplicate or noncontiguous hand sections")
+        slots.add(slot)
+        end += count
+        if slot == "Outfit":
+            start, stop = first, end
+    if end != len(faces):
+        raise ValueError("section ranges do not cover the entire hand")
+    outfit = faces[start:stop]
+    rigid = np.full(len(hand["weights"]), -1, dtype=np.int32)
+    for vertex in np.unique(outfit):
+        weights = hand["weights"][vertex]
+        if (len(weights) != 1 or weights[0][1] != 65535
+                or names[weights[0][0]] not in ("cuff", "hand")):
+            raise ValueError("non-rigid or unexpected outfit influence")
+        rigid[vertex] = weights[0][0]
+    bones = rigid[outfit]
+    if np.any(bones != bones[:, :1]):
+        raise ValueError("outfit triangle crosses the wrist")
+    labels = np.full(len(faces), -1, dtype=np.int32)
+    labels[start:stop] = bones[:, 0]
+    pixel = labels[front]
+    mask = pixel >= 0
+    result = dict(projected=int(mask.sum()), visible=int((mask & visible).sum()))
+    for part, bone in (("sleeve", "cuff"), ("dorsal", "hand")):
+        index = names.index(bone)
+        mask = pixel == index
+        result[part] = dict(triangles=int((labels == index).sum()),
+                            projected=int(mask.sum()), visible=int((mask & visible).sum()))
+    if not result["sleeve"]["triangles"]:
+        raise ValueError("missing outfit sleeve")
+    return result
+
+
+def hand_stats(hand, points, faces, winner, nearest, side, parts=PARTS):
     names = [bone[0] for bone in hand["bones"]]
     skin = np.zeros((len(points), len(names)))
     if len(hand["weights"]) != len(points):
@@ -115,7 +159,7 @@ def hand_stats(hand, points, faces, winner, nearest, side):
     # Perspective-correct dominant bone, then group digit segments.
     weights = bary(points[idx], p) * points[idx, 2]
     label = np.einsum("ij,ijk->ik", weights, skin[idx]).argmax(axis=1)
-    visible = nearest[p] == PARTS.index(side)
+    visible = nearest[p] == parts.index(side)
     regions, bones = {}, {}
     for i, name in enumerate(names):
         if name.startswith("WristRig") or name == "root":
@@ -131,26 +175,15 @@ def hand_stats(hand, points, faces, winner, nearest, side):
         raise ValueError("root dominates a visible triangle")
     result = dict(projected=len(p), visible=int(visible.sum()),
                   hiddenBy={name: int((nearest[p] == i).sum())
-                            for i, name in enumerate(PARTS) if name != side},
+                            for i, name in enumerate(parts) if name != side},
                   hemGapPx=hem(np.asarray(hand["v"]), points,
                                {b[0]: b[1:] for b in hand["bones"]}),
                   regions=regions, visibleByBone=bones)
-    # The cuff bone also drives the seals and meter. Attribute coverage by
-    # the winning triangle's actual section, without rendering the sleeve alone.
     sections = hand.get("sections", [])
     if any(row[0] == "Outfit" for row in sections):
-        end = 0
-        for slot, first, count in sections:
-            if type(first) is not int or type(count) is not int or first != end or count <= 0:
-                raise ValueError("noncontiguous hand section ranges")
-            end += count
-            if slot == "Outfit":
-                if "outfit" in result:
-                    raise ValueError("duplicate Outfit section")
-                mask = (winner[p] >= first) & (winner[p] < end)
-                result["outfit"] = dict(projected=int(mask.sum()), visible=int((mask & visible).sum()))
-        if end != len(faces):
-            raise ValueError("section ranges do not cover the entire hand")
+        result["outfit"] = outfit_stats(hand, faces, winner[p], visible, names)
+    elif len(sections) >= 8:
+        raise ValueError("missing Outfit section")
     return result
 
 
@@ -159,10 +192,17 @@ def measure(data):
     if camera.shape != (4, 3) or not 0 < data["fov"] < 180 or data["units"] != "UE collector cm":
         raise ValueError("invalid owner camera or units")
     depths, hands = [], {}
-    for name in PARTS:
+    single = data["mesh"] in ("SM_Flux158", "SM_Translocator158")
+    if single and "left" in data:
+        raise ValueError("unexpected support hand")
+    parts = PARTS[:-1] if single else PARTS
+    for name in parts:
         part = data[name]
         points = project(np.asarray(part["v"]), camera, data["fov"])
-        faces = np.asarray(part["f"], dtype=np.int32)
+        faces = np.asarray(part["f"])
+        if (faces.ndim != 2 or faces.shape[1] != 3 or not len(faces)
+                or not np.issubdtype(faces.dtype, np.integer)):
+            raise ValueError("invalid triangle indices")
         depth, winner = raster(points, faces)
         depths.append(depth)
         if name in ("left", "right"):
@@ -170,7 +210,7 @@ def measure(data):
     nearest = np.argmax(depths, axis=0)
     result = dict(mesh=data["mesh"], frame=data["frame"])
     for side, args in hands.items():
-        result[side] = hand_stats(*args, nearest, side)
+        result[side] = hand_stats(*args, nearest, side, parts)
     return result
 
 

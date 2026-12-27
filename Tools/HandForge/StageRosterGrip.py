@@ -2,6 +2,8 @@
 
 grips.json is keyed by SK_<roster>_<R|L>. Each record includes passed,
 sha256 of the FBX, triangles and bounds [minXYZ,maxXYZ] in UE centimetres.
+For a transplanted hand back, garment counts the cuff triangles and dorsal
+counts the hand triangles. Their sum must equal the Outfit section.
 """
 import hashlib
 import json
@@ -63,6 +65,7 @@ def configure():
             path = stage / folder / rel
             check(path.resolve().is_relative_to(stage / folder) and digest(path) == value, 'Modified dependency ' + rel)
     data = read(stage / 'Inputs/grips.json')
+    check(len({'dorsal' in data[label] for label in labels}) == 1, 'Mixed cuff-only and dorsal grip inputs')
     for label in labels:
         row = data[label]
         check(row['passed'] is True and row['sha256'].upper() == src['inputs'][label + '.fbx'], 'Unverified ' + label)
@@ -89,7 +92,7 @@ def bind_pose(model, side):
     return pose
 
 
-def ingest(stage, label, paints):
+def ingest(stage, label, paints, dorsal):
     path = DEST + '/' + label
     check(not LIB.does_asset_exist(path) and not LIB.does_asset_exist(path + '_Skeleton'), 'Expected empty destination')
     ui = u.FbxImportUI()
@@ -119,7 +122,75 @@ def ingest(stage, label, paints):
         slot.set_editor_property('material_interface', paints[key])
         slots[i] = slot
     model.set_editor_property('materials', slots)
+    if dorsal:
+        # Half precision collapses narrow triangles at the actor's UV seams.
+        # Keep all other LOD0 import settings, including the authored normals.
+        settings = EDITOR.get_lod_build_settings(model, 0)
+        settings.set_editor_property('bUseFullPrecisionUVs', True)
+        EDITOR.set_lod_build_settings(model, 0, settings)
     check(LIB.save_loaded_asset(skeleton, False) and LIB.save_loaded_asset(model, False), 'Save failed ' + label)
+
+
+def outfit_counts(label, row, total):
+    # Legacy forearms have a cuff-only Outfit. New backs share the slot,
+    # never the bone. Require an explicit positive split for the new layout.
+    cuff = row.get('garment', total)
+    hand = row.get('dorsal', 0)
+    check(type(cuff) is int and cuff > 0 and type(hand) is int and cuff + hand == total,
+          label + ' outfit triangle mismatch')
+    if 'dorsal' in row:
+        check(hand > 0 and isinstance(row.get('sections'), dict) and row['sections'].get('Outfit') == total and
+              'garment' in row,
+              label + ' incomplete dorsal manifest')
+    return {'cuff': cuff, 'hand': hand}
+
+
+def inspect_outfit(label, geometry, pose, expected):
+    # Read weights on the same dynamic mesh as the triangles. Its split
+    # vertices need not share indices with the source SkinWeightModifier.
+    bones = tuple(pose)
+    owners = {}
+    counts = {'cuff': 0, 'hand': 0}
+    for face in range(geometry.get_triangle_count()):
+        slot, valid = geometry.get_triangle_material_id(face)
+        check(valid, f'{label} missing material on face {face}')
+        if slot != 7:
+            continue
+        tri, valid = geometry.get_triangle_indices(face)
+        check(valid, f'{label} missing Outfit face {face}')
+        owner = None
+        for vertex in (tri.x, tri.y, tri.z):
+            if vertex not in owners:
+                weights, valid = geometry.get_vertex_bone_weights(vertex)[-2:]
+                check(valid and len(weights) == 1 and abs(weights[0].weight - 1.) < .0001 and
+                      0 <= weights[0].bone_index < len(bones), f'{label} nonrigid Outfit vertex {vertex}')
+                owners[vertex] = bones[weights[0].bone_index]
+            bone = owners[vertex]
+            check(bone in counts and (owner is None or owner == bone),
+                  f'{label} unexpected or mixed Outfit influence at face {face}')
+            owner = bone
+        counts[owner] += 1
+    check(counts == expected, f'{label} Outfit split {counts} vs {expected}')
+    # Same axial plane as HemGap in ArenaGearProjection.cpp. Verify
+    # the native back cannot replace any of the proximal ring samples.
+    sign = 1 if label.endswith('_R') else -1
+    wrist = (-7.79, sign * 5.96, -16.48)
+    arm = (.868, -sign * .277, .41)
+    length = math.hypot(*arm)
+    rim = set()
+    for vertex, owner in owners.items():
+        p, valid = geometry.get_vertex_position(vertex)
+        check(valid, f'{label} missing Outfit position {vertex}')
+        xyz = (p.x, p.y, p.z)
+        along = sum((x - w) * a for x, w, a in zip(xyz, wrist, arm)) / length
+        if owner == 'cuff':
+            check(-11.625 < along < -2.775, f'{label} displaced cuff vertex {vertex}')
+            if abs(along + 11.6) < .025:
+                rim.add(tuple(round(x, 3) for x in xyz))
+        else:
+            check(along > -2.775, f'{label} dorsal vertex inside forearm {vertex}')
+    check(len(rim) >= 24, f'{label} missing terminal cuff ring')
+    return counts
 
 
 def inspect(label, row, paints, ref):
@@ -128,6 +199,12 @@ def inspect(label, row, paints, ref):
     skeleton = load(path + '_Skeleton', u.Skeleton)
     check(model.get_editor_property('skeleton') == skeleton and not model.get_editor_property('physics_asset') and
           EDITOR.get_lod_count(model) == 1 and EDITOR.get_num_sections(model, 0) == 8, label + ' skeleton/physics/LOD')
+    precision = {}
+    if 'dorsal' in row:
+        # Verify is a fresh editor process. Never repair a defaulted asset here.
+        settings = EDITOR.get_lod_build_settings(model, 0)
+        precision['full_precision_uvs'] = settings.get_editor_property('bUseFullPrecisionUVs')
+        check(precision['full_precision_uvs'] is True, label + ' missing full precision LOD0 UVs')
     slots = model.get_editor_property('materials')
     names = [str(s.get_editor_property('imported_material_slot_name')) for s in slots]
     check(sorted(names) == sorted(paints), label + ' missing or duplicate slot ' + str(names))
@@ -141,8 +218,7 @@ def inspect(label, row, paints, ref):
           f'{label} expected {row["triangles"]} triangles, got {sections}')
     if 'sections' in row:
         check(row['sections'] == sections, label + ' per-slot triangle mismatch')
-    if 'garment' in row:
-        check(row['garment'] == sections['Outfit'], label + ' outfit triangle mismatch')
+    expected = outfit_counts(label, row, sections['Outfit'])
 
     pose = bind_pose(model, label[-1])
     check(set(pose) == set(ref), label + ' mismatched bone names')
@@ -171,7 +247,8 @@ def inspect(label, row, paints, ref):
         check(abs(sum(weights.values()) - 1.) < .005 and min(weights.values()) >= 0, f'{label} vertex {i} weights')
         active.update(str(b) for b, w in weights.items() if w > 0)
     check(active == set(ref) - {'root', 'WristRig_' + label[-1]}, label + ' unexpected active bones ' + str(active))
-    return dict(skeleton=skeleton.get_path_name(), slots=names, sections=sections, triangles=count, bounds=bounds,
+    regions = inspect_outfit(label, geometry, pose, expected)
+    return dict(precision, outfit=regions, skeleton=skeleton.get_path_name(), slots=names, sections=sections, triangles=count, bounds=bounds,
                 vertices=EDITOR.get_num_verts(model, 0), bones=sorted(pose), weighted=sorted(active),
                 materials={k: paints[k].get_path_name() for k in names}, area=round(area, 3), uv0_area=round(uv_area, 5))
 
@@ -184,7 +261,7 @@ def main():
     for label in labels:
         paints['Outfit'] = load('/Game/Rigs/Roster/M_' + label[:-2], u.Material)
         if phase == 'Build':
-            ingest(stage, label, paints)
+            ingest(stage, label, paints, 'dorsal' in records[label])
         report[label] = inspect(label, records[label], paints, references[label[-1]])
         u.log(f'ROSTER GRIP {label} triangles={report[label]["triangles"]} slots=8')
     if phase == 'Verify':
