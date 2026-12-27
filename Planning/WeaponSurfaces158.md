@@ -1,5 +1,14 @@
 # Weapon surfaces · 1.5.8
 
+## PT115 · Swift in Relay (#375)
+
+Local development revision a7f3d37. The desktop playtest also includes concurrent Skyline work outside this checkpoint. Swift keeps its r03 design, character grip system and prior PT95 launch-view approval. Renewed visual approval is open.
+
+- SwiftMaterials115 uses the original source and three unchanged FBXs. The refit checks all four hashes before baking. A changed steel normal made the receiver look mottled at grazing angles. B halves the steel bump distance and keeps the directional wear, ivory enamel, teal paint and rubber ribs. Three 2K texture packages changed. The original meshes, materials and emissive map stayed installed. Staging and reload verified 32,108 LOD0 triangles. All nine live hashes matched their respective receipts.
+- All nine pilot nails appeared one frame after fire. Courier now seats the visual at its selected port on the accepted tick without stepping the solver. SwiftFeedCue checks side, velocity and lifetime, including interleaved shooters. This retains the possibility of repeated ports during a firefight. The first person amber signal peaks at 2.45 red. It indicates discharge, with no claim about utility feedback.
+- SwiftSunlock115 and SwiftCableworks115 used Relay key 1, both triggers, the haste key and a short strafe. The first run left the lit area. A shorter tap kept all 270 measured Sunlock samples in direct light and all 270 Cableworks samples out of it. Each final run recorded eight primary launches and one alternate, eight port changes, both visible nail sections and zero logged muzzle gap on the firing frame. Each ended at 27 loaded and 144 reserve. Both fins and both hands passed clearance. Maximum nearest hand-to-body gap was 0.237 cm. The two maps used the same fixed inputs.
+- QA01 passed 111 tests, 49 assembly grip and texture checks and a separate run of 28,224 projection cases. The ten saved poses used the Trooper's hands. Studio studies use recorded poses and signal levels. They do not measure Unreal lighting. The amber cells can still merge at 720p. Check the support thumb and trigger pose with the player. Remote views, utility interactions, reduced effects and other characters need separate coverage.
+
 ## PT114 · Character grip surfaces (#375)
 
 Local development e98c1e3. The Vortex rocket launcher stays on its approved PT92 rotary design. This repair uses the original dressed cast and each side's existing artwork. The owner grip stays independent of the weapon. Fingers and palms now follow the live character material, including the two cropped gloves. The contact rig, proximal finger guards, palm ribs, seal and team meter are shared. Lance still takes the separate forearm. This is a fitted first-person mesh and does not reproduce all the original character topology.
