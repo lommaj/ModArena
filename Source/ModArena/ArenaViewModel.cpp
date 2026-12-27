@@ -2315,7 +2315,7 @@ struct FArenaViewModel
         }
         if(EquipCollector(Entry)){
             // Only the hardware belongs to the weapon. The owner supplies
-            // the forearm and hand. World and pickup meshes never get a copy.
+            // the seated forearm. World and pickup meshes never get a copy.
             if(Form==EForm::Sleeve){
                 auto* Arm=NewObject<UStaticMeshComponent>(Hero);
                 Arm->ComponentTags.Add(TEXT("ArenaLanceArm"));
@@ -2431,8 +2431,6 @@ static float ThrowWeight(double Remaining,bool Stable,bool Reduced)
 }
 }
 
-// Audited against the empty cuff and moving jaw meshes. The private
-// garment turns into its seat after the fingers have cleared the rim.
 // Sample the same hand as this pose's flash, even with effects disabled.
 const UStaticMeshComponent* AArenaRunner::FiringCollector(uint8 FormId) const
 {

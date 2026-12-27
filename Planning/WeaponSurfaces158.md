@@ -342,3 +342,16 @@ Bloom r01 is on hold. The other ten lack matched boards in the tracker. These ar
 | SaltPrism | Uniform blue optic and dark stock resemble Needle. Differentiate scope coating, barrel finish and stock grain. |
 
 **Separate views still required.** The single Duet view cannot establish paired finish or handedness. Tide and Knot need their own Relay checks alongside Arena and Modern Strike. Equipment, interactions and the offhand grapple are outside this catalog capture set.
+
+## Lance PT98 and PT99 · 26 December 2026
+
+PT98 fa733c4 replaced flat coil lights with separated curved copper windings. The emission test rejected the earlier double conversion. The final 4K color and emission maps preserve the expected values after decoding. The PT98 standalone cloth piece is now a private fit reference.
+
+PT99 c9d4b91 removes that mesh and its material from Content. The pickup and third-person weapon carry hardware only. The first-person arm is an extract of the character currently wearing the gun. It follows the same live outfit material, including team changes. The eight roster models use individual UVs and geometry. The right forearm stays seated from first reveal through firing, menus and respawn. The separate hand and insertion gesture were rejected.
+
+- All eight FBX reloads matched. The receiver concealed the wrist edge in 1,748 stable camera checks and 8,740 additional sight lines. No self or receiver intersections were detected.
+- Inventory checked 1,739 packages. Unreal reported 109 successful entries including eight outfit and material changes. PerspectiveFilm, StableFrames and Fortress.Workshop have separate runners. Projection passed 28,224 cases. Pump House and Spillway clearance passed 96 cases over 384 frames, with minima of 1.76 cm at the near plane and 1.12 cm at walls.
+- Both controlled light runs recorded Ranger with five resident 2K maps. Live Instagib used Cryo on both maps. The stationary owner fired on frame 58 of each 100-frame take. Spillway had 68 scored frames in direct light and Pump House had 68 without it. The moving shooter check used a real second client with full and reduced effects. First-beam separation from the muzzle was under 0.000028 px. Foundry confirmed two authoritative events across the two views.
+- The character atlases look softer than the bespoke cloth study. Xan has the widest cuff clearance. First-person spectator follow, non-roster fallback rigs and full player finish approval are open. Arm extracts are specific to this seated pose. Keep the third-person animation on the actual character rig. This work does not replace conventional weapon gloves.
+
+The private approval pack is CharacterArms99-PT99. LanceMaterials99 records the eight hardware and surface packages. The separate arm receipt is arms_verified.json. Preserve the PT81 comparisons as historical evidence.
