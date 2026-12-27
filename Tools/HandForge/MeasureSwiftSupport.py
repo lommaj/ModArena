@@ -5,6 +5,8 @@ Each argument may also be a single take directory. Output is JSON. --check
 requires the candidate to meet the fit targets. Without --check, the comparison
 is diagnostic. Distances are unsigned triangle-surface distances in collector
 cm, not penetration depths. Only the five recorded poses are measured.
+For PT116 to PT117 add --hand-uv-only. This requires identical posing,
+surfaces and skinning, allowing split vertices and revised digit UVs only.
 skinCm uses Hand material, allCm includes the attached finger trim.
 Screen lean is from vertical, positive toward the muzzle (screen left).
 The distal target uses thumb 02 to the same skin vertex on both hands,
@@ -206,13 +208,105 @@ def verify_collector(source, candidate):
             not np.allclose(old[~moved], new[~moved], atol=.00002, rtol=0)):
         raise ValueError("Swift geometry changed beyond the 12 lamps")
 
-def take(pattern, state):
+def uv_correspondence(before, after, side):
+    """Match posed, oriented triangles, independent of seam duplication and LOD ordering."""
+    old, a = mesh(before)
+    new, b = mesh(after)
+    if before["sections"] != after["sections"] or a.shape != b.shape:
+        raise ValueError(f"{side} changed sections")
+    start, end = section_ranges(before, len(a))["Hand"]
+    if end-start != 3552:
+        raise ValueError(f"{side} missing native Hand")
+    # Exact common point labels. Rotate each triangle to its lowest label
+    # without reversing winding, and retain section identity during sorting.
+    _, keys = np.unique(np.vstack((old, new)), axis=0, return_inverse=True)
+    sections = np.repeat(np.arange(len(before["sections"])), [n for _, _, n in before["sections"]])
+
+    def ordered(faces, ids):
+        tri = ids[faces]
+        corner = (tri.argmin(1)[:, None] + np.arange(3)) % 3
+        code = np.column_stack((sections, np.take_along_axis(tri, corner, axis=1)))
+        unique, order = np.unique(code, axis=0, return_index=True)
+        if len(order) != len(faces) or len(np.unique(faces)) != len(ids):
+            raise ValueError(f"{side} duplicate faces or unused splits")
+        return unique, np.take_along_axis(faces, corner, axis=1)[order]
+
+    origin, source = ordered(a, keys[:len(old)])
+    revised, target = ordered(b, keys[len(old):])
+    if not np.array_equal(origin, revised):
+        raise ValueError(f"{side} changed triangle surface or winding")
+
+    def influences(hand, count):
+        rows = hand["weights"]
+        if len(rows) != count:
+            raise ValueError("weight count mismatch")
+        return [tuple(sorted(tuple(pair) for pair in row)) for row in rows]
+
+    w, q = influences(before, len(old)), influences(after, len(new))
+    if any(w[i] != q[j] for i, j in zip(source.flat, target.flat)):
+        raise ValueError(f"{side} changed skin influence")
+    u, v = np.array(before["uv"]), np.array(after["uv"])
+    if (u.shape != (len(old), 2) or v.shape != (len(new), 2)
+            or not np.isfinite(v).all() or not np.isfinite(u).all()):
+        raise ValueError(f"{side} malformed UVs")
+    changed = (u[source] != v[target]).any(axis=2).any(axis=1)
+    # The palm is the connected Hand component touching the cuff. A finger
+    # cap can be entirely palm-weighted, so a weight-only mask is insufficient.
+    native = source[start:]
+    palm = np.asarray([any(j == 2 for j, _ in row) for row in w])[native].any(axis=1)
+    points = origin[start:, 1:]
+    while True:
+        overlap = np.isin(points, points[palm]).any(axis=1)
+        if np.array_equal(overlap, palm):
+            break
+        palm = overlap
+    if (palm.sum() != 528 or changed[:start].any() or changed[start:][palm].any()
+            or not changed.any() or len(old) == len(new)):
+        raise ValueError(f"{side} expected new digit UVs and splits only")
+    uv = v[target[start:]]
+    def area(tri):
+        return np.linalg.det(tri[:, 1:] - tri[:, :1])
+    signed = area(uv)
+    if (uv.min() < 0 or uv.max() > 1 or np.ptp(uv, axis=1).max() > .025
+            or np.abs(signed).min() < 1.e-12 or (signed * area(u[native]) <= 0).any()):
+        raise ValueError(f"{side} out-of-bounds, collapsed or flipped Hand UVs")
+    return source, target, int(changed.sum())
+
+
+def layout(hand):
+    return hand["sections"], hand["weights"], hand["uv"], hand["f"]
+
+
+def compare_uv_pose(before, after, side, match):
+    if before["bones"] != after["bones"]:
+        raise ValueError(f"{side} changed joint pose")
+    if not match:
+        source, target, changed = uv_correspondence(before, after, side)
+        match.update(source=source, target=target, changed=changed,
+                     baseline=layout(before), candidate=layout(after))
+    elif match["baseline"] != layout(before) or match["candidate"] != layout(after):
+        raise ValueError(f"{side} inconsistent UV revision across samples")
+    source, target = match["source"], match["target"]
+    original, revised = np.asarray(before["v"]), np.asarray(after["v"])
+    if (len(revised) != len(after["weights"]) or
+            not np.array_equal(original[source], revised[target])):
+        raise ValueError(f"{side} changed posed surface")
+    # Use the candidate's physical points with the original indexing. This
+    # keeps both the distal RMS sample weights and the PT116 landmark fixed.
+    points = np.empty_like(original)
+    points[source] = revised[target]
+    return points
+
+
+def take(pattern, state, uv_trial=None):
     if Path(pattern).is_dir():
         pattern = str(Path(pattern) / "OwnerGrip-*.json")
     paths = sorted(glob.glob(pattern))
     if len(paths) != len(FRAMES) or len({Path(p).parent for p in paths}) != 1:
         raise ValueError(f"need one export per frame {FRAMES}: {pattern}")
     results = []
+    recording = not state
+    matches = {"left": {}, "right": {}}
     for f, path in zip(FRAMES, paths):
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         if (data["mesh"] != "SM_Swift158" or data["frame"] != f or
@@ -225,11 +319,26 @@ def take(pattern, state):
             raise ValueError("bad first-person projection")
         hand = data["left"]
         vertices, faces = mesh(hand)
+        if uv_trial is not None:
+            if recording:
+                uv_trial[f] = data
+            else:
+                prior = uv_trial[f]
+                if any(prior[k] != data[k] for k in ("body", "rotor", "camera", "muzzle", "fov")):
+                    raise ValueError(f"assembly or projection changed at frame {f}")
+                for side in matches:
+                    aligned = compare_uv_pose(prior[side], data[side], side, matches[side])
+                    if side == "left":
+                        vertices = aligned
+                    uv_trial[side] = dict(changedFaces=matches[side]["changed"],
+                                          before=len(prior[side]["v"]), after=len(data[side]["v"]))
+                hand = prior["left"]
+                faces = np.asarray(hand["f"])
         uv = np.asarray(hand["uv"])
         if uv.shape != (len(vertices), 2) or not np.isfinite(uv).all():
             raise ValueError("bad grip UVs")
         static, triangles = mesh(data["body"])
-        signature = (hand["sections"], hand["weights"], hand["uv"], hand["f"], data["fov"])
+        signature = (layout(hand), data["fov"])
         if f == FRAMES[0]:
             if len(triangles) != 30660:
                 raise ValueError("unexpected Swift body")
@@ -278,9 +387,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline")
     parser.add_argument("candidate")
+    parser.add_argument("--hand-uv-only", action="store_true",
+                        help="compare a digit-only UV repair to a seated reference with identical motion")
     parser.add_argument("--check", action="store_true",
-                        help="require >=.03 cm clearance across the support, closer ring and "
-                        "little fingers, improved distal thumb lean and measurable finger motion")
+                        help="require clearance, seated fingers, forward thumb lean and finger "
+                        "motion. Require improvement unless checking an identical pose with new UVs")
     parser.add_argument("--lean", type=float, nargs=2, metavar=("MIN", "MAX"),
                         help="additional distal screen lean study goal in degrees, e.g. --lean 30 40")
     parser.add_argument("--max-gap", type=float, default=.5,
@@ -289,8 +400,10 @@ def main():
     if (args.lean and not 0 < args.lean[0] < args.lean[1] < 90) or not .03 < args.max_gap < 1:
         parser.error("expected positive, increasing lean under 90 and .03 < max gap < 1")
     state = []
+    uv_trial = {} if args.hand_uv_only else None
     try:
-        base, trial = take(args.baseline, state), take(args.candidate, state)
+        base = take(args.baseline, state, uv_trial)
+        trial = take(args.candidate, state, uv_trial)
     except (ValueError, TypeError, KeyError, OSError) as error:
         parser.error(f"invalid grip evidence: {error}")
     issues = []
@@ -299,7 +412,8 @@ def main():
             digit["skinDeltaCm"] = digit["skinCm"]-a["digits"][name]["skinCm"]
             if digit["allCm"] < .03:
                 issues.append([b["frame"], name, "clearance"])
-            if name in ("ring", "pinky") and (digit["skinCm"] > args.max_gap or digit["skinDeltaCm"] >= 0):
+            if name in ("ring", "pinky") and (digit["skinCm"] > args.max_gap or
+                                             (not args.hand_uv_only and digit["skinDeltaCm"] >= 0)):
                 issues.append([b["frame"], name, "contact"])
         if not b["palmAndCuffClear"]:
             issues.append([b["frame"], "palm/cuff", "clearance"])
@@ -307,14 +421,18 @@ def main():
         b["thumb"]["distalGainDeg"] = lean-a["thumb"]["distalScreenLeanDeg"]
         if b["thumb"]["distalGapCm"] > .4:
             issues.append([b["frame"], "thumb", "contact"])
-        if not 0 < lean < 90 or b["thumb"]["distalGainDeg"] <= 0 or b["thumb"]["distalCenterScreenLeanDeg"] <= 0:
+        if (not 0 < lean < 90 or (not args.hand_uv_only and b["thumb"]["distalGainDeg"] <= 0)
+                or b["thumb"]["distalCenterScreenLeanDeg"] <= 0):
             issues.append([b["frame"], "thumb", "distal lean"])
         if args.lean and not args.lean[0] <= lean <= args.lean[1]:
             issues.append([b["frame"], "thumb", "study target"])
     for name in DIGITS[:-1]:
         if max(row["digits"][name]["palmRmsCm"] for row in trial) < .01:
             issues.append([None, name, "no sampled finger motion"])
-    print(json.dumps(dict(baseline=base, candidate=trial, issues=issues), allow_nan=False))
+    report = dict(baseline=base, candidate=trial, issues=issues)
+    if args.hand_uv_only:
+        report["uvRevision"] = {key: uv_trial[key] for key in ("right", "left")}
+    print(json.dumps(report, allow_nan=False))
     if args.check and issues:
         raise SystemExit(1)
 

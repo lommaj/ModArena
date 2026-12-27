@@ -232,8 +232,11 @@ def animate(ob):
 
 def build(args, name, side):
     sample = NativeHand.sample(args.native,name,side) if args.native else None
-    contact = ContactSkin.transfer(g, next(o for o in bpy.context.scene.objects if o.type=='MESH'),
-                                   name, side) if sample else None
+    contact = None
+    if sample:
+        actor_maps = args.actor_textures or args.native/'PlayerArms99'/'Textures'
+        actor = next(o for o in bpy.context.scene.objects if o.type=='MESH')
+        contact = ContactSkin.transfer(g, actor, name, side, actor_maps/f'T_SK_{name}_BaseColor.tga')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
     key = 'SK_'+name+'_'+side
@@ -284,6 +287,7 @@ if __name__ == '__main__':
     parser.add_argument('--tiles', type=Path, required=True)
     parser.add_argument('--only', choices=NAMES)
     parser.add_argument('--native', type=Path, help='Root containing the dressed character workfiles')
+    parser.add_argument('--actor-textures', type=Path, help='Original actor TGA folder, defaults to <native>/PlayerArms99/Textures')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
     args.out.mkdir(exist_ok=True, parents=True)
     g.out, g.log = args.out, args.out/'rig.log'

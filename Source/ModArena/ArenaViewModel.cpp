@@ -257,7 +257,8 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         if(Form==EForm::Wave) Out.Support={34.5,-0.5,-1.2};
         if(Form==EForm::M4A1S){
             const double Tuck=1.-Wide;
-            Out.Offset={4.,-2.61+5.91*Wide,-3.92+3.02*Wide};
+            // Keep the primary glove in frame at the peak of a narrow rising turn.
+            Out.Offset={4.,-2.61+5.91*Wide,-3.89+2.99*Wide};
             Out.Tilt={-4.+2.*Tuck,-8.5+2.*Tuck,10.+3.*Tuck};
             Out.Support={34.145,-.836,-3.02};
         }

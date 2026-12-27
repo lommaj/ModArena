@@ -7,6 +7,7 @@ on that digit. Do not assume the source rig separates adjacent fingers.
 from math import tau
 
 import numpy as np
+import NativeConnected
 import NativeHand
 
 
@@ -111,7 +112,7 @@ STRIPS = {
 PARTS = ('thumb', 'index', 'middle', 'ring', 'pinky', 'palm')
 
 
-def unwrap(g, name, side):
+def unwrap(g, name, side, movable=None):
     """Match each closed tube to the two faces of its source digit."""
     sign = 1 if side == 'R' else -1
     strips = STRIPS[name][side == 'L']
@@ -154,10 +155,15 @@ def unwrap(g, name, side):
         depth = np.r_[np.tile(front,rows),0.,0.]
         faces = chart[local]
         exposed = name in ('CS_T','UT_Commando') and label!='palm'
+        if movable is not None and label != 'palm':
+            movable[first:end] = True
         if exposed:
             # End the cropped glove at a complete loop. Keep interpolation
             # inside fabric or skin even where the original hem is diagonal.
             seam = 11 if label=='thumb' else 7
+            if movable is not None:
+                # Freeze both rows of triangles touching the glove/skin cut.
+                movable[first:end] = ~(local//n == seam).any(axis=1)
             mask = local.min(axis=1) >= seam*n
             lo,hi = ((.41,.82) if label=='thumb' else (.19,.66))
             if label=='pinky' and name=='CS_T':
@@ -178,7 +184,7 @@ def unwrap(g, name, side):
     return ids, np.concatenate(coords), np.array(facing)
 
 
-def transfer(g, source, name, side):
+def transfer(g, source, name, side, color_path):
     coords, keep = NativeHand.hand_space(source,side)
     m = source.data
     polys = [p for p in m.polygons if keep[list(p.vertices)].all()]
@@ -188,7 +194,8 @@ def transfer(g, source, name, side):
     areas = np.abs(np.linalg.det(np.concatenate((charts,np.ones((*charts.shape[:2],1))),axis=2)))
     use = (abs(np.linalg.det(domain))>1.e-4) & (areas>1.e-9)
     geom, charts, inverse = geom[use], charts[use], np.linalg.inv(domain[use])
-    ids, points, facing = unwrap(g,name,side)
+    movable = np.zeros(len(g.faces), dtype=bool)
+    ids, points, facing = unwrap(g,name,side,movable)
     # Pick the outward hit per loop. Preserve continuous UVs across source
     # triangles, keeping a face inside one chart at the cut or silhouette.
     probes = np.concatenate((points, points.mean(axis=1,keepdims=True)),axis=1)
@@ -233,18 +240,7 @@ def transfer(g, source, name, side):
     edges[reverse] = edges[reverse,::-1,:]
     edges, count = np.unique(edges,axis=0,return_counts=True)
     border = edges[count==1]
-    lo,hi = border.min(axis=1),border.max(axis=1)
-    for i in range(0,len(ids),128):
-        uv = corners[i:i+128]
-        maybe = ((uv.min(axis=1)[:,None]<hi) & (uv.max(axis=1)[:,None]>lo)).all(axis=-1)
-        a,b = np.where(maybe & ~cut[i:i+128,None])
-        tri,seg = uv[a],border[b]
-        vectors = np.concatenate((np.roll(tri,1,axis=1)-tri,np.diff(seg,axis=1)),axis=1)
-        normals = vectors[:,:,::-1]*[1.,-1.]
-        u = normals @ tri.transpose(0,2,1)
-        v = normals @ seg.transpose(0,2,1)
-        overlap = np.minimum(u.max(axis=2)-v.min(axis=2),v.max(axis=2)-u.min(axis=2))
-        cut[i+a[(overlap>1.e-15).all(axis=1)]] = True
+    cut = NativeConnected.crosses_border(corners, border, cut)
     # At a cut, fit one oriented sample into the source face. Preserve
     # nonzero area for the end caps and grazing angles as well.
     def area(uv):
@@ -262,6 +258,8 @@ def transfer(g, source, name, side):
     tiny = area(mapped)<1.e-10
     mapped[tiny] = (patch[tiny]*.5 + patch[tiny].mean(axis=1,keepdims=True)*.5)
     corners[cut] = mapped
+    corners = NativeConnected.connect_digits(np.asarray(g.faces)[ids], movable[ids],
+                                             points, facing, geom, charts, border, corners, color_path)
     assert np.all((corners>=0.) & (corners<=1.)) and area(corners).min()>1.e-11
     print('Atlas',name,side,'seams',int(cut.sum()),'max span',np.ptp(corners,axis=1).max())
     return {i:dict(zip(g.faces[i],uv)) for i,uv in zip(ids,corners)}

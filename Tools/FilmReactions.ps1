@@ -812,7 +812,7 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
     "ownerPaths=$paired closeNoGlint=$short maxPathPx=$maxPx"
 }
 
-function Get-RosterGripSizes([string]$Sample){
+function Get-RosterGripSizes([string]$Sample,[string]$ArchivePose,[switch]$Single){
     # LOD0 counts from the clean staged imports. Both sides must be from
     # the same actor. Unreal checks the actual assets and the live MID.
     # Right faces, vertices, left faces, vertices, right and left dorsal faces, Hand faces per side.
@@ -837,14 +837,38 @@ function Get-RosterGripSizes([string]$Sample){
         Variant_Cryo=@(19612,14307,19783,14579,1070,1318,0)
     }
     $current=@{
-        CS_CT=@(10510,7645,10597,8698,487,575,3552)
-        CS_T=@(11049,8005,11182,8875,608,776,3552)
-        Q3F_Trooper=@(11483,10606,11230,8900,1412,1154,3552)
-        Q3_Ranger=@(11301,9601,11325,8845,1233,1120,3552)
-        Q3_Visor=@(12633,11456,12118,10891,2577,1997,3552)
-        UT_Commando=@(11389,8383,11687,8487,1000,1278,3552)
-        UT_Xan=@(12020,8902,11981,9598,1468,1465,3552)
-        Variant_Cryo=@(11312,8814,11483,9658,1070,1318,3552)
+        CS_CT=@(10510,7289,10597,8454,487,575,3552)
+        CS_T=@(11049,7871,11182,8349,608,776,3552)
+        Q3F_Trooper=@(11483,10030,11230,8482,1412,1154,3552)
+        Q3_Ranger=@(11301,8869,11325,8347,1233,1120,3552)
+        Q3_Visor=@(12633,10972,12118,10418,2577,1997,3552)
+        UT_Commando=@(11389,8197,11687,8437,1000,1278,3552)
+        UT_Xan=@(12020,8665,11981,9141,1468,1465,3552)
+        Variant_Cryo=@(11312,8552,11483,9195,1070,1318,3552)
+    }
+    # PT117 keeps PT114's triangle counts but reconnects Hand UVs.
+    # Only for offline replay, select the whole PT114 pair by the first
+    # recorded pose. Require the chosen counts on every subsequent export.
+    if($ArchivePose){
+        $previous=@{
+            CS_CT=@(7645,8698)
+            CS_T=@(8005,8875)
+            Q3F_Trooper=@(10606,8900)
+            Q3_Ranger=@(9601,8845)
+            Q3_Visor=@(11456,10891)
+            UT_Commando=@(8383,8487)
+            UT_Xan=@(8902,9598)
+            Variant_Cryo=@(8814,9658)
+        }
+        $first=Get-Content -LiteralPath $ArchivePose -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        foreach($name in $previous.Keys){
+            $n=$current[$name]
+            $r,$l=$previous[$name]
+            if($first.right.v.Count -eq $r -and ($Single -or $first.left.v.Count -eq $l)){
+                $n[1]=$r
+                $n[3]=$l
+            }
+        }
     }
     # Only offline measurements pass a sample. Select an archived pair
     # by exact recorded right-hand geometry, never by timestamp or log path.
@@ -857,9 +881,11 @@ function Get-RosterGripSizes([string]$Sample){
     }
     return $current
 }
-function Get-RecordedGrip([string]$Log,[switch]$Live){
+function Get-RecordedGrip([string]$Log,[switch]$Live,[string]$FirstExport){
     $sample=Select-String -LiteralPath $Log -Pattern '(OWNER|VORTEX)_GRIP f=' | Select-Object -First 1
-    $sizes=if($Live){Get-RosterGripSizes}else{Get-RosterGripSizes $sample.Line}
+    $sizes=if($Live){Get-RosterGripSizes}
+        elseif($FirstExport){Get-RosterGripSizes $sample.Line (Join-Path (Split-Path -Parent $Log) $FirstExport)}
+        else{Get-RosterGripSizes $sample.Line}
     $record=@(Select-String -LiteralPath $Log -Pattern 'GRIP_ROSTER ')
     if($record.Count -ne 1 -or $record[0].Line -cnotmatch 'GRIP_ROSTER right=SK_(\w+)_R left=SK_\1_L\s*$' -or $Matches[1] -cnotin $sizes.Keys){
         throw "Missing, mixed or unknown grip meshes in $Log"
@@ -1573,7 +1599,7 @@ function Assert-SwiftShots([string[]]$Shots){
     }
 }
 
-function Measure-SwiftSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena){
+function Measure-SwiftSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena,[switch]$Live){
     $lines=Get-Content -LiteralPath $Log
     $views=@($lines -cmatch 'REEL swift ')
     $grips=@($lines -cmatch 'OWNER_GRIP ')
@@ -1583,7 +1609,7 @@ function Measure-SwiftSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$
     $barrels=@($lines -cmatch 'REEL barrel ')
     $exits=@($lines -cmatch 'EXIT mesh view=owner ')
     Assert-SwiftShots $shots
-    $counts=Get-RecordedGrip $Log
+    $counts=Get-RecordedGrip $Log -Live:$Live -FirstExport 'OwnerGrip-035.json'
     if($Life -le 0 -or $Eyes.Count -ne 270 -or $views.Count -ne 270 -or $grips.Count -ne 270 -or
        $barrels.Count -ne $shots.Count -or $nails.Count -ne $shots.Count -or $exits.Count -ne $shots.Count -or
        $summary.Count -ne 1 -or $summary[0] -cnotmatch 'SWIFT_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
@@ -1701,7 +1727,7 @@ function Measure-SwiftSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$
     " swift owner=$owner nails=$total changes=$changes ammo=27 reserve=144 haste=3 maxGapPx=$maxGap maxGripCm=$maxGrip"
 }
 
-function Measure-AnchorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena){
+function Measure-AnchorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena,[switch]$Live){
     $lines=Get-Content -LiteralPath $Log
     $views=@($lines -cmatch 'REEL anchor ')
     $grips=@($lines -cmatch 'OWNER_GRIP ')
@@ -1709,7 +1735,7 @@ function Measure-AnchorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]
     $flights=@($lines -cmatch 'REEL anchorFlight ')
     $barrels=@($lines -cmatch 'REEL barrel ')
     $exits=@($lines -cmatch 'EXIT mesh view=owner ')
-    $counts=Get-RecordedGrip $Log
+    $counts=Get-RecordedGrip $Log -Live:$Live -FirstExport 'OwnerGrip-035.json'
     if($Life -le 0 -or $Eyes.Count -ne 270 -or $views.Count -ne 270 -or $grips.Count -ne 270 -or
        $barrels.Count -ne 2 -or $exits.Count -ne 2 -or $summary.Count -ne 1 -or
        $summary[0] -cnotmatch 'ANCHOR_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
@@ -1876,7 +1902,7 @@ function Measure-AnchorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]
     " anchor owner=$owner rockets=2 apronContacts=2 shield=40 maxGapPx=$maxGap minJetPx=$minSpan maxGripCm=$maxGrip"
 }
 
-function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov){
+function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[switch]$Live){
     $lines=Get-Content -LiteralPath $Log
     $views=@($lines -cmatch 'REEL cradle ')
     $world=@($lines -cmatch 'REEL freeDisc ')
@@ -1889,7 +1915,9 @@ function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[d
     $marks=@($lines -cmatch 'REEL beacon ')
     $barrel=@($lines -cmatch 'REEL barrel ')
     $exit=@($lines -cmatch 'EXIT mesh view=owner ')
-    $sizes=Get-RosterGripSizes $grips[0]
+    $sizes=if($Live){Get-RosterGripSizes}else{
+        Get-RosterGripSizes $grips[0] (Join-Path (Split-Path -Parent $Log) 'OwnerGrip-035.json') -Single
+    }
     if($views.Count -ne 270 -or $grips.Count -ne 270 -or $Eyes.Count -ne 270 -or
        $summary.Count -ne 1 -or $summary[0] -cnotmatch 'TRANSLOCATOR_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
        $roster.Count -ne 1 -or $roster[0] -cnotmatch 'GRIP_ROSTER right=SK_(\w+)_R\s*$' -or $Matches[1] -cnotin $sizes.Keys){
@@ -2103,7 +2131,7 @@ function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[d
     " translocator owner=$actor disc=$id launchPx=$diameter landed=$land travelCm=$travel maxGripCm=$maxGrip"
 }
 
-function Measure-HammerSurface([string]$Log,[int]$Life,[bool]$Sweep){
+function Measure-HammerSurface([string]$Log,[int]$Life,[bool]$Sweep,[switch]$Live){
     $lines=Get-Content -LiteralPath $Log
     $bots=@($lines -cmatch 'TEAMAI start ')
     $dodge=@($lines -cmatch 'REEL hammerDodge ')
@@ -2122,7 +2150,7 @@ function Measure-HammerSurface([string]$Log,[int]$Life,[bool]$Sweep){
     $grips=@($lines -cmatch 'OWNER_GRIP ')
     $summary=@($lines -cmatch 'HAMMER_GRIP_STUDY ')
     $armed=@($lines -cmatch 'REEL armed ')
-    $counts=Get-RecordedGrip $Log
+    $counts=Get-RecordedGrip $Log -Live:$Live -FirstExport 'OwnerGrip-035.json'
     $period=if($Sweep){22.8}else{28.8}
     $reach=if($Sweep){260}else{220}
     $expected=[int][math]::Ceiling(140./$period)
@@ -2590,10 +2618,10 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
         elseif($chorus){Measure-ChorusSurface $Log $life $AlternateHold.IsPresent}
-        elseif($hammer){Measure-HammerSurface $Log $life $AlternateHold.IsPresent}
-        elseif($disc){Measure-TranslocatorSurface $Log $life $discEyes $fov}
-        elseif($anchor){Measure-AnchorSurface $Log $life $anchorEyes $fov $Arena}
-        elseif($swift){Measure-SwiftSurface $Log $life $swiftEyes $fov $Arena}
+        elseif($hammer){Measure-HammerSurface $Log $life $AlternateHold.IsPresent -Live:$Live}
+        elseif($disc){Measure-TranslocatorSurface $Log $life $discEyes $fov -Live:$Live}
+        elseif($anchor){Measure-AnchorSurface $Log $life $anchorEyes $fov $Arena -Live:$Live}
+        elseif($swift){Measure-SwiftSurface $Log $life $swiftEyes $fov $Arena -Live:$Live}
         elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
@@ -2843,7 +2871,7 @@ function Assert-OwnerGripExports([string]$Log,[bool]$Rail,[switch]$Live,[switch]
     $mesh=if($Vortex){'SM_Vortex158'}elseif($Rail){'SM_Glacier158'}else{'SM_Pulse158'}
     $bodyFaces,$actionFaces,$sample=if($Vortex){78152,37704,63}elseif($Rail){12212,860,58}else{30156,700,63}
     $tip=if($Vortex){41.76,0.,-.81}elseif($Rail){65.12,0.,-1.31}else{48.81,0.,-1.86}
-    $counts=Get-RecordedGrip $Log -Live:$Live
+    $counts=Get-RecordedGrip $Log -Live:$Live -FirstExport "${prefix}Grip-001.json"
     $lines=Get-Content -LiteralPath $Log
     foreach($f in 1,45,$sample,70,83){
         $path=Join-Path $folder ('{0}Grip-{1:D3}.json' -f $prefix,$f)
@@ -2904,7 +2932,7 @@ function Assert-OwnerGripExports([string]$Log,[bool]$Rail,[switch]$Live,[switch]
 
 # The surface measurements accept archived logs by exact recorded geometry.
 # At creation, insist on the current installation even for a Vortex take
-# without geometry exports. Hammer, Anchor and Disc already check all five
+# without geometry exports. Hammer, Swift, Anchor and Disc check all five
 # posed hands while projecting their moving parts. Check the other sets here.
 function Assert-LiveRoster([string]$Log,[string]$Mesh){
     $folder=Split-Path -Parent $Log
