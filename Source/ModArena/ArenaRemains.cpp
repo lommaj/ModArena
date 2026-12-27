@@ -267,7 +267,14 @@ void AImpactRig::HitRemains(FName Bone,FVector Point,FVector Direction,float For
     const FName Joint=SelectJoint(Bone);
     bool Detach=RemainsGore>=2 && !Joint.IsNone() && Flying.Num()<16;
     // Do not restore a missing child by capturing a larger branch later.
-    for(FName Gone:Removed) if(Body->BoneIsChildOf(Gone,Joint)) Detach=false;
+    if(Detach){
+        for(FName Gone:Removed){
+            if(Body->BoneIsChildOf(Gone,Joint)){
+                Detach=false;
+                break;
+            }
+        }
+    }
     // When the lab cut terminates the struck body, deliver recoil to the
     // retained side of the joint. Limit linear and angular energy on bursts.
     auto* Hit=Segment(*this,Detach?Body->GetParentBone(Joint):Bone);

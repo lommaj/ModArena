@@ -86,6 +86,17 @@ bool FArenaFinisherTest::RunTest(const FString&)
         Fall("hand_l",1,Low)->Removed.IsEmpty() && Fall("foot_r",0,Low)->Removed.IsEmpty());
     auto* Missing=Fall("upperarm_l",2,Low,1);
     TestTrue(TEXT("No duplicate limb over an earlier wound"),Missing->Removed.Num()==1 && Missing->Removed.Contains("lowerarm_l"));
+    // A follow-up to the torso has no cut joint. It must still impart
+    // recoil after an earlier limb loss without querying a missing bone.
+    auto* Follow=Fall("lowerarm_l",2,Low);
+    if(!TestTrue(TEXT("Follow-up begins after a forearm cut"),
+        Follow->Removed.Contains("lowerarm_l") && !Follow->Flying.IsEmpty())) return false;
+    Follow->FallStartedAt=World->GetTimeSeconds()-.1;
+    const int32 PriorPieces=Follow->Flying.Num(), Drives=Follow->BraceDrives;
+    Follow->HitRemains("spine_03",Follow->Body->GetBoneLocation("spine_03"),FVector::ForwardVector,.5f);
+    TestTrue(TEXT("Retained chest takes recoil without another cut or lost brace"),
+        Follow->RemainsHits==1 && Follow->PeakRemainsImpulse>0.f && Follow->Removed.Num()==1 &&
+        Follow->Flying.Num()==PriorPieces && Follow->BraceDrives==Drives);
     auto* Torso=Fall("spine_03",2,Low);
     TestTrue(TEXT("Ordinary chest hit never severs a branch"),Torso->Removed.IsEmpty());
     auto* Hips=Torso->Body->GetBodyInstance("pelvis");
