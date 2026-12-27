@@ -1,0 +1,167 @@
+"""Depth-test OwnerGrip-*.json at 1280x720. Requires Python 3 and NumPy.
+
+python MeasureGripVisibility.py "D:/MA/Playtests158/PT103/Study/*/OwnerGrip-045.json"
+Prints JSON lines. Projected counts include self-occlusion. Visible counts also
+include all three other opaque meshes. Pixel-center geometry only, two-sided,
+no HUD, alpha, temporal filtering or post FX. Not a contact or fidelity test.
+"""
+import argparse
+import glob
+import json
+from pathlib import Path
+
+import numpy as np
+
+WIDTH, HEIGHT = 1280, 720
+PARTS = ("body", "rotor", "right", "left")
+
+
+def project(vertices, camera, fov):
+    # UE forward X, right Y, up Z. The four sampled points already include
+    # the first-person lens correction. Apply only the ordinary horizontal FOV.
+    eye = vertices @ (camera[1:] - camera[0]) + camera[0]
+    if not np.isfinite(eye).all() or np.any(eye[:, 0] <= 0):
+        raise ValueError("invalid geometry or crosses the eye plane")
+    focal = WIDTH * .5 / np.tan(np.radians(fov * .5))
+    inv = 1. / eye[:, 0]
+    return np.column_stack((WIDTH * .5 + eye[:, 1] * focal * inv,
+                            HEIGHT * .5 - eye[:, 2] * focal * inv, inv))
+
+
+def bary(tri, pixels):
+    a, b, c = tri.transpose(1, 0, 2)
+    x = pixels % WIDTH + .5 - a[:, 0]
+    y = pixels // WIDTH + .5 - a[:, 1]
+    u, v = b - a, c - a
+    area = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+    s = (x * v[:, 1] - y * v[:, 0]) / area
+    t = (y * u[:, 0] - x * u[:, 1]) / area
+    return np.column_stack((1. - s - t, s, t))
+
+
+def raster(points, faces):
+    """Return nearest inverse depth and original triangle at each pixel."""
+    if faces.min() < 0 or faces.max() >= len(points):
+        raise ValueError("face index out of range")
+    tri = points[faces]
+    u, v = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    area = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+    lo = np.maximum(0, np.ceil(tri[:, :, :2].min(axis=1) - .5))
+    hi = np.minimum((WIDTH-1, HEIGHT-1), np.floor(tri[:, :, :2].max(axis=1) - .5))
+    ids = np.flatnonzero((hi >= lo).all(axis=1) & (np.abs(area) > 1.e-10))
+    x, y = lo[ids].astype(int).T
+    w, h = (hi[ids] - lo[ids] + 1).astype(int).T
+    # Vectorize over bounded chunks of bounding-box samples, even for
+    # individual triangles covering most of the screen.
+    end = np.cumsum(w * h, dtype=np.int64)
+    start = end - w * h
+    depth = np.zeros(WIDTH * HEIGHT)
+    winner = np.full(depth.shape, -1, dtype=np.int32)
+    for i in range(0, int(end[-1]) if len(end) else 0, 100000):
+        sample = np.arange(i, min(i + 100000, end[-1]))
+        j = np.searchsorted(end, sample, side="right")
+        k = sample - start[j]
+        p = (y[j] + k // w[j]) * WIDTH + x[j] + k % w[j]
+        face = ids[j]
+        weights = bary(tri[face], p)
+        inside = weights.min(axis=1) >= -1.e-10
+        z = (weights[inside] * tri[face[inside], :, 2]).sum(axis=1)
+        p, face = p[inside], face[inside]
+        np.maximum.at(depth, p, z)
+        closest = depth[p] == z
+        winner[p[closest]] = face[closest]
+    return depth, winner
+
+
+def hem(vertices, points, bones):
+    # HandForge's 24-sided terminal ring is 2.6 cm past the cuff joint
+    # on its 9 cm axis, including the actual posed longitudinal stretch.
+    c, h = np.array(bones["cuff"]), np.array(bones["hand"])
+    axis = c - h
+    length = np.linalg.norm(axis)
+    if length <= 0:
+        raise ValueError("zero cuff axis")
+    axial = (vertices - c) @ axis / length
+    cap = points[np.abs(axial - length * (2.6 / 9.)) < .025, :2]
+    if len(np.unique(cap.round(3), axis=0)) < 24:
+        raise ValueError("terminal cuff ring not identifiable")
+    # Match ArenaProjectionProof::HemGap, requiring a single separating
+    # axis for the entire terminal disc, including viewport corners.
+    angle = np.arange(32) * np.pi / 16
+    axes = np.stack([np.cos(angle), np.sin(angle)])
+    center = np.array([WIDTH, HEIGHT]) * .5
+    gap = ((cap - center) @ axes).min(axis=0) - center @ np.abs(axes)
+    return round(float(gap.max()), 3)
+
+
+def hand_stats(hand, points, faces, winner, nearest, side):
+    names = [bone[0] for bone in hand["bones"]]
+    skin = np.zeros((len(points), len(names)))
+    if len(hand["weights"]) != len(points):
+        raise ValueError("missing skin weights")
+    for i, influences in enumerate(hand["weights"]):
+        for index, weight in influences:
+            if not 0 <= index < len(names) or weight <= 0:
+                raise ValueError("invalid skin influence")
+            skin[i, index] += weight
+    total = skin.sum(axis=1, keepdims=True)
+    if np.any(total <= 0) or not np.isfinite(total).all():
+        raise ValueError("empty or invalid skin weight")
+    skin /= total
+    p = np.flatnonzero(winner >= 0)
+    idx = faces[winner[p]]
+    # Perspective-correct dominant bone, then group digit segments.
+    weights = bary(points[idx], p) * points[idx, 2]
+    label = np.einsum("ij,ijk->ik", weights, skin[idx]).argmax(axis=1)
+    visible = nearest[p] == PARTS.index(side)
+    regions, bones = {}, {}
+    for i, name in enumerate(names):
+        if name.startswith("WristRig") or name == "root":
+            continue
+        mask = label == i
+        count = int(mask.sum())
+        shown = int((visible & mask).sum())
+        bones[name] = shown
+        record = regions.setdefault(name.split("_")[0], {"projected": 0, "visible": 0})
+        record["projected"] += count
+        record["visible"] += shown
+    if sum(row["projected"] for row in regions.values()) != len(p):
+        raise ValueError("root dominates a visible triangle")
+    return dict(projected=len(p), visible=int(visible.sum()),
+                hiddenBy={name: int((nearest[p] == i).sum())
+                          for i, name in enumerate(PARTS) if name != side},
+                hemGapPx=hem(np.asarray(hand["v"]), points,
+                             {b[0]: b[1:] for b in hand["bones"]}),
+                regions=regions, visibleByBone=bones)
+
+
+def measure(data):
+    camera = np.asarray(data["camera"], dtype=float)
+    if camera.shape != (4, 3) or not 0 < data["fov"] < 180 or data["units"] != "UE collector cm":
+        raise ValueError("invalid owner camera or units")
+    depths, hands = [], {}
+    for name in PARTS:
+        part = data[name]
+        points = project(np.asarray(part["v"]), camera, data["fov"])
+        faces = np.asarray(part["f"], dtype=np.int32)
+        depth, winner = raster(points, faces)
+        depths.append(depth)
+        if name in ("left", "right"):
+            hands[name] = (part, points, faces, winner)
+    nearest = np.argmax(depths, axis=0)
+    result = dict(mesh=data["mesh"], frame=data["frame"])
+    for side, args in hands.items():
+        result[side] = hand_stats(*args, nearest, side)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("paths", nargs="+", help="OwnerGrip JSON file(s) or glob(s)")
+    for pattern in parser.parse_args().paths:
+        paths = sorted(glob.glob(pattern))
+        if not paths:
+            parser.error("no matching files: " + pattern)
+        for path in paths:
+            result = measure(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+            print(json.dumps(dict(path=path, **result), allow_nan=False))

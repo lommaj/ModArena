@@ -427,7 +427,9 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
 {
     if (!Glove || !Glove->GetSkinnedAsset() || !Cache.bInitialized) return false;
 
-    const float FirePulse = FMath::Clamp(Inputs.Flash / 0.085f, 0.f, 1.f);
+    // Glacier's recessed rear post has little room for extra finger flexion.
+    // Retain its seated rest angle when motion is suppressed.
+    const float FirePulse = FMath::Clamp(Inputs.Flash / 0.085f, 0.f, 1.f) * (Inputs.bGlacier ? .15f : 1.f);
     const float MotionScale = Inputs.bStable ? 0.f : (Inputs.bReduced ? 0.22f : 1.f);
     const float RevealFrac = Inputs.bStable ? 0.f : FMath::Square(1.f - FMath::Clamp(Inputs.Reveal, 0.f, 1.f));
 
@@ -475,7 +477,8 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     }
 
     const float RestAngle = Inputs.bVault ? 1.1f : Inputs.bChime ? 1.15f : 2.5f;
-    const float IndexRelax = Inputs.bStable ? 0.f : (Inputs.bReduced ? 0.55f : RestAngle) * (1.f - FirePulse);
+    const float IndexRelax = Inputs.bGlacier ? RestAngle*(1.f-FirePulse*MotionScale) :
+        Inputs.bStable ? 0.f : (Inputs.bReduced ? 0.55f : RestAngle) * (1.f - FirePulse);
     const float GripSqueeze = Inputs.bVault ? 5.15f + FirePulse * MotionScale * .45f
                                            : GripTightenDeg + FirePulse * MotionScale * 1.8f;
     const float CuffRecoil = MotionScale * (-FMath::Clamp(Inputs.Air, -1.f, 1.f) * 1.1f + RevealFrac * 3.0f);
@@ -573,6 +576,21 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
+    if (Inputs.bPulse)
+    {
+        // Curl through the open D loop instead of crossing its front wall.
+        // Thumb opposes the fingers on the far side of the sloping post.
+        SetDelta(2, FVector::UpVector, -4.f);
+        SetDelta(3, FVector::UpVector, -10.f);
+        SetDelta(5, FVector::UpVector, -2.6f);
+        SetDelta(6, FVector::UpVector, -3.f);
+        SetDelta(8, FVector::UpVector, -2.55f);
+        SetDelta(9, FVector::UpVector, -2.7f);
+        SetDelta(11, FVector::UpVector, -1.6f);
+        SetDelta(12, FVector::UpVector, -1.5f);
+        SetDelta(14, FVector::ForwardVector, 13.f);
+        SetDelta(14, FVector::UpVector, 38.2f);
+    }
     if (Inputs.bKnot || Inputs.bWrench)
     {
         // Seat the proximal pad on the tool handle.
@@ -636,6 +654,32 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         }
     }
 
+    if (Inputs.bGlacier)
+    {
+        const FVector Pivot(3.,0.,-13.73);
+        const FQuat Seat = FQuat(FVector::UpVector,FMath::DegreesToRadians(-11.238)) *
+            FQuat(FVector::RightVector,FMath::DegreesToRadians(-3.21)) *
+            FQuat(FVector::ForwardVector,FMath::DegreesToRadians(-2.76));
+        for (auto& Bone : PosedCS)
+        {
+            Bone.SetTranslation(Pivot + FVector(-1.991,-.57,.0226) + Seat.RotateVector(Bone.GetLocation() - Pivot));
+            Bone.SetRotation((Seat * Bone.GetRotation()).GetNormalized());
+        }
+    }
+    if (Inputs.bPulse)
+    {
+        for (auto& Bone : PosedCS) Bone.AddToTranslation(FVector(-2.53,-1.31,3.39));
+    }
+    if ((Inputs.bPulse || Inputs.bGlacier) && Cache.bValid[0] && Cache.bValid[1])
+    {
+        // Keep the cut end below the screen during 4:3 landing and recoil.
+        // Pivot around the wrist so the palm remains on its measured seat.
+        auto& Sleeve = PosedCS[Cache.SkeletonIndices[0]];
+        const FVector Palm = PosedCS[Cache.SkeletonIndices[1]].GetLocation();
+        const FQuat Bend(FVector::RightVector, FMath::DegreesToRadians(Inputs.bPulse ? -18. : -15.));
+        Sleeve.SetTranslation(Palm + Bend.RotateVector(Sleeve.GetLocation() - Palm));
+        Sleeve.SetRotation((Bend * Sleeve.GetRotation()).GetNormalized());
+    }
     if (Inputs.bVortex)
     {
         // The rotary collar sweeps right up to the rear pad. Seat the palm

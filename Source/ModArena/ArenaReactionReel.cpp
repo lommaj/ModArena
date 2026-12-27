@@ -1458,6 +1458,9 @@ struct FReel
             if(!Body || !Drum || Collectors!=1 || Actions!=1 ||
                Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector ||
                !SampleOptics(*State,*Hero,*PC,*Body,*Drum)) return Stop(TEXT("invalid owner optics assembly"));
+            if(FParse::Param(FCommandLine::Get(),TEXT("OwnerGripStudy")) &&
+               !ArenaVortexGripProof::Measure(*Hero,*Body,*Drum,CaptureFrame,&PC->PlayerCameraManager->GetCameraCacheView(),RailCycle))
+                return Stop(TEXT("owner grip or assembly verification failed"));
         }
         if(FocusKey==1){
             UE_LOG(LogTemp,Display,TEXT("REEL optic f=%d mode=%s life=%u round=%d arms=%d actions=%d stroke=%.4f,%.4f,%.4f signal=%.4f,%.4f,%.4f backing=%.4f"),

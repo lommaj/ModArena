@@ -379,7 +379,7 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         Out.Offset={8.65,0.,-1.10+1.35*FMath::Clamp((Aspect*9./16.-.88)/.12,0.,1.)};
         Out.Size=.80;
         Out.Tilt={-3.35,.25,9.};
-        Out.Support={26.,-2.1,-12.26};
+        Out.Support={26.09214,2.57237,-13.359438};
         break;
     case EForm::Pulse: case EForm::Tide: case EForm::Nova: case EForm::Flux:
     case EForm::Comet: case EForm::Vortex: case EForm::Arc: case EForm::Eclipse: case EForm::BFG10K:
@@ -399,11 +399,11 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             break;
         }
         case EForm::Pulse:
-            Out.Support={26.,-1.8,-3.4};
+            Out.Support={25.94,-.063,-5.067};
             Out.Tilt={-2.,-9.5,9.};
             // The stock and firing wrist otherwise clip the right edge
             // in narrow sprint turns. Keep the 16:9 pose unchanged.
-            Out.Offset={4.75,.7+6.6*Wide,-3.2};
+            Out.Offset={4.75,-.3+7.6*Wide,-3.2};
             break;
         case EForm::Tide:    Out.Support={24.,-2.0,-2.6}; break;
         case EForm::Nova:    Out.Support={20.,-3.0,-5.4}; break;
@@ -1739,7 +1739,7 @@ struct FArenaViewModel
     ArenaView::EForm LastGripForm=ArenaView::EForm::Count;
     float LastGripStamp=-1.f;
     double LastPressure=0.;
-    bool bLastVortexGrip=false;
+    ArenaView::EForm LastFittedGrip=ArenaView::EForm::Count;
     FVector BarrelTip=FVector::ZeroVector;
 
     static bool TacticalGlove(ArenaView::EForm Item)
@@ -1801,6 +1801,8 @@ struct FArenaViewModel
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
         Inputs.bVault=bAlignToWeapon && Form==ArenaCatalog::EForm::Vault;
+        Inputs.bPulse=bAlignToWeapon && Form==ArenaCatalog::EForm::Pulse;
+        Inputs.bGlacier=bAlignToWeapon && Form==ArenaCatalog::EForm::Beam;
         Inputs.bVortex=bAlignToWeapon && Form==ArenaCatalog::EForm::Vortex;
         Inputs.bVeil=bAlignToWeapon && Form==ArenaCatalog::EForm::Veil;
         Inputs.bSaltDeagle=bAlignToWeapon && Form==ArenaCatalog::EForm::Deagle;
@@ -1832,7 +1834,9 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        if(Inputs.bKnot || Inputs.bWrench || Inputs.bVault || Inputs.bVortex || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
+        const bool Fitted=Inputs.bVortex || Inputs.bPulse || Inputs.bGlacier;
+        const auto FitForm=Fitted?Form:ArenaView::EForm::Count;
+        if(Inputs.bKnot || Inputs.bWrench || Inputs.bVault || Fitted || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp || Form==ArenaCatalog::EForm::Weaver ||
            Form==ArenaCatalog::EForm::Veil || Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
@@ -1840,15 +1844,16 @@ struct FArenaViewModel
         }
         const float Stamp=Stable?(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f)
             :(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
-        const double Pressure=Inputs.bVault?.75+.25*Handling.Pressure:Handling.Pressure;
-        if(Inputs.bVortex==bLastVortexGrip && FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f) && LastPressure==Pressure) return;
+        const double Pressure=Inputs.bVault?.75+.25*Handling.Pressure:
+            Handling.Pressure*(Inputs.bGlacier?.15:1.);
+        if(FitForm==LastFittedGrip && FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f) && LastPressure==Pressure) return;
         LastGripStamp=Stamp;
         LastPressure=Pressure;
         if(!ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs)) return;
         // A cold swap can follow the component tick. Commit the new grip
         // before this frame is skinned, including at zero trigger pressure.
-        const bool bCommitGrip=Inputs.bVortex || bLastVortexGrip;
-        bLastVortexGrip=Inputs.bVortex;
+        const bool bCommitGrip=Fitted || LastFittedGrip!=ArenaView::EForm::Count;
+        LastFittedGrip=FitForm;
         ON_SCOPE_EXIT { if(bCommitGrip) Grip->RefreshBoneTransforms(); };
         if(Pressure<=0.) return;
         // Curl only the three gripping fingers from the freshly solved FK.
@@ -1943,7 +1948,8 @@ struct FArenaViewModel
         const float Overhand=Sidearm?float(FMath::SmoothStep(.643,.698,Phase)-FMath::SmoothStep(.909,.944,Phase)):0.f;
         // The forward post already fills the closed glove at rest. Limit
         // the extra finger curl under load without damping weapon recoil.
-        const float CurPressure=float(Handling.Pressure)*(1.f-Overhand)*(Form==EForm::Vortex?.08f:1.f);
+        const double Braced=(Form==EForm::Beam || Form==EForm::Pulse)?.15*Handling.Pressure:Handling.Pressure;
+        const float CurPressure=float(Braced)*(1.f-Overhand)*(Form==EForm::Vortex?.08f:1.f);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
         const double T=Compact && Release>0.f?Phase:0.;
@@ -1955,7 +1961,8 @@ struct FArenaViewModel
         const float Belt=float(Blend(.18,.332)-Blend(.408,.59));
         // Start the sleeve turn before the fingers close on the magazine.
         const float Lift=float(Blend(.055,.16)-Blend(.88,.95));
-        const double Extra=Compact?FMath::Clamp(Aspect*(9./16.)-1.,0.,1.):0.;
+        const double Extra=Compact?FMath::Clamp(Aspect*(9./16.)-1.,0.,1.):
+            Form==EForm::Pulse?FMath::Clamp((1.-Aspect*9./16.)/.12,0.,1.):0.;
         // Supinated palm-cup & diagonal bottom-left forearm orientation per weapon grip family.
         // Looking down +X, Roll ~ -108..-122 puts the palm UP cradling the underside of the forend,
         // the thumb low/horizontal along the -Y rail, and the cuff underside hidden below the wrist;
@@ -2002,7 +2009,7 @@ struct FArenaViewModel
         case EForm::Crown: case EForm::Anchor:
         case EForm::Flamethrower: case EForm::Incendiary:
             PalmRef={-0.8,0.8,-13.0};
-            BaseWrist={34.-1.2*Handling.Pressure,22.,-96.+2.4*Handling.Pressure};
+            BaseWrist={34.-1.2*Braced,22.,-96.+2.4*Braced};
             break;
         case EForm::Chorus: case EForm::Minigun:
             PalmRef={0.,0.,-12.6};
@@ -2013,7 +2020,7 @@ struct FArenaViewModel
         case EForm::Nova: case EForm::Loop: case EForm::Frost:
         case EForm::Surge: case EForm::Courier: case EForm::Mender: case EForm::Kite:
             PalmRef={-0.8,0.5,-12.6};
-            BaseWrist={30.-1.4*Handling.Pressure,26.,-90.+2.4*Handling.Pressure};
+            BaseWrist={30.-1.4*Braced,26.,-90.+2.4*Braced};
             break;
         case EForm::Arc:
             PalmRef={-.8,.5,-12.6};
@@ -2032,6 +2039,8 @@ struct FArenaViewModel
         // Keep both fitted palms on their pads while the collars turn and the stocks recoil.
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
             (bInjector || bDeepPad || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
+            Form==EForm::Pulse?FRotator(.05,-15.,-6.).Quaternion():
+            Form==EForm::Beam?FRotator(-1.35,-5.25,-6.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
             (Form==EForm::Wisp || Form==EForm::Vault || Form==EForm::Vortex || Form==EForm::Warden || Form==EForm::Weaver)?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
@@ -2043,6 +2052,17 @@ struct FArenaViewModel
                 FQuat(FVector::ForwardVector,FMath::DegreesToRadians(-4.7545))*Wrist;
         }
         FVector PalmTarget=Pose.Palm;
+        const auto SeatRotation=[](double X,double Y,double Z){
+            return FQuat(FVector::UpVector,FMath::DegreesToRadians(Z))*
+                   FQuat(FVector::RightVector,FMath::DegreesToRadians(Y))*
+                   FQuat(FVector::ForwardVector,FMath::DegreesToRadians(X));
+        };
+        if(bSupportIsLeft && (Form==EForm::Pulse || Form==EForm::Beam)){
+            // Cup the underside without pushing the palm through the forend.
+            const bool Carbine=Form==EForm::Pulse;
+            const FQuat Seat=Carbine?SeatRotation(-22.26,47.475,31.02):SeatRotation(-.050198,49.2977,62.9495);
+            Wrist=Seat*Wrist;
+        }
         if(Form==EForm::Vault){
             // Frame.Support already contains the rotated palm center.
             Wrist=FQuat(FVector::UpVector,FMath::DegreesToRadians(-36.))*Wrist;
@@ -2106,7 +2126,12 @@ struct FArenaViewModel
                 double Length=bInjector?3.65:(Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::Reach?2.29:
                     Form==EForm::Fold?3.9:Form==EForm::Weaver?2.25:Form==EForm::Wisp?1.95:
                     (Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
-                if(Form==EForm::Vault && bSupportIsLeft && !Joint.IsNearlyZero()){
+                if(Form==EForm::Pulse && bSupportIsLeft){
+                    Length+=.28*Extra;
+                    const FQuat Down=SeatRotation(45.,-23.,-36.);
+                    Sleeve.SetRotation((Wrist.Inverse()*Down*Wrist*Sleeve.GetRotation()).GetNormalized());
+                }
+                if((Form==EForm::Vault || Form==EForm::Beam) && bSupportIsLeft && !Joint.IsNearlyZero()){
                     // Lead the sleeve down toward the left elbow while
                     // keeping the hand fixed on the post.
                     const FVector Rest=Sleeve.TransformVector(-Joint).GetSafeNormal();
@@ -2184,7 +2209,8 @@ struct FArenaViewModel
                 Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
-                if(Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || Form==EForm::Vortex || bInjector) Support->RefreshBoneTransforms();
+                if(Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || Form==EForm::Vortex ||
+                   Form==EForm::Pulse || Form==EForm::Beam || bInjector) Support->RefreshBoneTransforms();
             }
         }
         Support->SetRelativeTransform(HandTransform);

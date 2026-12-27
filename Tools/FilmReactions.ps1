@@ -14,6 +14,7 @@ param(
     [switch]$VortexGripStudy,
     # Owner-only discharge, texture and recoil proof. Leaves other directors unchanged.
     [switch]$OwnerOptics,
+    [switch]$OwnerGripStudy,
     # One-based slot. Circuit key 8 uses actual charged volleys, 10 is
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
@@ -28,6 +29,7 @@ param(
     [switch]$RailCycle
 )
 $ErrorActionPreference='Stop'
+if($OwnerGripStudy -and !$OwnerOptics){throw 'OwnerGripStudy requires OwnerOptics'}
 if($OwnerOptics -and (!$SurfaceArena -or $Modes.Count -ne 1 -or $WeaponKey -ne 1 -or !$Sustain -or
     !(($Modes[0] -eq 'ArenaDM' -and !$RailCycle) -or ($Modes[0] -eq 'InstaFreeze' -and $RailCycle)))){
     throw 'OwnerOptics requires a sustained key 1 surface take in ArenaDM or InstaFreeze with RailCycle'
@@ -841,7 +843,40 @@ function Measure-OwnerOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$
     }
     if($next -ne $count -or ($rail -and $peakFrost -le .5)){throw "Missing shot or Glacier frost pulse in $Log"}
     $ray=Measure-OwnerRays $lines $shots $tips $clock $rail
-    " ownerEquip=$first both2K=$seated vertexMarginPx=$minClear recoilDeg=$peakKick frost=$peakFrost $ray"
+    $gripReport=''
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'OWNER_GRIP_STUDY ')
+    if($OwnerGripStudy -or $grips.Count -or $summary.Count){
+        if($grips.Count -ne $poses.Count -or $summary.Count -ne 1 -or
+           $summary[0] -cnotmatch "OWNER_GRIP_STUDY samples=$($poses.Count) rightBlocked=0 leftBlocked=0 dumps=5\s*$" -or
+           [array]::LastIndexOf($lines,$summary[0]) -le [array]::LastIndexOf($lines,$grips[-1])){
+            throw "Missing, incomplete or blocked owner grip study in $Log"
+        }
+        $faces=if($rail){860}else{700}
+        $movingMin=$fixedMin=1.
+        $fixedMax=0.
+        for($i=0;$i -lt $grips.Count;++$i){
+            $f=$first+$i
+            $engine=$clock+$f
+            if($grips[$i] -cnotmatch "OWNER_GRIP f=$f frame=$engine rotor=$faces right=23168 left=23168 rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$"){
+                throw "Invalid or intersecting owner grip at f=$f in $Log"
+            }
+            # Measurements saturate at 1 cm. A distant slide is fine, but
+            # both hands must also approach the stationary receiver.
+            foreach($side in 1,2){
+                $moving=[double]$Matches[$side]
+                $fixed=[double]$Matches[$side+2]
+                if($moving -lt .02 -or $moving -gt 1 -or $fixed -lt .02 -or $fixed -ge 1){
+                    throw "Invalid moving gap or unseated owner grip at f=$f in $Log"
+                }
+                $movingMin=[math]::Min($movingMin,$moving)
+                $fixedMin=[math]::Min($fixedMin,$fixed)
+                $fixedMax=[math]::Max($fixedMax,$fixed)
+            }
+        }
+        $gripReport=" gripSamples=$($grips.Count) fixedCm=$fixedMin..$fixedMax movingMinCm=$movingMin"
+    }
+    " ownerEquip=$first both2K=$seated vertexMarginPx=$minClear recoilDeg=$peakKick frost=$peakFrost $ray$gripReport"
 }
 
 function Measure-ReelVortex([string]$Log,[string]$Life,[int]$Frames){
@@ -1137,6 +1172,79 @@ function Measure-VaultDamage([string]$Log,[int]$Count,[bool]$Alt){
     "Vault owner casts=$($roots.Count) damageEvents=$hits hpLoss=$loss watchedEvents=$watched"
 }
 
+# At capture time the five large diagnostic exports must be present. Archived
+# logs remain independently checkable after the study geometry is retired.
+function Assert-OwnerGripExports([string]$Log,[bool]$Rail){
+    $folder=Split-Path -Parent $Log
+    $files=@(Get-ChildItem -LiteralPath $folder -File -Filter 'OwnerGrip-*.json')
+    if($files.Count -ne 5){throw "Expected five owner grip exports in $folder"}
+    $mesh=if($Rail){'SM_Glacier158'}else{'SM_Pulse158'}
+    $bodyFaces,$actionFaces,$sample=if($Rail){12212,860,58}else{30156,700,63}
+    $tip=if($Rail){65.12,0.,-1.31}else{48.81,0.,-1.86}
+    $slots='Binding,Ceramic,Leather,Rubber,Signal,Titanium,Woven'
+    $lines=Get-Content -LiteralPath $Log
+    foreach($f in 1,45,$sample,70,83){
+        $path=Join-Path $folder ('OwnerGrip-{0:D3}.json' -f $f)
+        $data=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $bore=@($lines -cmatch "REEL bore f=$f ")
+        if($bore.Count -ne 1 -or $bore[0] -cnotmatch "REEL bore f=$f engine=(\d+) .* depth=(\d+\.\d+) x=(-?\d+\.\d+) y=(-?\d+\.\d+) "){
+            throw "Missing matching owner bore for $path"
+        }
+        $engine=[long]$Matches[1]
+        $depth=[double]$Matches[2]; $x=[double]$Matches[3]; $y=[double]$Matches[4]
+        if($data.frame -ne $f -or $data.engine -ne $engine -or $data.mesh -cne $mesh -or
+           $data.units -cne 'UE collector cm' -or $data.fov -ne 106 -or $data.camera.Count -ne 4 -or
+           $data.muzzle.Count -ne 3 -or $data.body.f.Count -ne $bodyFaces -or $data.rotor.f.Count -ne $actionFaces -or
+           !$data.body.v.Count -or !$data.rotor.v.Count){throw "Invalid owner grip header or assembly in $path"}
+        # Camera points already include the first-person correction. Recover
+        # the muzzle in camera space, then apply the ordinary viewport lens.
+        $camera=$data.camera
+        foreach($point in $camera){
+            if($point.Count -ne 3){throw "Missing camera point in $path"}
+            foreach($c in $point){
+                if($c -isnot [ValueType] -or !([math]::Abs([double]$c) -lt 1000)){throw "Bad camera value in $path"}
+            }
+        }
+        $at=[double[]]$camera[0]
+        for($i=0;$i -lt 3;++$i){
+            if($data.muzzle[$i] -isnot [ValueType] -or !([math]::Abs($data.muzzle[$i]-$tip[$i]) -lt .001)){throw "Invalid muzzle in $path"}
+            for($j=0;$j -lt 3;++$j){$at[$j]+=$data.muzzle[$i]*($camera[$i+1][$j]-$camera[0][$j])}
+        }
+        $focal=640./[math]::Tan($data.fov*[math]::PI/360.)
+        if($at[0] -le 0 -or [math]::Abs($at[0]-$depth) -gt .001 -or
+           [math]::Abs($focal*$at[1]/$at[0]-$x) -gt .01 -or [math]::Abs(-$focal*$at[2]/$at[0]-$y) -gt .01){
+            throw "Grip camera disagrees with live muzzle in $path"
+        }
+        foreach($side in 'left','right'){
+            $hand=$data.$side
+            if($hand.f.Count -ne 23168 -or $hand.v.Count -ne 17025 -or $hand.uv.Count -ne $hand.v.Count -or
+               $hand.weights.Count -ne $hand.v.Count -or $hand.bones.Count -ne 19 -or $hand.sections.Count -ne 7){
+                throw "Incomplete $side glove in $path"
+            }
+            $end=0
+            $names=foreach($s in $hand.sections){
+                if($s.Count -ne 3 -or $s[1] -ne $end -or $s[2] -lt 1 -or $s[2] -ne [int]$s[2]){
+                    throw "Missing or overlapping $side glove section in $path"
+                }
+                $end+=[int]$s[2]
+                $s[0]
+            }
+            if($end -ne $hand.f.Count -or (($names|Sort-Object) -join ',') -cne $slots){throw "Incorrect $side slot coverage in $path"}
+            # HandForge uses tiling UVs, so do not constrain them to a unit square.
+            $varU=$varV=$false
+            foreach($uv in $hand.uv){
+                if($uv.Count -ne 2 -or $uv[0] -isnot [ValueType] -or $uv[1] -isnot [ValueType] -or
+                   !([math]::Abs([double]$uv[0]) -le 65504 -and [math]::Abs([double]$uv[1]) -le 65504)){
+                    throw "Invalid $side UV in $path"
+                }
+                $varU=$varU -or $uv[0] -ne $hand.uv[0][0]
+                $varV=$varV -or $uv[1] -ne $hand.uv[0][1]
+            }
+            if(!$varU -or !$varV){throw "Collapsed $side UVs in $path"}
+        }
+    }
+}
+
 function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $log=Join-Path $Folder 'Game.log'
     $finish=@(Select-String -LiteralPath $log -Pattern 'REEL finish ')
@@ -1149,6 +1257,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     if($Knife){Assert-KnifeReel $log $Count}
     if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
     if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey $Playlist $RailCycle.IsPresent}
+    if($OwnerGripStudy){Assert-OwnerGripExports $log $RailCycle.IsPresent}
     if($SurfaceArena -and $Playlist -eq 'Circuit' -and $WeaponKey -eq 8){
         & "$PSScriptRoot/ConfirmWispExit.ps1" -Log $log | Write-Host
     }
@@ -1200,6 +1309,7 @@ foreach($mode in $Modes){
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
     if($VortexGripStudy){$argv+='-VortexGripStudy'}
+    if($OwnerGripStudy){$argv+='-OwnerGripStudy'}
     if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}

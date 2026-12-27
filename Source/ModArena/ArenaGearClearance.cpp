@@ -4,6 +4,7 @@
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
 #include "ArenaGear.h"
+#include "ArenaGripPose.h"
 #include "ArenaViewModel.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -518,6 +519,26 @@ class FRun final : public IAutomationLatentCommand
                     Vertex(Transform,FVector(Point));
                 }
                 if(CheckEdges){
+                    if(Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam){
+                        // These cuffs must exit through the bottom. Measure the
+                        // actual skinned end ring, including wrist stretch.
+                        FArenaGripBoneCache Bones;
+                        Bones.InitializeFromMesh(Glove);
+                        if(!Bones.bValid[0] || !Bones.bValid[1] || Edge.Points.Num()!=Skin.Num()) return TEXT("missing wrist");
+                        const FVector Cuff=Bones.RefCS[0].GetLocation();
+                        const FVector Axis=(Cuff-Bones.RefCS[1].GetLocation()).GetSafeNormal();
+                        double Margin=DBL_MAX;
+                        int32 Cap=0;
+                        for(int32 I=0;I<Skin.Num();++I){
+                            const double Along=FVector::DotProduct(FVector(Points.VertexPosition(I))-Cuff,Axis);
+                            if(FMath::Abs(Along-2.6)>.025) continue;
+                            Margin=FMath::Min(Margin,Edge.Points[I].Y-Edge.Screen.Height());
+                            ++Cap;
+                        }
+                        UE_LOG(LogTemp,Display,TEXT("GRIP_HEM item=%s side=%s size=%dx%d vertices=%d bottomPx=%.3f"),
+                            Entry.Label,Support?TEXT("left"):TEXT("right"),Edge.Screen.Width(),Edge.Screen.Height(),Cap,Margin);
+                        if(Cap<24 || Margin<2.) return TEXT("exposed glove hem");
+                    }
                     TArray<uint32> Triangles;
                     LOD.MultiSizeIndexContainer.GetIndexBuffer(Triangles);
                     if(!Edge.Measure(Triangles,Pixels.Right)) return TEXT("bad glove indices");

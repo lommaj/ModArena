@@ -1,5 +1,5 @@
 // Editor-only post-pose measurement included by ArenaReactionReel.cpp.
-// Both hands and the rotor share a first-person parent. Measure in drum-local
+// Both hands and the moving part share a first-person parent. Measure in part-local
 // centimetres before projection, using the actual skinning matrices for this tick.
 #if WITH_EDITOR
 #include "StaticMeshResources.h"
@@ -173,12 +173,26 @@ struct FMeshTree
 // Optional, bounded diagnostic for solving local wrist corrections. A study can
 // continue past a penetration, but must still fail the take at the final sample.
 static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshComponent* Body,UPoseableMeshComponent& Right,
-                       UPoseableMeshComponent& Left,int32 Frame)
+                       UPoseableMeshComponent& Left,int32 Frame,const FMinimalViewInfo* View)
 {
     FString Folder;
     if(!FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Folder) || FPaths::IsRelative(Folder)) return false;
     const FTransform Space=Body->GetComponentTransform();
     FString Json=FString::Printf(TEXT("{\"frame\":%d,\"units\":\"UE collector cm\""),Frame);
+    if(View){
+        // Record the actual view transform in collector space for visibility
+        // checks on the posed triangles, including the first-person lens.
+        const FVector Tip=Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("Muzzle")));
+        Json.Appendf(TEXT(",\"engine\":%llu,\"muzzle\":[%.7f,%.7f,%.7f]"),uint64(GFrameCounter),Tip.X,Tip.Y,Tip.Z);
+        Json.Appendf(TEXT(",\"mesh\":\"%s\",\"fov\":%.7f,\"camera\":["),*Body->GetStaticMesh()->GetName(),View->FOV);
+        int32 Count=0;
+        for(const auto& P:{FVector::ZeroVector,FVector::ForwardVector,FVector::RightVector,FVector::UpVector}){
+            const FVector At=View->TransformWorldToFirstPerson(Space.TransformPosition(P),false);
+            const FVector V=View->Rotation.UnrotateVector(At-View->Location);
+            Json.Appendf(TEXT("%s[%.10f,%.10f,%.10f]"),Count++?TEXT(","):TEXT(""),V.X,V.Y,V.Z);
+        }
+        Json+=TEXT("]");
+    }
     auto Geometry=[&](const TCHAR* Name,int32 Count,auto At,const auto& Indices){
         if(!Count || !Indices.Num() || Indices.Num()%3) return false;
         Json.Appendf(TEXT(",\"%s\":{\"v\":["),Name);
@@ -222,6 +236,24 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
         if(!Geometry(Name,Skin.Num(),[&](int32 I){
             return Xf.TransformPosition(FVector(Skin[I]));
         },Indices)) return false;
+        if(View){
+            const auto& UV=LOD.StaticVertexBuffers.StaticMeshVertexBuffer;
+            if(!UV.GetNumTexCoords() || UV.GetNumVertices()!=uint32(Skin.Num())) return false;
+            Json+=TEXT(",\"uv\":[");
+            for(int32 I=0;I<Skin.Num();++I){
+                const auto P=UV.GetVertexUV(I,0);
+                Json.Appendf(TEXT("%s[%.7f,%.7f]"),I?TEXT(","):TEXT(""),P.X,P.Y);
+            }
+            Json+=TEXT("],\"sections\":[");
+            int32 N=0;
+            const auto Names=Glove.GetMaterialSlotNames();
+            for(const auto& Section:LOD.RenderSections){
+                if(!Names.IsValidIndex(Section.MaterialIndex) || Section.BaseIndex%3) return false;
+                Json.Appendf(TEXT("%s[\"%s\",%u,%u]"),N++?TEXT(","):TEXT(""),*Names[Section.MaterialIndex].ToString(),
+                    uint32(Section.BaseIndex/3),uint32(Section.NumTriangles));
+            }
+            Json+=TEXT("]");
+        }
         Json+=TEXT(",\"bones\":[");
         for(int32 I=0;I<Glove.GetNumBones();++I){
             const FName Bone=Glove.GetBoneName(I);
@@ -254,16 +286,18 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
     if(!Hardware(TEXT("body"),*Body) || !Hardware(TEXT("rotor"),Drum) ||
        !Hand(TEXT("right"),Right) || !Hand(TEXT("left"),Left)) return false;
     Json+=TEXT("}");
-    const FString Path=Folder/FString::Printf(TEXT("VortexGrip-%03d.json"),Frame);
+    const FString Path=Folder/FString::Printf(TEXT("%sGrip-%03d.json"),View?TEXT("Owner"):TEXT("Vortex"),Frame);
     return FFileHelper::SaveStringToFile(Json,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
-static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame)
+static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame,
+                    const FMinimalViewInfo* View=nullptr,bool Glacier=false)
 {
     static FMeshTree Tree,Fixed; // Cache rigid meshes only, never a posed glove.
     const auto* Parent=Drum.GetAttachParent();
+    const TCHAR* Expected=!View?TEXT("SM_Vortex158_Action"):Glacier?TEXT("SM_Glacier158_Action"):TEXT("SM_Pulse158_Action");
     if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || !Drum.IsVisible() ||
-       Drum.bHiddenInGame || !Drum.GetStaticMesh() || Drum.GetStaticMesh()->GetName()!=TEXT("SM_Vortex158_Action") ||
+       Drum.bHiddenInGame || !Drum.GetStaticMesh() || Drum.GetStaticMesh()->GetName()!=Expected ||
        !Tree.Prepare(Drum.GetStaticMesh())) return false;
     if(Body.GetOwner()!=&Hero || !Body.IsRegistered() || !Body.IsVisible() || Body.bHiddenInGame ||
        !Fixed.Prepare(Body.GetStaticMesh())) return false;
@@ -282,28 +316,28 @@ static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const US
            !Tree.Check(*Glove,Drum,Result) || !Fixed.Check(*Glove,Body,Support?LeftFixed:RightFixed)) return false;
         (Support?LeftHand:RightHand)=Glove;
     }
-    UE_LOG(LogTemp,Display,TEXT("VORTEX_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
-        Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
+    UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
+        View?TEXT("OWNER"):TEXT("VORTEX"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
         FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,
         FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
     if(!RightHand || !LeftHand || !Right.Faces || !Left.Faces) return false;
-    if(!FParse::Param(FCommandLine::Get(),TEXT("VortexGripStudy"))) return !Right.Hits && !Left.Hits && !RightFixed.Hits && !LeftFixed.Hits;
+    if(!FParse::Param(FCommandLine::Get(),View?TEXT("OwnerGripStudy"):TEXT("VortexGripStudy"))) return !Right.Hits && !Left.Hits && !RightFixed.Hits && !LeftFixed.Hits;
     static int32 Last=INDEX_NONE,Samples=0,BlockedR=0,BlockedL=0,Dumps=0;
     if(Frame<=Last) Samples=BlockedR=BlockedL=Dumps=0;
     Last=Frame;
     ++Samples;
     BlockedR+=int32(Right.Hits!=0 || RightFixed.Hits!=0);
     BlockedL+=int32(Left.Hits!=0 || LeftFixed.Hits!=0);
-    if(Frame==1 || Frame==45 || Frame==63 || Frame==70 || Frame==83){
-        if(!WriteStudy(Drum,&Body,*RightHand,*LeftHand,Frame)) return false;
+    if(Frame==1 || Frame==45 || Frame==(Glacier?58:63) || Frame==70 || Frame==83){
+        if(!WriteStudy(Drum,&Body,*RightHand,*LeftHand,Frame,View)) return false;
         ++Dumps;
     }
-    // SurfaceArena takes are fixed to five seconds at 60 Hz. Frame 0 may
-    // still show the previous equipment during a cold switch.
-    if(Frame<299) return true;
-    UE_LOG(LogTemp,Display,TEXT("VORTEX_GRIP_STUDY samples=%d rightBlocked=%d leftBlocked=%d dumps=%d"),
-           Samples,BlockedR,BlockedL,Dumps);
-    return Frame==299 && Samples>=299 && Dumps==5 && !BlockedR && !BlockedL;
+    // Frame zero may show the previous equipment during a cold switch.
+    const int32 LastFrame=Glacier?99:299;
+    if(Frame<LastFrame) return true;
+    UE_LOG(LogTemp,Display,TEXT("%s_GRIP_STUDY samples=%d rightBlocked=%d leftBlocked=%d dumps=%d"),
+           View?TEXT("OWNER"):TEXT("VORTEX"),Samples,BlockedR,BlockedL,Dumps);
+    return Frame==LastFrame && Samples>=LastFrame && Dumps==5 && !BlockedR && !BlockedL;
 }
 }
 #endif

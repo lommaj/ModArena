@@ -465,18 +465,20 @@ bool FArenaGearProjection::RunTest(const FString&)
                         Entry->Form==ArenaCatalog::EForm::Kite || Entry->Form==ArenaCatalog::EForm::Flamethrower ||
                         Entry->Form==ArenaCatalog::EForm::Incendiary || Entry->Form==ArenaCatalog::EForm::Frost;
                     const bool Plasma=Entry->Form==ArenaCatalog::EForm::Eclipse;
-                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
+                    const bool Glacier=Entry->Form==ArenaCatalog::EForm::Beam;
+                    const bool Fork=Entry->Form==ArenaCatalog::EForm::Pulse || Entry->Form==ArenaCatalog::EForm::Arc || Entry->Form==ArenaCatalog::EForm::Vortex ||
                         Entry->Form==ArenaCatalog::EForm::ImpactHammer || Entry->Form==ArenaCatalog::EForm::Vault ||
                         Entry->Form==ArenaCatalog::EForm::Warden || Entry->Form==ArenaCatalog::EForm::Weaver;
                     const bool Drum=Entry->Form==ArenaCatalog::EForm::Comet;
                     const bool Diamond=Entry->Form==ArenaCatalog::EForm::Prism;
                     const FVector Palm=Centered?FVector(0.,0.,-12.6):
+                        Glacier?FVector(-.8,-.8,-13.):
                         Plasma?FVector(.74,1.32,-8.08):
                         Drum?FVector(-2.6773,-1.8451,-14.4203):
                         Diamond?FVector(-2.95,-.35,-13.92):
                         Fork?FVector(-.8,-.5,-12.6):FVector(-1,0,-14.8);
                     const FVector ContactPoint=Child->GetRelativeTransform().TransformPosition(Palm);
-                    Contact=ContactPoint.Equals(Frame.Support,(Centered || Plasma || Fork || Diamond || Drum)?.05:3.2);
+                    Contact=ContactPoint.Equals(Frame.Support,(Glacier || Centered || Plasma || Fork || Diamond || Drum)?.05:3.2);
                 }
             }
             if(!Contact){AddError(FString::Printf(TEXT("Missing support contact %s"),Entry->Label));return false;}
