@@ -807,32 +807,44 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
 function Get-RosterGripSizes([string]$Sample){
     # LOD0 counts from the clean staged imports. Both sides must be from
     # the same actor. Unreal checks the actual assets and the live MID.
-    # Right faces, vertices, left faces, vertices, right and left dorsal faces.
+    # Right faces, vertices, left faces, vertices, right and left dorsal faces, Hand faces per side.
     $archive=@{
-        CS_CT=@(20115,14573,20114,14592,0,0)
-        CS_T=@(20533,14954,20498,14960,0,0)
-        Q3F_Trooper=@(20163,14692,20168,14671,0,0)
-        Q3_Ranger=@(20160,14627,20297,14697,0,0)
-        Q3_Visor=@(20148,14642,20213,14663,0,0)
-        UT_Commando=@(20481,14897,20501,14890,0,0)
-        UT_Xan=@(20644,15065,20608,15056,0,0)
-        Variant_Cryo=@(20334,14786,20257,14734,0,0)
+        CS_CT=@(20115,14573,20114,14592,0,0,0)
+        CS_T=@(20533,14954,20498,14960,0,0,0)
+        Q3F_Trooper=@(20163,14692,20168,14671,0,0,0)
+        Q3_Ranger=@(20160,14627,20297,14697,0,0,0)
+        Q3_Visor=@(20148,14642,20213,14663,0,0,0)
+        UT_Commando=@(20481,14897,20501,14890,0,0,0)
+        UT_Xan=@(20644,15065,20608,15056,0,0,0)
+        Variant_Cryo=@(20334,14786,20257,14734,0,0,0)
+    }
+    $panels=@{
+        CS_CT=@(18810,13482,18897,13572,487,575,0)
+        CS_T=@(19349,14112,19482,14212,608,776,0)
+        Q3F_Trooper=@(19783,14493,19530,14167,1412,1154,0)
+        Q3_Ranger=@(19601,14443,19625,14345,1233,1120,0)
+        Q3_Visor=@(20933,15877,20418,15030,2577,1997,0)
+        UT_Commando=@(19689,14229,19987,14618,1000,1278,0)
+        UT_Xan=@(20320,14804,20281,14715,1468,1465,0)
+        Variant_Cryo=@(19612,14307,19783,14579,1070,1318,0)
     }
     $current=@{
-        CS_CT=@(18810,13482,18897,13572,487,575)
-        CS_T=@(19349,14112,19482,14212,608,776)
-        Q3F_Trooper=@(19783,14493,19530,14167,1412,1154)
-        Q3_Ranger=@(19601,14443,19625,14345,1233,1120)
-        Q3_Visor=@(20933,15877,20418,15030,2577,1997)
-        UT_Commando=@(19689,14229,19987,14618,1000,1278)
-        UT_Xan=@(20320,14804,20281,14715,1468,1465)
-        Variant_Cryo=@(19612,14307,19783,14579,1070,1318)
+        CS_CT=@(10510,7645,10597,8698,487,575,3552)
+        CS_T=@(11049,8005,11182,8875,608,776,3552)
+        Q3F_Trooper=@(11483,10606,11230,8900,1412,1154,3552)
+        Q3_Ranger=@(11301,9601,11325,8845,1233,1120,3552)
+        Q3_Visor=@(12633,11456,12118,10891,2577,1997,3552)
+        UT_Commando=@(11389,8383,11687,8487,1000,1278,3552)
+        UT_Xan=@(12020,8902,11981,9598,1468,1465,3552)
+        Variant_Cryo=@(11312,8814,11483,9658,1070,1318,3552)
     }
     # Only offline measurements pass a sample. Select an archived pair
     # by exact recorded right-hand geometry, never by timestamp or log path.
     if($Sample -cmatch '(?:(?:OWNER|VORTEX)_GRIP f=\d+ frame=\d+ rotor=\d+ right=|FLUX_GRIP f=\d+ engine=\d+ hand=SK_\w+_R faces=)(\d+) '){
-        foreach($name in $archive.Keys){
-            if([int]$Matches[1] -eq $archive[$name][0]){$current[$name]=$archive[$name]}
+        foreach($older in $archive,$panels){
+            foreach($name in $older.Keys){
+                if([int]$Matches[1] -eq $older[$name][0]){$current[$name]=$older[$name]}
+            }
         }
     }
     return $current
@@ -846,7 +858,8 @@ function Get-RecordedGrip([string]$Log,[switch]$Live){
     }
     $n=$sizes[$Matches[1]]
     if(!$sample -or $sample.Line -cnotmatch " right=$($n[0]) left=$($n[2]) "){throw "Wrong roster geometry in $Log"}
-    @{right=@{faces=$n[0];vertices=$n[1];dorsal=[int]$n[4]};left=@{faces=$n[2];vertices=$n[3];dorsal=[int]$n[5]}}
+    @{right=@{faces=$n[0];vertices=$n[1];dorsal=$n[4];contact=$n[6]}
+      left=@{faces=$n[2];vertices=$n[3];dorsal=$n[5];contact=$n[6]}}
 }
 
 function Measure-OwnerOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$Frames){
@@ -1717,7 +1730,7 @@ function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[d
            $s.muzzle[0] -ne 26 -or $s.muzzle[1] -ne 0 -or $s.muzzle[2] -ne .5 -or
            $s.docked -isnot [bool] -or $s.docked -ne ($f -lt 60 -or $f -ge 144) -or
            $null -eq $s.discRad -or [Math]::Abs([Math]::Sin(($angles[$f]-$s.discRad)*.5)) -gt .00001){throw "Invalid Translocator readback in $path"}
-        Assert-RosterHand $s.right right @{faces=$counts[0];vertices=$counts[1];dorsal=[int]$counts[4]} $path
+        Assert-RosterHand $s.right right @{faces=$counts[0];vertices=$counts[1];dorsal=$counts[4];contact=$counts[6]} $path
         $point=[double[]]@(0.,0.,0.)
         foreach($i in 0..2){
             $origin=$s.camera[0][$i]
@@ -2416,28 +2429,102 @@ function Measure-VaultDamage([string]$Log,[int]$Count,[bool]$Alt){
     "Vault owner casts=$($roots.Count) damageEvents=$hits hpLoss=$loss watchedEvents=$watched"
 }
 
+function Assert-ContactSkin($Hand,[string]$Side,[string]$Path){
+    # The Hand material covers six independently closed surfaces. The old
+    # palm, thumb and four finger overlays must not pass on face count alone.
+    $digits='index','middle','ring','pinky','thumb'
+    $names=@('cuff','hand')+@(foreach($digit in $digits){foreach($segment in '01','02','03'){"${digit}_$segment"}})
+    foreach($i in 2..18){
+        if($Hand.bones[$i][0] -cne $names[$i-2]){throw "Unexpected $Side Hand joint $i in $Path"}
+    }
+    $joints=[int[]]::new($Hand.v.Count)
+    $blended=[bool[]]::new(19)
+    $faces=[int[]]::new(6)
+    $tested=$precise=0
+    for($i=[int]$Hand.sections[8][1];$i -lt $Hand.f.Count;++$i){
+        $face=$Hand.f[$i]
+        if($face.Count -ne 3){throw "Missing $Side Hand triangle in $Path"}
+        $group=0
+        foreach($index in $face){
+            if(($index -isnot [int] -and $index -isnot [long]) -or $index -lt 0 -or $index -ge $Hand.v.Count){
+                throw "Bad $Side Hand index in $Path"
+            }
+            if(!$joints[$index]){
+                $weights=$Hand.weights[$index]
+                if($weights.Count -notin 1,2){throw "Wrong $Side Hand influence count in $Path"}
+                $lo=19
+                $hi=$total=0
+                foreach($w in $weights){
+                    if($w.Count -ne 2 -or ($w[0] -isnot [int] -and $w[0] -isnot [long]) -or
+                       ($w[1] -isnot [int] -and $w[1] -isnot [long]) -or $w[0] -lt 2 -or $w[0] -gt 18 -or $w[1] -lt 1){
+                        throw "Invalid $Side Hand influence in $Path"
+                    }
+                    $total+=$w[1]
+                    if($lo -gt $w[0]){$lo=$w[0]}
+                    if($hi -lt $w[0]){$hi=$w[0]}
+                }
+                if($total -ne 65535){throw "Wrong $Side Hand skin weight in $Path"}
+                if($weights.Count -eq 2){
+                    $parent=if($hi -in 4,7,10,13,16){3}else{$hi-1}
+                    if($lo -ne $parent){throw "Non-adjacent $Side Hand weights in $Path"}
+                    $blended[$hi]=$true
+                }
+                $joints[$index]=$hi
+                foreach($value in $Hand.uv[$index]){
+                    if($value -lt 0 -or $value -gt 1){throw "Out-of-atlas $Side Hand UV in $Path"}
+                    if($value -lt .0625){continue}
+                    ++$tested
+                    $grid=$value*16384.
+                    if([math]::Abs($grid-[math]::Round($grid)) -gt .004){++$precise}
+                }
+            }
+            if($joints[$index] -gt 3){
+                $digit=[int][math]::Floor(($joints[$index]-1)/3.)
+                if($group -and $group -ne $digit){throw "Cross-digit $Side Hand face in $Path"}
+                $group=$digit
+            }
+        }
+        ++$faces[$group]
+        $a=$Hand.uv[$face[0]]; $b=$Hand.uv[$face[1]]; $c=$Hand.uv[$face[2]]
+        foreach($j in 0,1){
+            if([math]::Abs($b[$j]-$a[$j]) -gt .025 -or [math]::Abs($c[$j]-$a[$j]) -gt .025 -or
+               [math]::Abs($c[$j]-$b[$j]) -gt .025){throw "Stretched $Side Hand UV in $Path"}
+        }
+        $area=[math]::Abs(($b[0]-$a[0])*($c[1]-$a[1])-($b[1]-$a[1])*($c[0]-$a[0]))
+        if($area -lt 1e-12){throw "Collapsed $Side Hand UV triangle in $Path"}
+    }
+    # Palm = 528 plus 84 finger-base cap triangles entirely on the palm
+    # joint. The remaining faces have at least one digit influence.
+    if(($faces -join ',') -ne '612,560,560,560,560,700' -or $blended[3..18] -contains $false){
+        throw "Wrong $Side Hand regions or articulation in $Path"
+    }
+    if($tested -lt 1000 -or $precise -lt .9*$tested){throw "Insufficient full precision $Side Hand UVs in $Path"}
+}
+
 function Assert-RosterHand($Hand,[string]$Side,[hashtable]$Expected,[string]$Path){
     $rig=if($Side -eq 'left'){'WristRig_L'}else{'WristRig_R'}
+    $slots='Woven','Rubber','Leather','Ceramic','Binding','Titanium','Signal','Outfit'
+    if($Expected.contact){$slots+='Hand'}
     if($Hand.f.Count -ne $Expected.faces -or $Hand.v.Count -ne $Expected.vertices -or $Hand.uv.Count -ne $Hand.v.Count -or
-       $Hand.weights.Count -ne $Hand.v.Count -or $Hand.bones.Count -ne 19 -or $Hand.sections.Count -ne 8 -or
+       $Hand.weights.Count -ne $Hand.v.Count -or $Hand.bones.Count -ne 19 -or $Hand.sections.Count -ne $slots.Count -or
        $Hand.bones[0][0] -cne $rig -or $Hand.bones[2][0] -cne 'cuff' -or $Hand.bones[3][0] -cne 'hand'){
         throw "Incomplete $Side glove in $Path"
     }
     # The seven retained materials are independent of the wearer. The
     # transplanted hand back replaces four rows of detail on the old glove.
-    $slots='Woven','Rubber','Leather','Ceramic','Binding','Titanium','Signal','Outfit'
-    $counts=if($Expected.dorsal){4944,4748,6008,800,600,160,500}else{4944,5388,5880,1440,1240,160,500}
+    $counts=if($Expected.contact){656,1344,2408,640,200,160,500}
+        elseif($Expected.dorsal){4944,4748,6008,800,600,160,500}else{4944,5388,5880,1440,1240,160,500}
     $end=0
-    for($i=0;$i -lt 8;++$i){
+    for($i=0;$i -lt $slots.Count;++$i){
         $s=$Hand.sections[$i]
-        $count=if($i -lt 7){$counts[$i]}else{$Expected.faces-$end}
+        $count=if($i -lt 7){$counts[$i]}elseif($i -eq 7){$Expected.faces-$end-[int]$Expected.contact}else{$Expected.contact}
         if($s.Count -ne 3 -or $s[0] -cne $slots[$i] -or $s[1] -isnot [ValueType] -or $s[2] -isnot [ValueType] -or
            $s[1] -ne $end -or $s[2] -ne $count -or $count -lt 1){
             throw "Incorrect $Side $($slots[$i]) coverage in $Path"
         }
         $end+=$count
     }
-    # HandForge materials can tile. Only Outfit is a character atlas.
+    # Field and Tactical materials can tile. The character atlases cannot.
     $varU=$varV=$false
     foreach($uv in $Hand.uv){
         if($uv.Count -ne 2 -or $uv[0] -isnot [ValueType] -or $uv[1] -isnot [ValueType] -or
@@ -2455,7 +2542,8 @@ function Assert-RosterHand($Hand,[string]$Side,[hashtable]$Expected,[string]$Pat
     $area=0.,0.,0.,0.
     $tested=0,0,0,0
     $precise=0,0,0,0
-    for($i=[int]$Hand.sections[7][1];$i -lt $end;++$i){
+    $outfitEnd=$end-[int]$Expected.contact
+    for($i=[int]$Hand.sections[7][1];$i -lt $outfitEnd;++$i){
         $face=$Hand.f[$i]
         if($face.Count -ne 3){throw "Missing $Side Outfit triangle in $Path"}
         $bone=-1
@@ -2515,28 +2603,38 @@ function Assert-RosterHand($Hand,[string]$Side,[hashtable]$Expected,[string]$Pat
             }
         }
     }
+    if($Expected.contact){Assert-ContactSkin $Hand $Side $Path}
 }
 
 # At capture time the five large diagnostic exports must be present. Archived
 # logs remain independently checkable after the study geometry is retired.
-function Assert-OwnerGripExports([string]$Log,[bool]$Rail,[switch]$Live){
+function Assert-OwnerGripExports([string]$Log,[bool]$Rail,[switch]$Live,[switch]$Vortex){
     $folder=Split-Path -Parent $Log
-    $files=@(Get-ChildItem -LiteralPath $folder -File -Filter 'OwnerGrip-*.json')
+    $prefix=if($Vortex){'Vortex'}else{'Owner'}
+    $files=@(Get-ChildItem -LiteralPath $folder -File -Filter "$($prefix)Grip-*.json")
     if($files.Count -ne 5){throw "Expected five owner grip exports in $folder"}
-    $mesh=if($Rail){'SM_Glacier158'}else{'SM_Pulse158'}
-    $bodyFaces,$actionFaces,$sample=if($Rail){12212,860,58}else{30156,700,63}
-    $tip=if($Rail){65.12,0.,-1.31}else{48.81,0.,-1.86}
+    $mesh=if($Vortex){'SM_Vortex158'}elseif($Rail){'SM_Glacier158'}else{'SM_Pulse158'}
+    $bodyFaces,$actionFaces,$sample=if($Vortex){78152,37704,63}elseif($Rail){12212,860,58}else{30156,700,63}
+    $tip=if($Vortex){41.76,0.,-.81}elseif($Rail){65.12,0.,-1.31}else{48.81,0.,-1.86}
     $counts=Get-RecordedGrip $Log -Live:$Live
     $lines=Get-Content -LiteralPath $Log
     foreach($f in 1,45,$sample,70,83){
-        $path=Join-Path $folder ('OwnerGrip-{0:D3}.json' -f $f)
+        $path=Join-Path $folder ('{0}Grip-{1:D3}.json' -f $prefix,$f)
         $data=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-        $bore=@($lines -cmatch "REEL bore f=$f ")
-        if($bore.Count -ne 1 -or $bore[0] -cnotmatch "REEL bore f=$f engine=(\d+) .* depth=(\d+\.\d+) x=(-?\d+\.\d+) y=(-?\d+\.\d+) "){
-            throw "Missing matching owner bore for $path"
+        if($Vortex){
+            $grip=@($lines -cmatch "VORTEX_GRIP f=$f ")
+            if($grip.Count -ne 1 -or $grip[0] -cnotmatch "VORTEX_GRIP f=$f frame=(\d+) rotor=$actionFaces "){
+                throw "Missing matching Vortex sample for $path"
+            }
+            $engine=[long]$Matches[1]
+        }else{
+            $bore=@($lines -cmatch "REEL bore f=$f ")
+            if($bore.Count -ne 1 -or $bore[0] -cnotmatch "REEL bore f=$f engine=(\d+) .* depth=(\d+\.\d+) x=(-?\d+\.\d+) y=(-?\d+\.\d+) "){
+                throw "Missing matching owner bore for $path"
+            }
+            $engine=[long]$Matches[1]
+            $depth=[double]$Matches[2]; $x=[double]$Matches[3]; $y=[double]$Matches[4]
         }
-        $engine=[long]$Matches[1]
-        $depth=[double]$Matches[2]; $x=[double]$Matches[3]; $y=[double]$Matches[4]
         if($data.frame -ne $f -or $data.engine -ne $engine -or $data.mesh -cne $mesh -or
            $data.units -cne 'UE collector cm' -or $data.fov -ne 106 -or $data.camera.Count -ne 4 -or
            $data.muzzle.Count -ne 3 -or $data.body.f.Count -ne $bodyFaces -or $data.rotor.f.Count -ne $actionFaces -or
@@ -2556,7 +2654,18 @@ function Assert-OwnerGripExports([string]$Log,[bool]$Rail,[switch]$Live){
             for($j=0;$j -lt 3;++$j){$at[$j]+=$data.muzzle[$i]*($camera[$i+1][$j]-$camera[0][$j])}
         }
         $focal=640./[math]::Tan($data.fov*[math]::PI/360.)
-        if($at[0] -le 0 -or [math]::Abs($at[0]-$depth) -gt .001 -or
+        if($Vortex){
+            # Vortex logs the actual shot exits separately, without a REEL bore
+            # row. Require a valid camera basis and a visible settled muzzle.
+            $a,$b,$c=foreach($i in 1..3){
+                ,@(foreach($j in 0..2){$camera[$i][$j]-$camera[0][$j]})
+            }
+            $det=$a[0]*($b[1]*$c[2]-$b[2]*$c[1])-$a[1]*($b[0]*$c[2]-$b[2]*$c[0])+$a[2]*($b[0]*$c[1]-$b[1]*$c[0])
+            if($det -lt .00001 -or $at[0] -le 0 -or ($f -gt 1 -and
+                ([math]::Abs($focal*$at[1]/$at[0]) -gt 640 -or [math]::Abs($focal*$at[2]/$at[0]) -gt 360))){
+                throw "Invalid Vortex camera or muzzle projection in $path"
+            }
+        }elseif($at[0] -le 0 -or [math]::Abs($at[0]-$depth) -gt .001 -or
            [math]::Abs($focal*$at[1]/$at[0]-$x) -gt .01 -or [math]::Abs(-$focal*$at[2]/$at[0]-$y) -gt .01){
             throw "Grip camera disagrees with live muzzle in $path"
         }
@@ -2583,11 +2692,14 @@ function Assert-LiveRoster([string]$Log,[string]$Mesh){
         $n=$sizes[$Matches[1]]
         $sample=@($lines -cmatch '(OWNER|FLUX)_GRIP f=')[0]
         if(!$sample -or $sample -cnotmatch " (faces|right)=$($n[0]) "){throw "Wrong single-hand geometry in $Log"}
-        $counts=@{right=@{faces=$n[0];vertices=$n[1];dorsal=[int]$n[4]}}
+        $counts=@{right=@{faces=$n[0];vertices=$n[1];dorsal=$n[4];contact=$n[6]}}
     }else{
         $counts=Get-RecordedGrip $Log -Live
     }
-    if($Mesh -eq 'SM_Vortex158'){return}
+    if($Mesh -eq 'SM_Vortex158'){
+        if($VortexGripStudy){Assert-OwnerGripExports $Log $false -Live -Vortex}
+        return
+    }
     if(@(Get-ChildItem -LiteralPath $folder -File -Filter 'OwnerGrip-*.json').Count -ne 5){
         throw "Expected five owner grip exports in $folder"
     }

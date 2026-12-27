@@ -4,6 +4,8 @@ grips.json is keyed by SK_<roster>_<R|L>. Each record includes passed,
 sha256 of the FBX, triangles and bounds [minXYZ,maxXYZ] in UE centimetres.
 For a transplanted hand back, garment counts the cuff triangles and dorsal
 counts the hand triangles. Their sum must equal the Outfit section.
+When present, contact counts the articulated Hand section at slot 8.
+Hand shares the character material with Outfit but has its own skin weights.
 """
 import hashlib
 import json
@@ -20,7 +22,7 @@ GRIP = '/Game/Rigs/Grip/'
 DEST = GRIP + 'Roster158'
 NAMES = ('Q3_Ranger', 'Q3_Visor', 'UT_Commando', 'UT_Xan',
          'CS_CT', 'CS_T', 'Q3F_Trooper', 'Variant_Cryo')
-SLOTS = ('Binding', 'Ceramic', 'Leather', 'Rubber', 'Signal', 'Titanium', 'Woven')
+SLOTS = ('Woven', 'Rubber', 'Leather', 'Ceramic', 'Binding', 'Titanium', 'Signal')
 LIB = u.EditorAssetLibrary
 EDITOR = u.get_editor_subsystem(u.SkeletalMeshEditorSubsystem) or u.get_default_object(u.SkeletalMeshEditorSubsystem)
 
@@ -42,6 +44,17 @@ def load(path, cls):
 
 def read(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
+
+
+def contact_count(label, row):
+    sections = row.get('sections', {})
+    check(isinstance(sections, dict), label + ' invalid sections')
+    count = row.get('contact', 0)
+    if 'contact' in row or 'Hand' in sections:
+        check('dorsal' in row and type(count) is int and count > 0 and
+              type(sections.get('Hand')) is int and count == sections['Hand'],
+              label + ' invalid Hand manifest')
+    return count
 
 
 def configure():
@@ -66,6 +79,8 @@ def configure():
             check(path.resolve().is_relative_to(stage / folder) and digest(path) == value, 'Modified dependency ' + rel)
     data = read(stage / 'Inputs/grips.json')
     check(len({'dorsal' in data[label] for label in labels}) == 1, 'Mixed cuff-only and dorsal grip inputs')
+    check(len({bool(contact_count(label, data[label])) for label in labels}) == 1,
+          'Mixed eight- and nine-slot grip inputs')
     for label in labels:
         row = data[label]
         check(row['passed'] is True and row['sha256'].upper() == src['inputs'][label + '.fbx'], 'Unverified ' + label)
@@ -145,15 +160,49 @@ def outfit_counts(label, row, total):
     return {'cuff': cuff, 'hand': hand}
 
 
-def inspect_outfit(label, geometry, pose, expected):
+def inspect_contact(label, geometry, pose, faces, expected):
+    # Only the actual Hand faces count. Finger guards on the other materials
+    # would otherwise allow a rigid palm to pass the mesh-wide bone check.
+    check(len(faces) == expected, f'{label} Hand faces {len(faces)} vs {expected}')
+    bones = tuple(pose)
+    required = set(bones) - {'root', 'WristRig_' + label[-1]}
+    active = set()
+    vertices = {}
+    for face in faces:
+        tri, valid = geometry.get_triangle_indices(face)
+        check(valid, f'{label} missing Hand face {face}')
+        for vertex in (tri.x, tri.y, tri.z):
+            if vertex in vertices:
+                continue
+            weights, valid = geometry.get_vertex_bone_weights(vertex)[-2:]
+            check(valid and 1 <= len(weights) <= 2 and
+                  all(0 <= w.bone_index < len(bones) and 0 < w.weight <= 1 for w in weights) and
+                  abs(sum(w.weight for w in weights) - 1.) < .0001,
+                  f'{label} invalid Hand weights at vertex {vertex}')
+            joint = {bones[w.bone_index] for w in weights}
+            # Glove.py blends only adjacent joints on a single chain.
+            check(joint <= required and len(joint) == len(weights) and
+                  (len(joint) == 1 or any(pose[b][0] in joint for b in joint)),
+                  f'{label} invalid Hand joint combination at vertex {vertex}')
+            vertices[vertex] = len(joint)
+            active.update(joint)
+    check(active == required, f'{label} missing Hand influences {sorted(required - active)}')
+    return dict(contact=len(faces), contact_weighted=sorted(active),
+                contact_blended=sum(n > 1 for n in vertices.values()))
+
+
+def inspect_outfit(label, geometry, pose, expected, contact):
     # Read weights on the same dynamic mesh as the triangles. Its split
     # vertices need not share indices with the source SkinWeightModifier.
     bones = tuple(pose)
     owners = {}
     counts = {'cuff': 0, 'hand': 0}
+    contact_faces = []
     for face in range(geometry.get_triangle_count()):
         slot, valid = geometry.get_triangle_material_id(face)
         check(valid, f'{label} missing material on face {face}')
+        if slot == 8:
+            contact_faces.append(face)
         if slot != 7:
             continue
         tri, valid = geometry.get_triangle_indices(face)
@@ -190,7 +239,10 @@ def inspect_outfit(label, geometry, pose, expected):
         else:
             check(along > -2.775, f'{label} dorsal vertex inside forearm {vertex}')
     check(len(rim) >= 24, f'{label} missing terminal cuff ring')
-    return counts
+    if contact:
+        return counts, inspect_contact(label, geometry, pose, contact_faces, contact)
+    check(not contact_faces, label + ' unexpected Hand section')
+    return counts, {}
 
 
 def inspect(label, row, paints, ref):
@@ -198,7 +250,8 @@ def inspect(label, row, paints, ref):
     model = load(path, u.SkeletalMesh)
     skeleton = load(path + '_Skeleton', u.Skeleton)
     check(model.get_editor_property('skeleton') == skeleton and not model.get_editor_property('physics_asset') and
-          EDITOR.get_lod_count(model) == 1 and EDITOR.get_num_sections(model, 0) == 8, label + ' skeleton/physics/LOD')
+          EDITOR.get_lod_count(model) == 1 and EDITOR.get_num_sections(model, 0) == len(paints),
+          label + ' skeleton/physics/LOD')
     precision = {}
     if 'dorsal' in row:
         # Verify is a fresh editor process. Never repair a defaulted asset here.
@@ -209,6 +262,9 @@ def inspect(label, row, paints, ref):
     names = [str(s.get_editor_property('imported_material_slot_name')) for s in slots]
     check(sorted(names) == sorted(paints), label + ' missing or duplicate slot ' + str(names))
     check(names[7] == 'Outfit', label + ' expected Outfit at slot 7, found ' + str(names))
+    contact = contact_count(label, row)
+    if contact:
+        check(tuple(names) == SLOTS + ('Outfit', 'Hand'), label + ' unexpected contact slot order')
     for slot, name in zip(slots, names):
         check(str(slot.get_editor_property('material_slot_name')) == name and
               slot.get_editor_property('material_interface') == paints[name], label + ' material ' + name)
@@ -247,8 +303,9 @@ def inspect(label, row, paints, ref):
         check(abs(sum(weights.values()) - 1.) < .005 and min(weights.values()) >= 0, f'{label} vertex {i} weights')
         active.update(str(b) for b, w in weights.items() if w > 0)
     check(active == set(ref) - {'root', 'WristRig_' + label[-1]}, label + ' unexpected active bones ' + str(active))
-    regions = inspect_outfit(label, geometry, pose, expected)
-    return dict(precision, outfit=regions, skeleton=skeleton.get_path_name(), slots=names, sections=sections, triangles=count, bounds=bounds,
+    regions, contact_report = inspect_outfit(label, geometry, pose, expected, contact)
+    return dict(precision, **contact_report, outfit=regions, skeleton=skeleton.get_path_name(), slots=names,
+                sections=sections, triangles=count, bounds=bounds,
                 vertices=EDITOR.get_num_verts(model, 0), bones=sorted(pose), weighted=sorted(active),
                 materials={k: paints[k].get_path_name() for k in names}, area=round(area, 3), uv0_area=round(uv_area, 5))
 
@@ -260,10 +317,12 @@ def main():
     report = {}
     for label in labels:
         paints['Outfit'] = load('/Game/Rigs/Roster/M_' + label[:-2], u.Material)
+        if 'contact' in records[label]:
+            paints['Hand'] = paints['Outfit']
         if phase == 'Build':
             ingest(stage, label, paints, 'dorsal' in records[label])
         report[label] = inspect(label, records[label], paints, references[label[-1]])
-        u.log(f'ROSTER GRIP {label} triangles={report[label]["triangles"]} slots=8')
+        u.log(f'ROSTER GRIP {label} triangles={report[label]["triangles"]} slots={len(paints)}')
     if phase == 'Verify':
         check(read(stage / 'Build.json') == report, 'Fresh editor reload differs from first inspection')
     with (stage / (phase + '.json')).open('x', encoding='utf-8') as out:

@@ -176,7 +176,9 @@ public:
                     Hand->ComponentHasTag(TEXT("ArenaDuetOffhand"));
                 if(!ArenaView::MatchesCharacterGrip(Hand,Left)) return Fail(TEXT("grip and outfit differ"));
                 for(const FName Slot:Hand->GetMaterialSlotNames()){
-                    if(Slot==TEXT("Outfit")) continue;
+                    // Both character sections were verified above. Only the
+                    // seven independent kit materials use the Field/Tactical set.
+                    if(Slot==TEXT("Outfit") || Slot==TEXT("Hand")) continue;
                     auto* Surface=Hand->GetMaterial(Hand->GetMaterialIndex(Slot));
                     if(auto* MID=Cast<UMaterialInstanceDynamic>(Surface)) Surface=MID->Parent;
                     const FString Target=FString::Printf(TEXT("/Game/Rigs/Grip/Surface158/MI_Grip158_%s_%s"),

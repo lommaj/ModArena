@@ -661,6 +661,19 @@ bool FArenaGearProjection::RunTest(const FString&)
                             if(Sleeve && Point.X< -41.9) SleeveExit=FMath::Min(SleeveExit,360.*(1.-V.Y/V.W));
                             if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
                         }
+                        // Report the vertical correction needed at a failing pose.
+                        // The first-person lens is linear in camera-space Z.
+                        if(Inside<100){
+                            const double Unit=Lenses[K].TransformFVector4(FVector4(0.,0.,Fit,0.)).Y;
+                            TArray<double> Lifts;
+                            for(uint32 J=0;J<GripPoints.GetNumVertices();++J){
+                                const auto V=Clip.TransformFVector4(FVector4(FVector(GripPoints.VertexPosition(J)),1.));
+                                if(FMath::Abs(V.X)<=V.W) Lifts.Add((-V.W-V.Y)/Unit);
+                            }
+                            Lifts.Sort();
+                            UE_LOG(LogTemp,Display,TEXT("GRIP_CROP item=%s viewport=%dx%d fov=%.0f pose=%s inFrame=%d liftCm=%.4f"),
+                                Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name,Inside,Lifts.Num()>=100?Lifts[99]:-1.);
+                        }
                         if(Inside<MinGlove){MinGlove=Inside;MinHand=Sleeve?RosterArms[Index]->GetName():FString(Items[K]->Label);HandVertices=GripPoints.GetNumVertices();}
                     }
                     if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures<=3)

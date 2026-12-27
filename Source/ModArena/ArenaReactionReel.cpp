@@ -2105,7 +2105,8 @@ struct FReel
             UE_LOG(LogTemp,Display,TEXT("REEL vortex f=%d life=%u body=%s drum=%s angle=%.4f"),
                 CaptureFrame,ArmedLife,*BodyMaps,*DrumMaps,Collar);
             if(ShellSize<4096 || RotorSize<4096) ++Low;
-            if(!ArenaVortexGripProof::Measure(*Hero,*Body,*Drum,CaptureFrame))
+            if(!PC->PlayerCameraManager || !ArenaVortexGripProof::MeasurePair(*Hero,*Body,*Drum,CaptureFrame,
+                &PC->PlayerCameraManager->GetCameraCacheView(),ArenaVortexGripProof::EGripTrial::Vortex))
                 return Stop(TEXT("Vortex grip or assembly verification failed"));
         }
         if(OwnerOptics && (CaptureFrame>0 || Body)){

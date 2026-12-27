@@ -31,6 +31,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/PackageName.h"
 #include "ProceduralMeshComponent.h"
+#if WITH_EDITOR
+#include "Rendering/SkeletalMeshRenderData.h"
+#endif
 
 // The view model and muzzle effects are cosmetic.
 namespace ArenaView
@@ -77,10 +80,17 @@ bool MatchesCharacterGrip(const UPoseableMeshComponent* Hand,bool Left)
     const auto* Runner=Hand?Cast<AArenaRunner>(Hand->GetOwner()):nullptr;
     const auto* Subject=Runner?Runner->GetMesh():nullptr;
     if(!Subject || !Hand->GetSkinnedAsset() || !Subject->GetMaterial(0)) return false;
+    // A material override alone cannot prove that LOD0 has the hand surface.
+    const auto* Data=Hand->GetSkeletalMeshRenderData();
+    if(!Data || Data->LODRenderData.IsEmpty()) return false;
+    const auto& Sections=Data->LODRenderData[0].RenderSections;
+    if(Sections.Num()!=9) return false;
+    for(int32 I=0;I<Sections.Num();++I)
+        if(Sections[I].MaterialIndex!=I || !Sections[I].NumTriangles || Sections[I].bDisabled) return false;
     const FString Path=GripPackage(Subject->GetSkeletalMeshAsset(),Left);
     return !Path.IsEmpty() && Hand->GetSkinnedAsset()->GetPathName()==Path+TEXT(".")+FPackageName::GetShortName(Path) &&
-        Hand->GetNumMaterials()==8 && Hand->GetMaterialIndex(TEXT("Outfit"))==7 &&
-        Hand->GetMaterial(7)==Subject->GetMaterial(0);
+        Hand->GetNumMaterials()==9 && Hand->GetMaterialIndex(TEXT("Outfit"))==7 && Hand->GetMaterialIndex(TEXT("Hand"))==8 &&
+        Hand->GetMaterial(7)==Subject->GetMaterial(0) && Hand->GetMaterial(8)==Subject->GetMaterial(0);
 }
 #endif
 enum ECoat { Rubber, Graphite, Titanium, Porcelain, Signal, Flux, Glass, Count };
@@ -247,7 +257,7 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         if(Form==EForm::Wave) Out.Support={34.5,-0.5,-1.2};
         if(Form==EForm::M4A1S){
             const double Tuck=1.-Wide;
-            Out.Offset={4.,-2.61+5.91*Wide,-4.08+3.18*Wide};
+            Out.Offset={4.,-2.61+5.91*Wide,-3.92+3.02*Wide};
             Out.Tilt={-4.+2.*Tuck,-8.5+2.*Tuck,10.+3.*Tuck};
             Out.Support={34.145,-.836,-3.02};
         }
@@ -259,7 +269,7 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             if(Form==EForm::Reach){
                 // Preserve the bore ray at both widths while bringing the heel inboard.
                 const double Tuck=1.-.32*Wide;
-                Out.Offset={4.,-2.396+5.648*Wide,-3.819+2.563*Wide};
+                Out.Offset={4.,-2.396+5.648*Wide,-3.819+2.673*Wide};
                 Out.Tilt={-4.8+2.*Tuck,-7.5+2.7*Tuck,7.+3.6*Tuck};
                 Out.Support={29.012,-.79,-3.49};
             }
@@ -428,8 +438,8 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Support={25.94,-.063,-5.067};
             Out.Tilt={-2.,-9.5,9.};
             // The stock and firing wrist otherwise clip the right edge
-            // in narrow sprint turns. Keep the 16:9 pose unchanged.
-            Out.Offset={4.75,-.3+7.6*Wide,-3.2};
+            // in narrow sprint turns. Lift the low-profile thumb at wide aspects.
+            Out.Offset={4.75,-.3+7.6*Wide,-3.2+.28*Wide};
             break;
         case EForm::Tide:    Out.Support={24.,-2.0,-2.6}; break;
         case EForm::Nova:    Out.Support={20.,-3.0,-5.4}; break;
@@ -492,7 +502,7 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             const double Tuck=1.-Wide;
             Out.Lens=74.f;
             Out.Size=.98;
-            Out.Offset={4.25+3.5*Tuck,3.7-5.4*Tuck,-1.85-2.45*Tuck};
+            Out.Offset={4.25+3.5*Tuck,3.7-5.4*Tuck,-1.38-2.92*Tuck};
             Out.Tilt={-4.6+1.2*Tuck,-7.1+4.5*Tuck,8.+2.*Tuck};
             Out.Support={27.12,-1.112,-6.657};
             break;
@@ -1593,7 +1603,10 @@ struct FArenaViewModel
                 Source=Skin;
                 Tactical=UseTactical;
                 auto* Mesh=Load(ArenaView::GripPackage(Skin,Left));
-                Character=Mesh && Mesh->GetMaterials().Num()==8 && Mesh->GetMaterials()[7].MaterialSlotName==TEXT("Outfit");
+                // Keep the previous sleeve-only roster usable during partial installs.
+                const int32 Slots=Mesh?Mesh->GetMaterials().Num():0;
+                Character=(Slots==8 || Slots==9) && Mesh->GetMaterials()[7].MaterialSlotName==TEXT("Outfit") &&
+                    (Slots==8 || Mesh->GetMaterials()[8].MaterialSlotName==TEXT("Hand"));
                 if(!Character){
                     Mesh=Left && Tactical?Load(TEXT("/Game/Rigs/Grip/Tactical158/SK_Glove_L158")):nullptr;
                     if(!Mesh) Mesh=Load(Left?TEXT("/Game/Rigs/Grip/SK_Glove_L"):TEXT("/Game/Rigs/Grip/SK_Glove_R"));
@@ -1611,8 +1624,13 @@ struct FArenaViewModel
                 Hand->SetSkinnedAssetAndUpdate(Next);
                 if(Hand->GetSkinnedAsset()) ApplyGripSurface(Hand,Tactical);
             }
-            if((Character || Mirrored) && Hand->GetMaterialIndex(TEXT("Outfit"))==7 && Hand->GetMaterial(7)!=Fabric)
-                Hand->SetMaterial(7,Fabric);
+            // Both native sections use the exact same live body material,
+            // even when a team update replaces only the MID on a held prop.
+            if((Character || Mirrored) && Hand->GetMaterialIndex(TEXT("Outfit"))==7){
+                if(Hand->GetMaterial(7)!=Fabric) Hand->SetMaterial(7,Fabric);
+                if(Hand->GetMaterialIndex(TEXT("Hand"))==8 && Hand->GetMaterial(8)!=Fabric)
+                    Hand->SetMaterial(8,Fabric);
+            }
             return Change;
         }
     };
@@ -3421,7 +3439,8 @@ bool FArenaCharacterGripTest::RunTest(const FString&)
         return Rig && Hand && Hand->GetOwner()==Pawn && Hand->GetAttachParent()==Rig->Body.Get() &&
             Hand->IsRegistered() && Hand->IsVisible() && !Hand->bHiddenInGame && Hand->bOnlyOwnerSee &&
             Hand->GetSkinnedAsset() && Hand->GetSkinnedAsset()==LoadObject<USkeletalMesh>(nullptr,*Asset) &&
-            Hand->GetMaterial(7)==Pawn->GetMesh()->GetMaterial(0) && ArenaView::MatchesCharacterGrip(Hand,IsLeft);
+            Hand->GetMaterial(7)==Pawn->GetMesh()->GetMaterial(0) && Hand->GetMaterial(8)==Hand->GetMaterial(7) &&
+            ArenaView::MatchesCharacterGrip(Hand,IsLeft);
     };
     // Check the committed skinning buffer before another tick can repair
     // a missed refresh. GetBoneTransformByName recomputes from local FK.
@@ -3437,7 +3456,8 @@ bool FArenaCharacterGripTest::RunTest(const FString&)
     auto Fallback=[&]{
         return Right->GetSkinnedAsset() && Right->GetSkinnedAsset()->GetName()==TEXT("SK_Glove_R") &&
             Left->GetSkinnedAsset() && Left->GetSkinnedAsset()->GetName()==TEXT("SK_Glove_L") &&
-            Right->GetNumMaterials()==7 && Left->GetNumMaterials()==7;
+            Right->GetNumMaterials()==7 && Left->GetNumMaterials()==7 &&
+            !Right->GetMaterial(7) && !Right->GetMaterial(8) && !Left->GetMaterial(7) && !Left->GetMaterial(8);
     };
     auto Matched=[&]{
         return Right==Model->Grip.Get() && Left==Model->Support.Get() && Right->IsVisible() && Left->IsVisible() &&
@@ -3464,9 +3484,20 @@ bool FArenaCharacterGripTest::RunTest(const FString&)
                 Rest[I++].Equals(Hand->GetBoneTransformByName(Bone,EBoneSpaces::ComponentSpace),.01))) return false;
     }
     const auto* Signal=Model->GripSignal.Get();
+    auto* PreviousFabric=Outfit->GetMaterial(0);
     if(!TestNotNull(TEXT("Team material"),Outfit->CreateDynamicMaterialInstance(0))) return false;
     Hero->UpdateViewModel(State,0.f);
     TestTrue(TEXT("Team-only change preserves the wrist"),Matched() && Signal && Signal==Model->GripSignal.Get());
+    // A stale contact override must be detectable even when the sleeve
+    // already has the new material and neither the skin nor kit changed.
+    for(auto* Hand:{Right,Left}) Hand->SetMaterial(8,PreviousFabric);
+    TestTrue(TEXT("Reject stale contact material alone"),Right->GetMaterial(7)==Outfit->GetMaterial(0) &&
+        Left->GetMaterial(7)==Outfit->GetMaterial(0) && !ArenaView::MatchesCharacterGrip(Right,false) &&
+        !ArenaView::MatchesCharacterGrip(Left,true));
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Restores contact material on both stationary hands"),Matched() &&
+        Right->GetMaterial(8)==Outfit->GetMaterial(0) && Left->GetMaterial(8)==Outfit->GetMaterial(0) &&
+        Signal==Model->GripSignal.Get());
     ArenaView::Review.Item=&ArenaCatalog::Rows(TEXT("salt"))[3];
     Hero->UpdateViewModel(State,0.f);
     TestTrue(TEXT("Tactical handoff"),Matched() && Model->bTacticalGrip && Model->bTacticalSupport);
@@ -3856,8 +3887,17 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
     Hero->HasteTime=0.f;
     auto* Fabric=Outfit->CreateDynamicMaterialInstance(0);
     Hero->UpdateViewModel(State,0.f);
-    TestTrue(TEXT("Team MID reaches both Duet arms"),Fabric && Matched() &&
-        Left->Grip->GetMaterial(7)==Fabric && Rig->Grip->GetMaterial(7)==Fabric);
+    TestTrue(TEXT("Team MID reaches both Duet arms and hands"),Fabric && Matched() &&
+        Left->Grip->GetMaterial(7)==Fabric && Rig->Grip->GetMaterial(7)==Fabric &&
+        Left->Grip->GetMaterial(8)==Fabric && Rig->Grip->GetMaterial(8)==Fabric);
+    auto* Trooper=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Rigs/Roster/SK_Q3F_Trooper"));
+    if(!TestNotNull(TEXT("Duet replacement outfit"),Trooper)) return false;
+    Outfit->EmptyOverrideMaterials();
+    Outfit->SetSkeletalMesh(Trooper);
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Equipped pistols follow a roster swap together"),Matched() &&
+        Left->Grip->IsVisible() && Rig->Grip->IsVisible() &&
+        Left->Grip->GetMaterial(8)!=Fabric && Rig->Grip->GetMaterial(8)!=Fabric);
     Gear->Local.Selected=Gear->Equipped=CircuitPlay::ImpactHammer;
     Hero->UpdateViewModel(State,.01f);
     TestTrue(TEXT("Switch clears pair"),!Left->Body->IsVisible() && !Left->Grip->IsVisible());

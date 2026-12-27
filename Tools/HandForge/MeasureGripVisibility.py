@@ -6,7 +6,9 @@ include the other opaque meshes. Pixel-center geometry only, two-sided,
 no HUD, alpha, temporal filtering or post FX. Not a contact or fidelity test.
 For roster hands, each side's "outfit" counts only the Outfit material.
 Its sleeve and dorsal counts split the material by rigid cuff/hand attachment.
-These pixels also belong to the existing bone regions. Legacy hands omit it.
+The "contact" counts cover only the Hand material, including weighted joints.
+"character" is the disjoint union of Outfit and Hand. Percentages are of all
+grip pixels on that side. Legacy hands omit the fields they do not support.
 """
 import argparse
 import glob
@@ -97,23 +99,33 @@ def hem(vertices, points, bones):
     return round(float(gap.max()), 3)
 
 
-def outfit_stats(hand, faces, front, visible, names):
-    # The seals, meter and palm share these bones. Start from the actual
-    # Outfit section before splitting by attachment, including hidden faces.
-    if names.count("cuff") != 1 or names.count("hand") != 1:
-        raise ValueError("missing or duplicate outfit bones")
+def section_ranges(hand, face_count):
     end = 0
-    slots = set()
+    slots = {}
     for slot, first, count in hand["sections"]:
         if (slot in slots or type(first) is not int or type(count) is not int
                 or first != end or count <= 0):
             raise ValueError("duplicate or noncontiguous hand sections")
-        slots.add(slot)
         end += count
-        if slot == "Outfit":
-            start, stop = first, end
-    if end != len(faces):
+        slots[slot] = first, end
+    if end != face_count:
         raise ValueError("section ranges do not cover the entire hand")
+    if "Outfit" not in slots:
+        raise ValueError("missing Outfit section")
+    if "Hand" in slots or len(slots) > 8:
+        expected = ("Woven", "Rubber", "Leather", "Ceramic", "Binding",
+                    "Titanium", "Signal", "Outfit", "Hand")
+        if tuple(slots) != expected:
+            raise ValueError("unexpected roster grip layout")
+    return slots
+
+
+def outfit_stats(hand, faces, front, visible, names, section):
+    # The seals, meter and palm share these bones. Start from the actual
+    # Outfit section before splitting by attachment, including hidden faces.
+    if names.count("cuff") != 1 or names.count("hand") != 1:
+        raise ValueError("missing or duplicate outfit bones")
+    start, stop = section
     outfit = faces[start:stop]
     rigid = np.full(len(hand["weights"]), -1, dtype=np.int32)
     for vertex in np.unique(outfit):
@@ -138,6 +150,26 @@ def outfit_stats(hand, faces, front, visible, names):
     if not result["sleeve"]["triangles"]:
         raise ValueError("missing outfit sleeve")
     return result
+
+
+def contact_stats(faces, front, visible, names, skin, label, section):
+    start, stop = section
+    digits = ("thumb", "index", "middle", "ring", "pinky")
+    required = {"cuff", "hand"} | {f"{d}_{i:02d}" for d in digits for i in range(1, 4)}
+    influenced = skin[np.unique(faces[start:stop])].sum(axis=0) > 0
+    if stop-start != 3552 or {names[i] for i in np.flatnonzero(influenced)} != required:
+        raise ValueError("incomplete or unexpected Hand geometry")
+    # One winner per pixel. A blended wrist or knuckle follows the same
+    # perspective-correct dominant joint as the all-material regional counts.
+    contact = (front >= start) & (front < stop)
+    regions = {}
+    groups = np.array([n.split("_")[0] for n in names])[label]
+    for name in ("cuff", "hand", *digits):
+        mask = contact & (groups == name)
+        regions["palm" if name == "hand" else name] = dict(
+            projected=int(mask.sum()), visible=int((mask & visible).sum()))
+    return dict(triangles=stop-start, projected=int(contact.sum()),
+                visible=int((contact & visible).sum()), regions=regions)
 
 
 def hand_stats(hand, points, faces, winner, nearest, side, parts=PARTS):
@@ -180,14 +212,27 @@ def hand_stats(hand, points, faces, winner, nearest, side, parts=PARTS):
                                {b[0]: b[1:] for b in hand["bones"]}),
                   regions=regions, visibleByBone=bones)
     sections = hand.get("sections", [])
-    if any(row[0] == "Outfit" for row in sections):
-        result["outfit"] = outfit_stats(hand, faces, winner[p], visible, names)
-    elif len(sections) >= 8:
-        raise ValueError("missing Outfit section")
+    if len(sections) >= 8 or any(row[0] in ("Outfit", "Hand") for row in sections):
+        slots = section_ranges(hand, len(faces))
+        result["outfit"] = outfit_stats(hand, faces, winner[p], visible, names, slots["Outfit"])
+        if "Hand" in slots:
+            if not result["outfit"]["dorsal"]["triangles"]:
+                raise ValueError("missing dorsal on character hand")
+            contact = contact_stats(faces, winner[p], visible, names, skin, label, slots["Hand"])
+            result["contact"] = contact
+            actor = {}
+            for key in ("projected", "visible"):
+                if sum(row[key] for row in contact["regions"].values()) != contact[key]:
+                    raise ValueError("unclassified Hand pixels")
+                actor[key] = contact[key] + result["outfit"][key]
+                if actor[key] > result[key]:
+                    raise ValueError("overlapping character sections")
+                actor[key+"Pct"] = round(100.*actor[key]/result[key], 3) if result[key] else None
+            result["character"] = actor
     return result
 
 
-def measure(data):
+def measure(data, require_contact=False):
     camera = np.asarray(data["camera"], dtype=float)
     if camera.shape != (4, 3) or not 0 < data["fov"] < 180 or data["units"] != "UE collector cm":
         raise ValueError("invalid owner camera or units")
@@ -211,16 +256,35 @@ def measure(data):
     result = dict(mesh=data["mesh"], frame=data["frame"])
     for side, args in hands.items():
         result[side] = hand_stats(*args, nearest, side, parts)
+    if require_contact:
+        if not all("contact" in result[side] for side in hands):
+            raise ValueError("missing character Hand section")
+        # This optional camera check is for the owner studies. Support fingers
+        # may be behind the barrel. Count both grips together, ignoring the
+        # wrist end of Hand so a long exposed sleeve cannot pass on its own.
+        total = sum(result[side]["visible"] for side in hands)
+        contacts = [result[side]["contact"] for side in hands]
+        exposed = sum(c["visible"] - c["regions"]["cuff"]["visible"] for c in contacts)
+        if not total or 5 * exposed < total:
+            raise ValueError("less than 20% of visible grip pixels show Hand beyond the wrist")
+        for region in ("palm", "thumb"):
+            pixels = sum(c["regions"][region]["visible"] for c in contacts)
+            if pixels < 16 or 100 * pixels < total:
+                raise ValueError(f"too little visible textured {region} on this frame")
     return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", help="OwnerGrip JSON file(s) or glob(s)")
-    for pattern in parser.parse_args().paths:
+    parser.add_argument("--require-contact", action="store_true",
+                        help="Require Hand beyond the wrist on 20%% of visible grip pixels and "
+                             "at least 1%% (minimum 16 pixels) each for palm and thumb")
+    args = parser.parse_args()
+    for pattern in args.paths:
         paths = sorted(glob.glob(pattern))
         if not paths:
             parser.error("no matching files: " + pattern)
         for path in paths:
-            result = measure(json.loads(Path(path).read_text(encoding="utf-8-sig")))
+            result = measure(json.loads(Path(path).read_text(encoding="utf-8-sig")), args.require_contact)
             print(json.dumps(dict(path=path, **result), allow_nan=False))

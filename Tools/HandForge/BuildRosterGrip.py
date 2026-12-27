@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import Glove as g
 import NativeHand
+import ContactSkin
 
 NAMES = ('Variant_Cryo', 'Q3_Ranger', 'Q3_Visor', 'CS_CT', 'CS_T',
          'Q3F_Trooper', 'UT_Commando', 'UT_Xan')
@@ -72,7 +73,7 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def glove(sign, side, key, native):
+def glove(sign, side, key, contact):
     ob = g.mesh_object(sign, key)
     flex = g.rig(ob, sign, side)
     # Independent, closed parts in the original grip. Keep the two distal
@@ -87,10 +88,25 @@ def glove(sign, side, key, native):
     cross = top.cross(axis)
     origin = wrist - 4.52*axis + 4.36*top
     discard = set()
+    if contact:
+        layer = bm.loops.layers.uv.active
+        for i, coords in contact.items():
+            face = bm.faces[i]
+            face.material_index = 8
+            for loop in face.loops:
+                loop[layer].uv = coords[loop.vert.index]
+        # Retain the proximal guards. The cap and rubber ribs formerly
+        # covered even the bare fingertips of the two fingerless outfits.
+        for label, a, b, _ in g.labels:
+            if label in ContactSkin.PARTS or a < min(contact):
+                continue
+            bone = max(g.weights[g.faces[a][0]], key=g.weights[g.faces[a][0]].get)
+            if label in ('ridge','joint fold','thumb fold') or bone.endswith(('_02','_03')):
+                discard.update(v for i in range(a,b) for v in bm.faces[i].verts)
     for label, a, b, _ in g.labels:
         if label == 'palm':
             palm = [tuple(bm.faces[i].verts[j].index for j in range(3)) for i in range(a, b)]
-            if not native:
+            if not contact:
                 break
             continue
         if label in ('tendon', 'lamella', 'tip', 'trail'):
@@ -128,13 +144,13 @@ def glove(sign, side, key, native):
     # A thinner thread pitch on the glove. Keep UV0 of the source arm intact.
     uv = ob.data.uv_layers.active
     for poly in ob.data.polygons:
-        if ob.data.materials[poly.material_index].name == 'Woven':
+        if poly.material_index == ob.data.materials.find('Woven'):
             for i in poly.loop_indices:
                 uv.data[i].uv *= 2.65
     return ob, flex, palm
 
 
-def join(ob, path):
+def join(ob, path, contact):
     with bpy.data.libraries.load(str(path)) as (_, dst):
         dst.objects = ['Sleeve']
     sleeve, = dst.objects
@@ -154,6 +170,13 @@ def join(ob, path):
     bm.to_mesh(sleeve.data)
     bm.free()
     sleeve.vertex_groups.new(name='cuff').add(list(range(len(sleeve.data.vertices))), 1., 'REPLACE')
+    if contact:
+        ob.data.materials.append(sleeve.data.materials[0])
+        skin = sleeve.data.materials[0].copy()
+        skin.name = 'Hand'
+        ob.data.materials.append(skin)
+        assert ob.data.materials[8].name == 'Hand'
+        assert sum(f.material_index==8 for f in ob.data.polygons)==len(contact)
     bpy.ops.object.select_all(action='DESELECT')
     ob.select_set(True)
     sleeve.select_set(True)
@@ -168,7 +191,7 @@ def join(ob, path):
 
 def audit(ob):
     m = ob.data
-    assert len(m.materials) == 8 and len(m.uv_layers) == 1
+    assert len(m.materials) in (8,9) and len(m.uv_layers) == 1
     assert all(len(p.vertices) == 3 and p.area > 1.e-8 for p in m.polygons)
     assert all(abs(sum(g.weight for g in v.groups)-1.) < .001 for v in m.vertices)
     rigid = {ob.vertex_groups[k].index for k in ('cuff','hand')}
@@ -209,13 +232,15 @@ def animate(ob):
 
 def build(args, name, side):
     sample = NativeHand.sample(args.native,name,side) if args.native else None
+    contact = ContactSkin.transfer(g, next(o for o in bpy.context.scene.objects if o.type=='MESH'),
+                                   name, side) if sample else None
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
     key = 'SK_'+name+'_'+side
     sign = 1 if side == 'R' else -1
     source = args.sleeves/(name+'_'+side+'.blend')
-    ob, flex, palm = glove(sign, side, key, sample is not None)
-    garment = join(ob, source)
+    ob, flex, palm = glove(sign, side, key, contact)
+    garment = join(ob, source, contact)
     dorsal = NativeHand.attach(ob,sample,palm,sign) if sample else 0
     original, slots = audit(ob)
     ob.parent.select_set(True)
@@ -225,7 +250,7 @@ def build(args, name, side):
     assert len(faces) == len(slots) and len(points) == len(ob.data.vertices)
     # Match the tiled Field kit used in the calibrated PT103 pose study.
     for mat in ob.data.materials:
-        if mat.name != 'Outfit':
+        if mat.name not in ('Outfit','Hand'):
             surface(mat, styles['Field'], args.tiles)
     animate(ob)
     bpy.ops.file.pack_all()
@@ -245,7 +270,8 @@ def build(args, name, side):
                   bounds=[np.min(points, axis=0).tolist(), np.max(points, axis=0).tolist()],
                   sha256=digest(path), sleeve=digest(source), passed=True)
     if sample:
-        report.update(dorsal=dorsal, actor=digest(sample[2]))
+        report.update(dorsal=dorsal, actor=digest(sample[2]), contact=len(contact))
+        assert report['sections']['Hand']==len(contact) and len(report['sections'])==9
         assert report['sections']['Outfit']==dorsal+garment
     print(key, report, flush=True)
     return key, report

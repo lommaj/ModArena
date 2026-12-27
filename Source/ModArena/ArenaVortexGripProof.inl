@@ -299,7 +299,7 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
     if(!Hardware(TEXT("body"),*Body) || !Hardware(TEXT("rotor"),Drum) ||
        !Hand(TEXT("right"),Right) || (Left && !Hand(TEXT("left"),*Left))) return false;
     Json+=TEXT("}");
-    const FString Path=Folder/FString::Printf(TEXT("%sGrip-%03d.json"),View?TEXT("Owner"):TEXT("Vortex"),Frame);
+    const FString Path=Folder/FString::Printf(TEXT("%sGrip-%03d.json"),Body->GetStaticMesh()->GetName()==TEXT("SM_Vortex158")?TEXT("Vortex"):TEXT("Owner"),Frame);
     return FFileHelper::SaveStringToFile(Json,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
@@ -410,9 +410,10 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     const auto* Parent=Drum.GetAttachParent();
     const FCircuitGripStudy* Circuit=CircuitStudy(Trial);
     const bool Glacier=Trial==EGripTrial::Glacier;
+    const bool Vortex=Trial==EGripTrial::Vortex;
     if(Circuit && (!View || Frame<30 || Frame>299 || Body.GetAttachParent()!=Parent ||
        !Body.GetStaticMesh() || Body.GetStaticMesh()->GetName()!=Circuit->Body)) return false;
-    const TCHAR* Expected=Circuit?Circuit->Moving:!View?TEXT("SM_Vortex158_Action"):
+    const TCHAR* Expected=Circuit?Circuit->Moving:Vortex?TEXT("SM_Vortex158_Action"):
         Glacier?TEXT("SM_Glacier158_Action"):TEXT("SM_Pulse158_Action");
     // The deployed disc is hidden on the hand but still indexes on its pivot.
     // Check the return envelope too. The reel verifies visibility against live state.
@@ -447,7 +448,7 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         if(Frame==(Circuit?30:1))
             UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s left=%s"),*RightHand->GetSkinnedAsset()->GetName(),*LeftHand->GetSkinnedAsset()->GetName());
         UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
-            View?TEXT("OWNER"):TEXT("VORTEX"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
+            Vortex?TEXT("VORTEX"):TEXT("OWNER"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
             FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,
             FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
     }
@@ -468,7 +469,7 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         UE_LOG(LogTemp,Display,TEXT("%s_GRIP_STUDY samples=%d blocked=%d dumps=%d"),Circuit->Label,Samples,Blocked,Dumps);
         return Samples==270 && Dumps==5 && !Blocked;
     }
-    if(!FParse::Param(FCommandLine::Get(),View?TEXT("OwnerGripStudy"):TEXT("VortexGripStudy"))) return Clear;
+    if(!FParse::Param(FCommandLine::Get(),Vortex?TEXT("VortexGripStudy"):TEXT("OwnerGripStudy"))) return Clear;
     static int32 Last=INDEX_NONE,Samples=0,BlockedR=0,BlockedL=0,Dumps=0;
     if(Frame<=Last) Samples=BlockedR=BlockedL=Dumps=0;
     Last=Frame;
@@ -483,15 +484,15 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     const int32 LastFrame=Glacier?99:299;
     if(Frame<LastFrame) return true;
     UE_LOG(LogTemp,Display,TEXT("%s_GRIP_STUDY samples=%d rightBlocked=%d leftBlocked=%d dumps=%d"),
-           View?TEXT("OWNER"):TEXT("VORTEX"),Samples,BlockedR,BlockedL,Dumps);
+           Vortex?TEXT("VORTEX"):TEXT("OWNER"),Samples,BlockedR,BlockedL,Dumps);
     return Frame==LastFrame && Samples>=LastFrame && Dumps==5 && !BlockedR && !BlockedL;
 }
 
 static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame,
-                    const FMinimalViewInfo* View=nullptr,bool Glacier=false)
+                    const FMinimalViewInfo* View,bool Glacier)
 {
     return MeasurePair(Hero,Body,Drum,Frame,View,
-                       !View?EGripTrial::Vortex:Glacier?EGripTrial::Glacier:EGripTrial::Pulse);
+                       Glacier?EGripTrial::Glacier:EGripTrial::Pulse);
 }
 
 static bool MeasureAnchor(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Sleeve,
