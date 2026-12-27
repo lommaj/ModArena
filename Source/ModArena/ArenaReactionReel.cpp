@@ -261,6 +261,7 @@ struct FReel
     }
 
     bool PairedHold() const { return AltHold && FocusKey==CircuitPlay::Duet+1; }
+    bool DuetSurface() const { return Circuit && FocusKey==CircuitPlay::Duet+1 && !SurfaceArena.IsEmpty(); }
     bool Walking=false,Collected=false;
     int32 PairSamples=0,LastPairPose=INDEX_NONE;
     FVector DropAt=FVector::ZeroVector;
@@ -539,6 +540,7 @@ struct FReel
             // Both loaded Wisp volleys have already issued Feedback. The
             // grenade's ordinary ServerPulse callback precedes Feedback.
             (SurfaceArena.IsEmpty() || (WispSurface()?(Accepted==2?Physical:Source->Cue==(Heavy?5:4)):
+                PairedHold()?Physical:
                 VaultSurface()?Source->Cue==5:
                 PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
@@ -562,7 +564,7 @@ struct FReel
         }
         ++Accepted;
         if(!Valid) ++Stray;
-        if(OwnerOptics && Valid) OwnerShot=CaptureFrame;
+        if((OwnerOptics || DuetSurface()) && Valid) OwnerShot=CaptureFrame;
         UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
             CaptureFrame,FocusKey,Slot,Display,Gear?Gear->InventoryLife():0u,int32(Held),int32(Heavy),int32(Valid));
         if(Valid && Circuit){
@@ -745,7 +747,8 @@ struct FReel
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
             if(!RailSurface && State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
-            if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface()):!Sustained)) return false;
+            if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface() &&
+               !(DuetSurface() && (Sustained!=AltHold))):!Sustained)) return false;
             if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             const auto Rows=ArenaCatalog::Rows(Pack);
@@ -1185,7 +1188,7 @@ struct FReel
     // Sample the live camera after recoil and the final actor update. The
     // reticle distance is a vertex measurement, not a framebuffer mask.
     bool SampleOptics(AArenaState& State,AArenaRunner& Hero,APlayerController& PC,
-                      const UStaticMeshComponent& Body,const UStaticMeshComponent& Slide) const
+                      const UStaticMeshComponent& Body,const UStaticMeshComponent& Slide,bool Left=false) const
     {
         const auto* Root=Body.GetAttachParent();
         if(!Root || Root!=Slide.GetAttachParent() || !Body.DoesSocketExist(TEXT("Muzzle")) ||
@@ -1194,9 +1197,12 @@ struct FReel
            Body.IsCollisionEnabled() || Slide.IsCollisionEnabled() ||
            !Slide.GetRelativeScale3D().Equals(FVector::OneVector,.001) ||
            !Slide.GetRelativeRotation().IsNearlyZero(.001)) return false;
-        const FString Id=RailCycle?TEXT("Glacier158"):TEXT("Pulse158");
+        const bool Duet=DuetSurface();
+        const FString Id=Duet?TEXT("Duet158"):RailCycle?TEXT("Glacier158"):TEXT("Pulse158");
         FString Shell,Moving;
-        if(!ArenaReelTextures::Resident(Body,Id,&Shell) || !ArenaReelTextures::Resident(Slide,Id,&Moving)) return false;
+        const int32 BodyWidth=ArenaReelTextures::Resident(Body,Id,&Shell);
+        const int32 SlideWidth=ArenaReelTextures::Resident(Slide,Id,&Moving);
+        if(!BodyWidth || !SlideWidth) return false;
         double Frost=0.;
         if(RailCycle){
             const int32 Slot=Body.GetMaterialIndex(TEXT("Chassis_Glacier158"));
@@ -1253,7 +1259,45 @@ struct FReel
             Span=Bounds.GetSize().GetMax();
         }
         if(Cores!=1 || Edge==1.e6) return false;
-        UE_LOG(LogTemp,Display,TEXT("REEL bore f=%d engine=%llu life=%u held=%d alt=%d shell=%s slide=%s frost=%.5f recoil=%.5f impulse=%.5f tip=%.5f,%.5f,%.5f depth=%.4f x=%.3f y=%.3f clear=%.3f flash=%.3f gapCm=%.4f gapPx=%.4f"),
+        if(Duet){
+            // Owner view at the end of the tick. The paired mount reflects
+            // its stock, but the actor's matching hand must stay unmirrored.
+            if(Root->GetAttachParent()!=Hero.Eyes || !Root->IsVisible() ||
+               (Root->GetRelativeScale3D().Y<0.)!=Left || !Body.GetRelativeTransform().Equals(FTransform::Identity,.001) ||
+               !Slide.bOnlyOwnerSee || Slide.bOwnerNoSee || Slide.FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson)
+                return false;
+            const UPoseableMeshComponent* Hand=nullptr;
+            for(const auto& Child:Root->GetAttachChildren()){
+                if(!Child || !Child->ComponentHasTag(TEXT("ArenaGrip"))) continue;
+                if(Hand) return false;
+                Hand=Cast<UPoseableMeshComponent>(Child);
+            }
+            if(!Hand || !Hand->IsRegistered() || !Hand->IsVisible() || Hand->bHiddenInGame || !Hand->bOnlyOwnerSee ||
+               Hand->bOwnerNoSee || Hand->IsCollisionEnabled() || Hand->GetComponentScale().Y<=0. ||
+               !ArenaView::MatchesCharacterGrip(Hand,Left)) return false;
+            const int32 Ion=Body.GetMaterialIndex(TEXT("Ion"));
+            auto* Meter=Ion==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Body.GetMaterial(Ion));
+            if(!Meter) return false;
+            const auto Signal=Meter->K2_GetVectorParameterValue(TEXT("Signal"));
+            const FVector Stroke=Slide.GetRelativeLocation();
+            UE_LOG(LogTemp,Display,TEXT("REEL duetView f=%d engine=%llu life=%u round=%d side=%d grip=%s shell=%s slide=%s stroke=%.5f signal=%.5f depth=%.3f x=%.3f y=%.3f flash=%.3f gapCm=%.5f gapPx=%.5f lmb=%d rmb=%d tip=%.5f,%.5f,%.5f clear=%.3f"),
+                CaptureFrame,uint64(GFrameCounter),ArmedLife,SurfaceRound,int32(Left),*Hand->GetSkinnedAsset()->GetName(),
+                *Shell,*Moving,-Stroke.X,Signal.R+Signal.G+Signal.B,Local(Tip).X,Point.X,Point.Y,Span,Gap,Pixels,
+                int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),
+                Tip.X,Tip.Y,Tip.Z,Edge);
+            // Verify each full atlas, the mounted bore and the active card
+            // independently of the inventory's alternating-side flag.
+            const bool Fired=OwnerShot==CaptureFrame;
+            const bool Active=Left==(PairedHold() && Accepted%2==0);
+            if(BodyWidth<2048 || SlideWidth<2048 || FMath::Abs(Stroke.Y)>=.001 || FMath::Abs(Stroke.Z)>=.001 ||
+               Local(Tip).X<=10. || (Left?Point.X>=0.:Point.X<=0.) || FMath::Abs(Point.X)>=Width*.5 ||
+               FMath::Abs(Point.Y)>=Height*.5 || Gap>=.01 || Pixels>=.5 ||
+               (Fired && (Active?(Span<=1. || Hero.FiringCollector(uint8(ArenaCatalog::EForm::Duet))!=&Body):Span!=0.)))
+                return false;
+            // Scan the actual registered glint just once, relative to the
+            // same firing socket on the shot and possible next-tick draw.
+            if(!Active) return true;
+        }else UE_LOG(LogTemp,Display,TEXT("REEL bore f=%d engine=%llu life=%u held=%d alt=%d shell=%s slide=%s frost=%.5f recoil=%.5f impulse=%.5f tip=%.5f,%.5f,%.5f depth=%.4f x=%.3f y=%.3f clear=%.3f flash=%.3f gapCm=%.4f gapPx=%.4f"),
             CaptureFrame,uint64(GFrameCounter),ArmedLife,int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),
             int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),*Shell,*Moving,Frost,Hero.RecoilPitch,Hero.RecoilPitchVel,
             Tip.X,Tip.Y,Tip.Z,Local(Tip).X,Point.X,Point.Y,Edge,Span,Gap,Pixels);
@@ -1314,6 +1358,9 @@ struct FReel
         const bool Legacy=!Circuit && (FocusKey==2 || FocusKey==3);
         const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
         const bool Vortex=!Circuit && FocusKey==6;
+        const bool Duet=DuetSurface();
+        const UStaticMeshComponent* Pistols[2]={};
+        const UStaticMeshComponent* Slides[2]={};
         const int32 MapWidth=(Lance || Vortex)?4096:Legacy?512:2048;
         int32 Sleeves=0,Actions=0;
         const UStaticMeshComponent *Body=nullptr,*Drum=nullptr;
@@ -1348,6 +1395,7 @@ struct FReel
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
                    FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action")){
                 ++Actions;
+                if(Duet && Stock->GetAttachParent()) Slides[int32(Stock->GetAttachParent()->GetRelativeLocation().Y<0.)]=Stock;
                 Stroke=Stock->GetRelativeLocation();
                 if(OwnerOptics) Drum=Stock;
                 if(Vortex || VaultSurface() || WispSurface()){
@@ -1365,6 +1413,7 @@ struct FReel
             if(!Stock || !Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->GetStaticMesh()) continue;
             ++Collectors;
             Body=Stock;
+            if(Duet && Stock->GetAttachParent()) Pistols[int32(Stock->GetAttachParent()->GetRelativeLocation().Y<0.)]=Stock;
             Mesh=Stock->GetStaticMesh()->GetName();
             const int32 Ion=Stock->GetMaterialIndex(TEXT("Ion"));
             if(auto* Meter=Ion==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Stock->GetMaterial(Ion))){
@@ -1399,6 +1448,22 @@ struct FReel
                     break;
                 }
                 Params.AddIgnoredComponent(Blocker);
+            }
+        }
+        if(Duet && CaptureFrame>=30){
+            const bool Pair=Collectors==2;
+            if(Gear->ConfirmedSlot()!=CircuitPlay::Duet || Gear->DisplaySlot()!=CircuitPlay::Duet ||
+               Item.Form!=ArenaCatalog::EForm::Duet || Hero->HasteTime>0.f ||
+               (Collectors!=1 && !Pair) || Hands!=Collectors || Actions!=Collectors ||
+               ((!PairedHold() || CaptureFrame<=50) && Pair) || (PairedHold() && CaptureFrame>=96 && !Pair) ||
+               (CaptureFrame>=96 && Pair!=Gear->IsDualWielding()) ||
+               (OwnerShot==CaptureFrame && (Gear->HasCommittedDuetShot()!=Pair ||
+                 Gear->CommittedDuetLeft()!=(Pair && Accepted%2==0))))
+                return Stop(TEXT("invalid Duet owner assemblies"));
+            for(int32 I=0;I<Collectors;++I){
+                if(!Pistols[I] || !Slides[I] || Pistols[I]->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector ||
+                   !SampleOptics(*State,*Hero,*PC,*Pistols[I],*Slides[I],I!=0))
+                    return Stop(TEXT("invalid Duet owner optics"));
             }
         }
         if(WispSurface() && CaptureFrame>=30){
@@ -1468,14 +1533,15 @@ struct FReel
                !ArenaVortexGripProof::Measure(*Hero,*Body,*Drum,CaptureFrame,&PC->PlayerCameraManager->GetCameraCacheView(),RailCycle))
                 return Stop(TEXT("owner grip or assembly verification failed"));
         }
-        if(FocusKey==1){
+        if(FocusKey==1 && !Duet){
             UE_LOG(LogTemp,Display,TEXT("REEL optic f=%d mode=%s life=%u round=%d arms=%d actions=%d stroke=%.4f,%.4f,%.4f signal=%.4f,%.4f,%.4f backing=%.4f"),
                 CaptureFrame,*State->Playlist,ArmedLife,SurfaceRound,Sleeves,Actions,Stroke.X,Stroke.Y,Stroke.Z,Signal.R,Signal.G,Signal.B,Backing);
         }
         UE_LOG(LogTemp,Display,TEXT("REEL surface f=%d map=%s mesh=%s hud=%d reduced=%d stable=%d fx=%d maps=%d complete=%d hands=%d direct=%d eye=%s fov=%.2f fp=%.2f"),
             CaptureFrame,*State->Layout,*Mesh,int32(PC->GetHUD() && PC->GetHUD()->bShowHUD && !Hero->bMenu && !Hero->bCleanView),
             int32(Hero->bReduced),int32(Hero->bStableView),int32(Hero->EffectsPreset),Maps,
-            int32(Collectors==1 && Sleeves==int32(Lance) && (Legacy?Maps>=4:Maps==4) && !Low),Hands,
+            int32((Duet?(Collectors==1 || Collectors==2):Collectors==1) && Sleeves==int32(Lance) &&
+                  (Legacy?Maps>=4:Maps==4*Collectors) && !Low),Hands,
             int32(Direct),*Eye.ToString(),Hero->Eyes->FieldOfView,Hero->Eyes->FirstPersonFieldOfView);
     }
 
@@ -1749,10 +1815,15 @@ struct FReel
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
         // The charge proof owns both button edges and checks its display through frame 299.
-        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() || (Frame>=60 && Frame<200);
+        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() ||
+            DuetSurface() || (Frame>=60 && Frame<200);
         // Isolate the starter's sustained input from interruptions caused by
         // the camera director losing a target or following an elimination.
         if(OwnerOptics && !RailCycle) Fire=true;
+        // Duet LMB is semi-automatic. Hold across two cooldowns to prove
+        // no automatic repeat, then release and tap ten more times.
+        if(DuetSurface() && Sustained)
+            Fire=(Frame>=60 && Frame<96) || (Frame>=106 && Frame<261 && (Frame-106)%17<2);
         const bool Tap=SurfaceWindow && Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){
@@ -1843,7 +1914,7 @@ void ObserveKnifePulse(const ACharacter* Source)
 {
     // PresentPulse invokes this immediately before the authoritative
     // PULSE_SEND and the local draw. Exclude bot shots in the same tick.
-    if(ActiveReel && ActiveReel->OwnerOptics && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
+    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface()) && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
        Source==ActiveReel->FocusOwner.Get())
         UE_LOG(LogTemp,Display,TEXT("REEL ownerRay f=%d engine=%llu"),ActiveReel->CaptureFrame,uint64(GFrameCounter));
     if(ActiveReel && ActiveReel->Knife && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
@@ -1922,7 +1993,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
     if(FParse::Param(Args,TEXT("ReelKnife")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
-    else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) ||
+    else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) || FParse::Param(Args,TEXT("ReelDuetSurface")) ||
             (FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold"))))
         Reel.KnifeTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::SurfacePost);
     else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))

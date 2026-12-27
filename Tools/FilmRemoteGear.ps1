@@ -3,7 +3,7 @@
 # replicated copy of the host. No target swapping or local shot injection.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -19,10 +19,11 @@ $root=Split-Path $PSScriptRoot -Parent
 $Mode=$Mode.ToUpperInvariant()
 $vault=$Mode -eq 'VAULT'
 $wisp=$Mode -eq 'WISP'
+$duet=$Mode -eq 'DUET'
 $circuit=$vault -or $wisp
 $vortex=$Mode -eq 'VORTEX'
 $launcher=$circuit -or $vortex
-if($Moving -and $launcher){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
+if($Moving -and ($launcher -or $duet)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
 $movement=if($Moving){'-moving'}else{''}
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
@@ -40,7 +41,7 @@ if(!$CheckOnly){
         foreach($role in 'host','observer'){
             $url="127.0.0.1:$Port"
             if($role -eq 'host'){
-                $rules=if($circuit){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
+                $rules=if($circuit -or $duet){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
                 $url="/Engine/Maps/Entry?game=/Script/ModArena.$rules"+"?Profile=Foundry?Front=Match?BotSlots=0?Practice=0?Target=10?Switches=0?TimeLimit=600?listen"
             }
             $local=(New-Item -ItemType Directory -Path "$dir\$role").FullName
@@ -56,6 +57,7 @@ if(!$CheckOnly){
                 '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-RenderOffscreen','-d3d12','-windowed','-ForceRes','-ResX=1280','-ResY=720',
                 '-NoVSync','-ExecCmds=t.MaxFPS 60','-PulseProof','-ActionAudioProof','-RemoteReel',"-RemoteDir=$dir",
                 "-UserDir=$local","-AbsLog=$dir\$role.log")
+            if($duet){$opts+='-RemoteDuet'}
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
             if($vortex){$opts+='-RemoteVortex'}
@@ -98,14 +100,16 @@ $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
 if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent -ne ($server -match 'REMOTE strafe ')){
     throw 'Moving/stationary evidence mismatch'
 }
-$want=if($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
-$expected=if($Reduced){0}else{$want}
-$mesh=@{INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
-$action=@{INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
-$playlist=if($launcher){'DM'}else{$Mode}
+$want=if($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
+$expected=if($Reduced -and !$duet){0}else{$want}
+$mesh=@{DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$playlist=if($launcher -or $duet){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
-if(($launcher -and ($count -lt 120 -or $count -gt 480)) -or (!$launcher -and $count -ne 120)){throw 'Incomplete capture'}
+$maxFrames=if($duet){360}elseif($launcher){480}else{120}
+$minSpan=if($duet){100}else{170}
+if($count -lt 120 -or $count -gt $maxFrames){throw 'Incomplete capture'}
 $source=[regex]::Match($server,"REMOTE ready role=host mode=$playlist id=(\d+) life=(\d+) guest=(\d+)")
 $id=$source.Groups[1].Value
 $life=$source.Groups[2].Value
@@ -160,7 +164,7 @@ foreach($row in $rows){
     if([int]$r.f -ne $seen.Count -or [double]$r.t -le $last -or $r.id -ne $id -or $r.life -ne $life -or
        $r.mesh -cne $mesh -or $r.action -cne "$($mesh)_Action" -or $r.socket -notin 'hand_r','lowerarm_r' -or
        [int]$r.reduced -ne [int]$Reduced.IsPresent -or [int]$r.clear -ne 1 -or [int]$r.field -ne 1 -or
-       [double]$r.span -lt 170 -or [int]$r.fov -ne 48 -or [int]$r.seq -lt $seq -or [int]$r.seq -gt $expected){
+       [double]$r.span -lt $minSpan -or [int]$r.fov -ne 48 -or [int]$r.seq -lt $seq -or [int]$r.seq -gt $expected){
         throw "Unexpected pose $($r.f)"
     }
     if($first -lt 0){$first=[double]$r.t}else{$peakStep=[math]::Max($peakStep,[double]$r.t-$last)}
@@ -176,7 +180,7 @@ foreach($row in $rows){
     $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
-if(!$launcher -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if(!$launcher -and !$duet -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
 if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
@@ -310,7 +314,7 @@ if($launcher){
     foreach($obj in $objects.Values){
         if(!$obj.mesh -or $obj.trail -eq $Reduced.IsPresent){throw "Missing $Mode mesh or incorrect first trail state"}
     }
-}elseif($Mode -ne 'DM'){
+}elseif(!$duet -and $Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
     if($draw.Count -ne 1 -or $client -notmatch "REMOTE origin id=$id life=$life delta="){throw 'Missing first rendered beam'}
     $parts=$draw[0].Groups
@@ -320,7 +324,7 @@ if($launcher){
     $endError=Get-PeerDistance $parts[2].Value.Split(',') $to[3..5]
     Write-Host "First beam frame $($pose.f) gap $gap cm, end error $endError cm"
     if($gap -gt .5 -or $endError -gt .05){throw 'Remote beam missed its visible lip or original impact'}
-}else{
+}elseif(!$duet){
     # Pair the trace base with its actual posed tick, before the glint advances.
     $origins=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
     $draws=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_DRAW span=[01] length=[\d.]+ path=[\d.]+ valid=1 origin=([-\d.,]+)')
@@ -363,6 +367,118 @@ if($Reduced){
 }elseif(!$launcher -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
+if($duet){
+    if($server -notmatch "(?s)REMOTE duetDrop owner=$id victim=$guest dual=0 drops=1\b.*REMOTE duetPickup owner=$id dual=1 drops=0\b.*REMOTE ready role=host" -or
+       [regex]::Matches($server,'REMOTE accepted ').Count -ne 4 -or
+       [regex]::Matches($server,'PULSE_SEND ').Count -ne 4 -or
+       [regex]::Matches($client,'PULSE_RECV ').Count -ne 4){
+        throw 'Duet requires one actual death drop, acquisition and exactly four accepted shots'
+    }
+    $keys=[regex]::Matches($server,'REMOTE (?:input [LR]MB (?:down|up)|accepted n=\d+ id=\d+ life=\d+ slot=0 deadline=[\d.]+ alt=[01] left=[01])')
+    $hands=[regex]::Matches($client,'REMOTE duet f=(\d+) engine=(\d+) hand=(hand_[rl]) tip=([-\d.,]+) depth=([\d.]+) headPx=([\d.]+) separationPx=([\d.]+) seat=([\d.]+) atlas=(\d+) flash=([01]) slide=([-\d.]+) lastLeft=([01])')
+    $bases=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
+    $paths=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1 origin=([-\d.,]+) begin=([-\d.,]+) end=([-\d.,]+)')
+    if($keys.Count -ne 12 -or $hands.Count -ne 2*$count -or $bases.Count -ne 4 -or $paths.Count -ne 4 -or
+       [regex]::Matches($client,'PULSE_DRAW .* origin=').Count -ne 4){throw 'Incomplete two-hand Duet evidence'}
+    $flashes=0
+    $minHead=1280.
+    $minSplit=1280.
+    $leftPeak=0.
+    $peak=@(0.,0.,0.,0.)
+    $index=0
+    $lastLit=$false
+    $gap=0.
+    $maxGapPx=0.
+    for($i=0;$i -lt $count;++$i){
+        $right=$hands[2*$i].Groups
+        $left=$hands[2*$i+1].Groups
+        $engine=$right[2].Value
+        $pose=$seen[$engine]
+        if(!$pose -or [int]$pose.f -ne $i -or $pose.socket -ne 'hand_r' -or $right[3].Value -ne 'hand_r' -or
+           $left[3].Value -ne 'hand_l' -or (Get-PeerDistance $pose.tip.Split(',') $right[4].Value.Split(',')) -gt .001 -or
+           [math]::Abs([double]$right[11].Value+[double]$pose.stroke.Split(',')[0]) -gt .001 -or
+           ($i -and ($pose.eye -cne $fixedEye -or $pose.look -cne $fixedLook))){
+            throw "Mismatched Duet camera or mount at $i"
+        }
+        $fixedEye=$pose.eye
+        $fixedLook=$pose.look
+        $fired=[int]$pose.seq -ne $index
+        if($fired){
+            if([int]$pose.seq -ne $index+1 -or $i -lt 30 -or $bases[$index].Groups[1].Value -ne $engine){
+                throw "Missing or out-of-order Duet cue at $i"
+            }
+            ++$index
+        }
+        $off=[int]($index -gt 0 -and $index%2 -eq 0)
+        for($side=0;$side -lt 2;++$side){
+            $m=$hands[2*$i+$side].Groups
+            $stroke=[double]$m[11].Value
+            $lit=$m[10].Value -eq '1'
+            if([int]$m[1].Value -ne $i -or $m[2].Value -ne $engine -or [double]$m[5].Value -le 1 -or
+               [double]$m[6].Value -lt 140 -or [double]$m[7].Value -lt 90 -or [double]$m[8].Value -gt .05 -or
+               [int]$m[9].Value -lt 1024 -or [int]$m[12].Value -ne $off -or $stroke -lt -.001 -or $stroke -gt 3.001){
+                throw "Invalid Duet hand $side at $i"
+            }
+            $minHead=[math]::Min($minHead,[double]$m[6].Value)
+            $minSplit=[math]::Min($minSplit,[double]$m[7].Value)
+            if($side){$leftPeak=[math]::Max($leftPeak,$stroke)}
+            if(!$index -or $Reduced -or $side -ne $off -or $i -ge $count-1){
+                if($lit -or $stroke -gt .001){throw "Unexpected flash or slide on hand $side at $i"}
+            }else{
+                if($lit -and !$lastLit){++$flashes}
+                if($lit -and !$lastLit -and !$fired){throw "Unexpected Duet flash at $i"}
+                if($fired -and (!$lit -or $lastLit)){throw "Missing first-frame flash at $i"}
+                $peak[$index-1]=[math]::Max($peak[$index-1],$stroke)
+                $lastLit=$lit
+            }
+        }
+        if(!$fired){continue}
+        $j=$index-1
+        $alt=[int]($index -gt 2)
+        $button=if($alt){'RMB'}else{'LMB'}
+        if($keys[3*$j].Value -ne "REMOTE input $button down" -or
+           $keys[3*$j+1].Value -ne "$($accepted[$j].Value) alt=$alt left=$off" -or
+           $keys[3*$j+2].Value -ne "REMOTE input $button up" -or $cues[$j].Value -notmatch " alt=$alt " -or
+           $sent[$j].Value -notmatch "style=0 alt=$alt " -or $received[$j].Value -notmatch "type=trace style=0 alt=$alt "){
+            throw "Wrong Duet input or event on shot $index"
+        }
+        $tr=$paths[$j].Groups
+        $m=$hands[2*$i+$off].Groups
+        $actual=[regex]::Matches($client,"REMOTE glint engine=$engine at=([-\d.,]+) dir=([-\d.,]+) length=([\d.]+)")
+        if($actual.Count -ne 1 -or [long]$engine%1000 -ne [int]$tr[1].Value){throw "Missing Duet glint at $i"}
+        $particle=$actual[0].Groups
+        [double[]]$tip=$m[4].Value.Split(',')
+        [double[]]$rootPoint=$tr[4].Value.Split(',')
+        [double[]]$hit=$received[$j].Groups[2].Value.Split(',')[3..5]
+        [double[]]$axis=$particle[2].Value.Split(',')
+        [double[]]$at=$particle[1].Value.Split(',')
+        $errorCm=Get-PeerDistance $tip $rootPoint
+        $bound=1.13*640*$errorCm/([math]::Tan([math]::PI*24/180)*([double]$m[5].Value-$errorCm))
+        $gap=[math]::Max($gap,$errorCm)
+        $maxGapPx=[math]::Max($maxGapPx,$bound)
+        $range=Get-PeerDistance $hit $rootPoint
+        $along=Get-PeerDistance $at $rootPoint
+        if($errorCm -gt .5 -or $bound -gt 4 -or $range -lt 300 -or $along -lt 76.49 -or $along -gt ($range-4.49) -or
+           [math]::Abs([double]$tr[3].Value-($range-81.)) -gt .05 -or [double]$particle[3].Value -le 0 -or
+           [math]::Abs([double]$particle[3].Value-[double]$tr[2].Value) -gt .01){throw "Misplaced Duet trace at $i"}
+        # Each nine-centimetre glint travels from 72 cm beyond the active
+        # lip to the replicated contact, with its center inset at both ends.
+        $begin=foreach($k in 0..2){$rootPoint[$k]+76.5*$axis[$k]}
+        $endPoint=foreach($k in 0..2){$hit[$k]-4.5*$axis[$k]}
+        $center=foreach($k in 0..2){$rootPoint[$k]+$along*$axis[$k]}
+        if((Get-PeerDistance $begin $tr[5].Value.Split(',')) -gt .05 -or
+           (Get-PeerDistance $endPoint $tr[6].Value.Split(',')) -gt .05 -or
+           (Get-PeerDistance $center $at) -gt .05){throw "Duet glint missed original line at $i"}
+    }
+    if((!$Reduced -and ($flashes -ne 4 -or ($peak|Measure-Object -Minimum).Minimum -lt .1)) -or
+       ($Reduced -and $flashes)){throw "Duet missing or stray motion $peak, flashes $flashes"}
+    $summary.muzzleErrorCm=$gap
+    $summary.muzzleGapBoundPx=$maxGapPx
+    $summary.visibleFlashes=$flashes
+    $summary.leftTravelCm=$leftPeak
+    $summary.minHeadDistancePx=$minHead
+    $summary.minSeparationPx=$minSplit
+}
 if($Moving){
     $steps=[regex]::Matches($server,'REMOTE strafe n=(\d+) speed=([\d.]+) offset=([\d.]+)')
     $motion=[regex]::Matches($client,'REMOTE motion f=(\d+) engine=(\d+) offset=([-\d.]+) step=([-\d.]+) tipStep=([\d.]+) depth=([\d.]+) headPx=([\d.]+)')

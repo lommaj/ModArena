@@ -39,6 +39,7 @@ if($VortexGripStudy -and (!$SurfaceArena -or $Modes.Count -ne 1 -or $Modes[0] -n
 }
 $railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $WeaponKey -eq 1
 $loadSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -in 3,8 -and $AlternateHold -and !$Sustain
+$duetSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 1 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
@@ -46,8 +47,8 @@ if($RailCycle){
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1,2,3,5,6,7,8,9
     if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
-       (!$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
-        throw 'SurfaceArena requires five seconds of Sustain for ArenaDM keys 1..9 except 4 or rail key 1, or Circuit key 3 or 8 with AlternateHold alone'
+       (!$duetSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
+        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 except 4 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain (solo) or AlternateHold (pair) for Circuit 1.'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -606,7 +607,7 @@ function Measure-ReelOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$F
     " mode=$mode round=$round travelCm=$([Math]::Round($stroke,3)) signalRGBSum=$([Math]::Round($low,3))..$([Math]::Round($high,3)) recovered"
 }
 
-function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[long]$Clock,[bool]$Rail){
+function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[long]$Clock,[bool]$Rail,[bool]$Duet=$false){
     # The marker is emitted synchronously inside PresentPulse for the camera
     # owner. Pair only its immediate send and local receive, never a bot's.
     $events=@($Lines -cmatch 'REEL ownerRay |PULSE_(SEND|RECV|DROP) ')
@@ -616,7 +617,7 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
     $views=@($Lines -cmatch 'REEL surface f=')
     $n='-?\d+\.\d+'
     $v="$n,$n,$n"
-    $kind=if($Rail){'glacier type=beam'}else{'pulse type=trace'}
+    $kind=if($Rail){'glacier type=beam'}elseif($Duet){'duet type=trace'}else{'pulse type=trace'}
     $alt=[int]$Rail
     $paired=$short=$seen=0
     $maxPx=0.
@@ -624,11 +625,17 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
         if($events[$i] -cnotmatch 'REEL ownerRay '){continue}
         if($seen -ge $Shots.Count -or $Shots[$seen] -cnotmatch 'REEL shot f=(\d+) '){throw 'Unexpected owner ray'}
         $f=[int]$Matches[1];$engine=$Clock+$f
+        if($Duet){
+            if($Shots[$seen] -cnotmatch ' heavy=([01]) valid=1\s*$' -or
+               !$Tips.ContainsKey($f) -or !$Tips.ContainsKey($f+1)){throw "Missing Duet trigger or lip f=$f"}
+            $alt=[int]$Matches[1]
+        }
         if($events[$i] -cnotmatch "REEL ownerRay f=$f engine=$engine\s*$" -or
            $events[$i+1] -cnotmatch "PULSE_SEND style=(\d+) alt=$alt distance=(\d+\.\d+) contact=[01] dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){
             throw "Missing accepted owner ray f=$f"
         }
         $style=$Matches[1];$sent=[double]$Matches[2];$path=$Matches[3]
+        if($Duet -and $style -ne '0'){throw "Wrong Duet pulse style f=$f"}
         if($events[$i+2] -cnotmatch "PULSE_RECV action=$kind style=$style alt=$alt distance=(\d+\.\d+) contact=[01] reduced=0 xyz=$([regex]::Escape($path)) posed=1\s*$" -or
            [math]::Abs([double]$Matches[1]-$sent) -gt .101){
             throw "Wrong local owner ray f=$f"
@@ -995,6 +1002,95 @@ function Measure-ReelVortex([string]$Log,[string]$Life,[int]$Frames){
     " Vortex equipped=$start both2K=$near2 both4K=$near4 angle=$angle exits=$($seen.Count) grips=$($grips.Count) minRotorGapCm=$gap minFixedGapCm=$fixedGap"
 }
 
+function Measure-DuetSurface([string]$Log,[string]$Life,[bool]$Pair){
+    # Assert-FocusedReel already checks the walk, collection, alternation and
+    # slide recovery before the next input. Join the final camera evidence
+    # to the acceptance tick itself, including the independently fired side.
+    $rows=@(Select-String -LiteralPath $Log -Pattern 'REEL (shot |duetView |surface )')
+    $tips=@{}
+    $minClear=1.e6
+    $n='-?\d+\.\d+'
+    $maps='2048,2048,2048,2048'
+    $pose="^engine=(\d+) life=$Life round=(\d+) side=([01]) grip=SK_(\w+)_([RL]) shell=$maps slide=$maps stroke=($n) signal=($n) depth=($n) x=($n) y=($n) flash=($n) gapCm=($n) gapPx=($n) lmb=([01]) rmb=([01]) tip=($n,$n,$n) clear=($n)\s*$"
+    $shots=$i=$pairedViews=0
+    $last=@(-100,-100)
+    $peak=@(0.,0.)
+    $lo=@(1.e6,1.e6)
+    $hi=@(0.,0.)
+    $maxGap=0.
+    $minFlash=1.e6
+    for($f=0;$f -lt 300;++$f){
+        $fired=-1
+        if($i -lt $rows.Count -and $rows[$i].Line -cmatch "REEL shot f=$f "){
+            if(!$Pair -and $f -ne $(if(!$shots){60}else{106+17*($shots-1)})){throw "Unexpected solo Duet shot at $f"}
+            $fired=if($Pair){$shots%2}else{0}
+            $last[$fired]=$f
+            ++$shots
+            ++$i
+        }
+        $lmb=if($Pair){$f -ge 114 -and $f -lt 158 -and ($f-114)%14 -lt 2}
+            else{($f -ge 60 -and $f -lt 96) -or ($f -ge 106 -and $f -lt 261 -and ($f-106)%17 -lt 2)}
+        $rmb=$Pair -and $f -ge 180 -and $f -lt 269
+        $count=0
+        while($i -lt $rows.Count -and $rows[$i].Line -cmatch "REEL duetView f=$f (.*)$"){
+            if($f -lt 30 -or $Matches[1] -cnotmatch $pose){throw "Malformed Duet assembly or missing 2K maps at $f in $Log"}
+            $side=[int]$Matches[3]
+            if($f -eq 30 -and !$count){$clock=[long]$Matches[1]-30; $round=$Matches[2]; $actor=$Matches[4]}
+            if($side -ne $count -or [long]$Matches[1] -ne $clock+$f -or $Matches[2] -ne $round -or
+               $Matches[4] -cne $actor -or $Matches[5] -cne @('R','L')[$side] -or
+               [int]$Matches[14] -ne [int]$lmb -or [int]$Matches[15] -ne [int]$rmb){
+                throw "Wrong Duet hand, time or input at $f in $Log"
+            }
+            $stroke=[double]$Matches[6]; $light=[double]$Matches[7]
+            $depth=[double]$Matches[8]; $x=[double]$Matches[9]; $y=[double]$Matches[10]
+            $flash=[double]$Matches[11]; $cm=[double]$Matches[12]; $gap=[double]$Matches[13]
+            $age=$f-$last[$side]
+            # Samples one tick apart can show both slides moving. Only the
+            # hand that just fired can supply this event's world-space lip.
+            if($age -le 1){$tips.Add($f,[double[]]($Matches[16] -split ','))}
+            $clear=[double]$Matches[17]
+            $minClear=[math]::Min($clear,$minClear)
+            # The solo dots recover from .06 to 2.1 over 240 ms (14.4 ticks).
+            # The two slides pulse separately from 2.1 to 6.0. Duet's RGB sum
+            # is 1.92417 before applying either level.
+            if($clear -lt 8 -or $depth -le 10 -or [math]::Abs($x) -ge 640 -or [math]::Abs($y) -ge 360 -or
+               (($x -lt 0) -ne [bool]$side) -or $cm -lt 0 -or $cm -ge .01 -or $gap -lt 0 -or $gap -ge .5 -or
+               ($age -eq 0 -and ($flash -lt 6 -or $stroke -lt .5)) -or ($age -gt 1 -and $flash -ne 0) -or
+               $stroke -lt 0 -or $stroke -gt 3.001 -or ($age -eq 2 -and $stroke -lt 2.9) -or
+               ($age -gt 12 -and $stroke -gt .001) -or
+               ($Pair -and ($light -lt 4 -or $light -gt 11.6 -or ($age -eq 0 -and $light -lt 11.4) -or
+                 ($age -ge 5 -and $light -gt 5.6) -or ($age -gt 12 -and $light -gt 4.1))) -or
+               (!$Pair -and [math]::Abs($light-(.06+2.04*[math]::Min(1.,$age/14.4))*1.92417) -gt .03)){
+                throw "Wrong Duet cue or bore at $f side=$side in $Log"
+            }
+            if($age -eq 0){$minFlash=[math]::Min($minFlash,$flash)}
+            $maxGap=[math]::Max($maxGap,$gap)
+            $peak[$side]=[math]::Max($peak[$side],$stroke)
+            $lo[$side]=[math]::Min($lo[$side],$light)
+            $hi[$side]=[math]::Max($hi[$side],$light)
+            ++$count
+            ++$i
+        }
+        if($i -ge $rows.Count -or $rows[$i].Line -cnotmatch "REEL surface f=$f "){throw "Missing Duet sample at $f"}
+        if($f -ge 30){
+            if($count -notin 1,2 -or ($count -eq 2 -and (!$Pair -or $f -le 50)) -or
+               ($count -eq 1 -and ($pairedViews -or ($Pair -and $f -ge 96))) -or
+               $rows[$i].Line -cnotmatch " maps=$(4*$count) complete=1 hands=$count "){
+                throw "Missing or extra Duet assembly at $f"
+            }
+            if($count -eq 2){++$pairedViews}
+        }
+        ++$i
+    }
+    if($i -ne $rows.Count -or $shots -ne $(if($Pair){26}else{11})){throw "Incomplete Duet shots or observations in $Log"}
+    for($s=0;$s -le [int]$Pair;++$s){
+        if($peak[$s] -lt 2.9 -or $hi[$s]-$lo[$s] -lt .1){throw "No full slide stroke or signal change for side=$s"}
+    }
+    $lines=Get-Content -LiteralPath $Log
+    $ray=Measure-OwnerRays $lines @($lines -cmatch 'REEL shot ') $tips $clock $false $true
+    " actor=$actor pairedFrames=$pairedViews shots=$shots minFlashPx=$minFlash maxPivotGapPx=$maxGap minClearPx=$minClear $ray"
+}
+
 function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false){
     # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
     $mesh=@('SM_Pulse158','SM_Tide','SM_Nova',$null,'SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
@@ -1004,14 +1100,16 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $circuit=$Playlist -eq 'Circuit'
     $wisp=$circuit -and $Key -eq 8
     $vault=$circuit -and $Key -eq 3
+    $duet=$circuit -and $Key -eq 1
     if($circuit){
-        if((!$vault -and !$wisp) -or $Cycle){throw 'Expected Vault or Wisp alternate hold for Circuit surface evidence'}
-        $mesh=if($wisp){'SM_Wisp158'}else{'SM_Vault158'}
+        if((!$vault -and !$wisp -and !$duet) -or $Cycle){throw 'Expected Duet, Vault or Wisp for Circuit surface evidence'}
+        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}else{'SM_Vault158'}
+        if($duet){$hands='[12]'}
     }
     $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -1054,7 +1152,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         }
         # Only Tide and Nova still bind the legacy collection of small maps.
         $maps=[int]$Matches[1]
-        if($maps -lt 4 -or ($maps -ne 4 -and ($circuit -or $Key -notin 2,3))){
+        if($maps -lt 4 -or ($maps -ne 4 -and !($duet -and $maps -eq 8) -and ($circuit -or $Key -notin 2,3))){
             throw "Unexpected $mesh texture count $maps at surface frame $next in $Log"
         }
         $direct+=[int]$Matches[2]
@@ -1082,7 +1180,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     }
     if($next -ne $frames -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
     if($direct -ne ($samples*[int]($Arena -eq 'Spillway'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
-    if($circuit){
+    if($circuit -and !$duet){
         # The hold verifier credits each input, ammo debit and pre-tick display.
         # Pair its next-tick read with the actual rendered meter and collar.
         $model=if($wisp){'wisp'}else{'vault'}
@@ -1138,7 +1236,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         if($wisp -and ($steps -ne 9 -or $cells)){throw "Incomplete Wisp drum or meter reset in $Log"}
     }
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
-    $optics=if($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
+    $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
+        elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
         elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
     if($OwnerOptics){$optics+=Measure-OwnerOptics $Log $Playlist $life $frames}
     "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"
@@ -1336,6 +1435,7 @@ foreach($mode in $Modes){
     if($VortexGripStudy){$argv+='-VortexGripStudy'}
     if($OwnerGripStudy){$argv+='-OwnerGripStudy'}
     if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
+    if($duetSurface){$argv+='-ReelDuetSurface','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}
     if($Knife){$argv+='-ReelKnife'}

@@ -1,5 +1,7 @@
 #if WITH_EDITOR
 #include "Core/ArenaGameState.h"
+#include "Core/ArenaGameMode.h"
+#include "ArenaGripPose.h"
 #include "Core/ArenaPlayerState.h"
 #include "Core/ArenaRunner.h"
 #include "ArenaCatalog.h"
@@ -27,8 +29,7 @@
 #include "UObject/UnrealType.h"
 
 // Two separate game processes. The host supplies input and the joining peer
-// films its own copy of the host. Only the optional launcher pickup stages
-// the host on a pad and returns it to its start, before the camera is armed.
+// films its own copy of the host. Pickup staging happens before filming.
 namespace ArenaRemoteReel
 {
 struct FTake
@@ -46,6 +47,7 @@ struct FTake
     double Start=0.,ReadyAt=0.,Launch=FPlatformTime::Seconds();
     bool Host=false,Reduced=false,Done=false,Voted=false,Selected=false,Pressed=false,Released=false;
     bool Vault=false,Wisp=false,Vortex=false,Collecting=false,Charging=false,PrimeSeen=false,FullSeen=false;
+    bool Duet=false,Paired=false;
     FVector Home;
     double LastAngle=0.;
     int32 LoadPeak=0,Settled=0;
@@ -122,6 +124,65 @@ struct FTake
         Hero.ForceNetUpdate();
         Collecting=false;
         ReadyAt=S.GetWorld()->GetTimeSeconds()+.55;
+    }
+
+    // The guest's real death creates the pickup. Stage the host at the empty
+    // drop for a normal overlap tick, then return home before arming either
+    // camera. No inventory grant, input cue, or synthetic projectile.
+    void Pair(AArenaState& S,AArenaRunner& Hero,AArenaRunner& Guest,UArenaGear& Gear)
+    {
+        if(!Collecting){
+            auto* Mode=S.GetWorld()->GetAuthGameMode<AArenaMode>();
+            if(!Mode || Gear.IsDualWielding() || !S.DroppedEnforcers.IsEmpty() ||
+               Hero.Health<=0 || Guest.Health<=0 || Guest.Frozen || Hero.Frozen ||
+               !Guest.GetVelocity().IsNearlyZero(1.) || !Hero.GetVelocity().IsNearlyZero(1.)) return;
+            Home=Hero.GetActorLocation();
+            const FVector At=Guest.GetActorLocation();
+            if(FVector::Dist(Home,At)<160.) return Stop(TEXT("spawn overlap"));
+            Mode->HurtPlayer(&Guest,100);
+            if(Guest.Health>0 || S.DroppedEnforcers.Num()!=1 ||
+               !FVector(S.DroppedEnforcers[0]).Equals(At-FVector(0,0,70),1.))
+                return Stop(TEXT("missing Duet death drop"));
+            UE_LOG(LogTemp,Display,TEXT("REMOTE duetDrop owner=%d victim=%d dual=0 drops=1"),
+                Hero.Scorecard()->GetPlayerId(),Guest.Scorecard()->GetPlayerId());
+            Hero.SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
+            Collecting=true;
+            return;
+        }
+        if(!Gear.IsDualWielding()) return;
+        if(!S.DroppedEnforcers.IsEmpty() || Guest.Health>0) return Stop(TEXT("Duet pickup"));
+        Hero.SetActorLocation(Home,false,nullptr,ETeleportType::TeleportPhysics);
+        Hero.ForceNetUpdate();
+        Paired=true;
+        Collecting=false;
+        UE_LOG(LogTemp,Display,TEXT("REMOTE duetPickup owner=%d dual=1 drops=0"),Hero.Scorecard()->GetPlayerId());
+    }
+
+    void FirePair(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
+    {
+        if(!Gear.IsDualWielding()) return Stop(TEXT("lost pair"));
+        const bool Alt=Accepted>=2;
+        const FKey Button=Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+        if(Hero.LastAccepted!=Deadline){
+            if(!Pressed || Released || Hero.LastAccepted<Deadline) return Stop(TEXT("unexpected Duet shot"));
+            Deadline=Hero.LastAccepted;
+            ++Accepted;
+            if(!Gear.HasCommittedDuetShot() || Gear.CommittedDuetLeft()!=(Accepted%2==0))
+                return Stop(TEXT("wrong committed Duet side"));
+            UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=0 deadline=%.6f alt=%d left=%d"),
+                Accepted,Id,Life,Deadline,int32(Alt),int32(Gear.CommittedDuetLeft()));
+            Key(PC,Button,false);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),Alt?TEXT("RMB"):TEXT("LMB"));
+            Pressed=false;
+            Released=Accepted==Goal;
+        }else if(!Pressed && !Released && Seen(TEXT("fire")) &&
+                 Hero.GetWorld()->GetTimeSeconds()>Deadline+.30){
+            // Deliberately let each slide return so the idle hand can be
+            // audited independently. The owner reel covers a held burst.
+            Key(PC,Button,true);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),Alt?TEXT("RMB"):TEXT("LMB"));
+            Pressed=true;
+        }
     }
 
     void FireCircuit(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
@@ -214,7 +275,7 @@ struct FTake
         }
         if(!S->bFromLobby || !S->bHumansOnly || S->Warmup>0 || Me->bMenu || Me->bFrontFocus ||
            !S->Playlist.Len()) return;
-        if((Launcher() || Moving) && !Host && Camera.IsValid()){
+        if((Launcher() || Moving || Duet) && !Host && Camera.IsValid()){
             if(PC->GetViewTarget()!=Camera.Get()) return Stop(TEXT("lost side camera"));
         }else if(PC->GetViewTarget()!=Me) return;
         if(S->Playlist!="DM" && S->Playlist!="INSTAGIB" && S->Playlist!="INSTAFREEZE")
@@ -227,6 +288,12 @@ struct FTake
         auto* Guest=Host?Peer:Me;
         auto* Gear=Hero->FindComponentByClass<UArenaGear>();
         if(!Gear || !Hero->Eyes || !Hero->Wounds.Life) return;
+        if(Duet){
+            if(Launcher() || S->Playlist!="DM" || S->Layout!="Foundry" || !ArenaCatalog::IsCircuit(S))
+                return Stop(TEXT("wrong Duet match"));
+            if(Host && !Paired) return Pair(*S,*Hero,*Guest,*Gear);
+            if(Id==INDEX_NONE && (!Gear->IsDualWielding() || !Gear->HeldDuetLeft())) return;
+        }
         if(Id==INDEX_NONE){
             if(Hero->Health<=0 || Guest->Health<=0 || Hero->Frozen || Guest->Frozen) return;
             // The pad mask first becomes live in GearPool's component tick
@@ -237,7 +304,7 @@ struct FTake
             Life=Hero->Wounds.Life;
             if(!Host && !Seen(TEXT("aim"))){ Id=INDEX_NONE; return; }
             Shooter=Hero; Other=Guest; Health=Guest->Health;
-            Goal=Circuit()?2:S->Playlist=="DM"?3:1;
+            Goal=Duet?4:Circuit()?2:S->Playlist=="DM"?3:1;
             Deadline=Hero->LastAccepted;
             ReadyAt=W->GetTimeSeconds()+.55;
             InitialSequence=Gear->ShotSequence();
@@ -276,6 +343,7 @@ struct FTake
             if(!Mark(TEXT("aim"))) return Stop(TEXT("aim signal"));
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
+        if(Duet) return FirePair(*PC,*Hero,*Gear);
         if(Circuit()) return FireCircuit(*PC,*Hero,*Gear);
         if(Hero->LastAccepted!=Deadline){
             if(!Pressed || Released) return Stop(TEXT("unexpected shot"));
@@ -489,6 +557,28 @@ struct FTake
             Action->GetComponentTransform().TransformPosition(Moving?
                 Stock->GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation():ArenaView::Muzzle(Item.Form)):
             Stock->GetSocketLocation(TEXT("Muzzle"));
+        const auto* Left=Duet?Gear.HeldDuetLeft():nullptr;
+        const UStaticMeshComponent *Twin=nullptr,*Slide=nullptr;
+        FVector LeftTip=FVector::ZeroVector,LeftHand=FVector::ZeroVector;
+        if(Duet){
+            if(Item.Form!=ArenaCatalog::EForm::Duet || !Gear.IsDualWielding() || !Visible(Left) ||
+               Left->GetAttachParent()!=Rig || Left->GetAttachSocketName()!=TEXT("hand_l") ||
+               Socket!=TEXT("hand_r") || !ArenaMechanismProof::Complete(Left) ||
+               Rig->bHiddenInGame || Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))))
+                return Stop(TEXT("missing remote Duet hands"));
+            for(const USceneComponent* Child:Left->GetAttachChildren()){
+                const auto* Mesh=Cast<UStaticMeshComponent>(Child);
+                if(!Mesh) continue;
+                if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))) Twin=Mesh;
+                if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) Slide=Mesh;
+            }
+            if(!Visible(Twin) || !Visible(Slide) || Twin->GetStaticMesh()!=Stock->GetStaticMesh() ||
+               Slide->GetStaticMesh()!=Action->GetStaticMesh() || !Twin->DoesSocketExist(TEXT("Muzzle")) ||
+               Stock->bHiddenInGame || Twin->bHiddenInGame || Mount->bHiddenInGame || Left->bHiddenInGame)
+                return Stop(TEXT("missing paired Duet geometry"));
+            LeftTip=Twin->GetSocketLocation(TEXT("Muzzle"));
+            LeftHand=Rig->GetBoneLocation(TEXT("hand_l"));
+        }
         const FVector Center=Stock->Bounds.Origin;
         // Vortex has a rocket jet but no separate translucent flash card.
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
@@ -525,7 +615,16 @@ struct FTake
         double Span=0.;
         auto Clear=[&](){
             Span=(Pixel(Tip)-Pixel(Grip)).Size();
-            if(!FMath::IsFinite(Span) || Span<170.) return false;
+            if(!FMath::IsFinite(Span) || Span<(Duet?100.:170.)) return false;
+            if(Duet){
+                if((Pixel(LeftTip)-Pixel(LeftHand)).Size()<100. || (Pixel(Tip)-Pixel(LeftTip)).Size()<90. ||
+                   (Pixel(Head)-Pixel(Tip)).Size()<140. || (Pixel(Head)-Pixel(LeftTip)).Size()<140.) return false;
+                for(const FVector& P:{LeftHand,LeftTip,Twin->Bounds.Origin,Slide->Bounds.Origin}){
+                    const FVector2D UV=Pixel(P);
+                    if(UV.X<48 || UV.X>Width-48 || UV.Y<64 || UV.Y>Height-64 ||
+                       World.LineTraceTestByChannel(Eye,P,ECC_Visibility,Query)) return false;
+                }
+            }
             for(const FVector& P:{Head,Grip,Tip,Center,Action->Bounds.Origin}){
                 const FVector2D UV=Pixel(P);
                 if(UV.X<48 || UV.X>Width-48 || UV.Y<64 || UV.Y>Height-64 ||
@@ -538,6 +637,16 @@ struct FTake
             Look=Launcher()?FMath::Lerp(Head,Tip,.80):FMath::Lerp(Head,Center,.6)-FVector::UpVector*4.;
             const FVector Forward=Hero.GetActorForwardVector().GetSafeNormal2D();
             auto Select=[&](){
+                if(Duet){
+                    Look=FMath::Lerp(Head,(LeftTip+Tip)*.5,.55);
+                    // Elevated three-quarter angle keeps the two hands apart.
+                    for(double Angle:{-52.,52.,-43.,43.,-61.,61.})
+                        for(double Range:{265.,305.,235.,340.}){
+                            Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*Range+FVector::UpVector*83.;
+                            if(Clear()) return true;
+                        }
+                    return false;
+                }
                 if(Moving){
                     ObserverStart=Guest->GetActorLocation();
                     Stride=Forward.RotateAngleAxis(-90.,FVector::UpVector);
@@ -563,13 +672,13 @@ struct FTake
             Lens->PostProcessSettings=Guest->Eyes->PostProcessSettings;
             Lens->PostProcessBlendWeight=Guest->Eyes->PostProcessBlendWeight;
             // FLaunchFrame queries the first local player, not the render target.
-            if(Launcher() || Moving) W->GetFirstPlayerController()->SetViewTarget(Cam);
+            if(Launcher() || Moving || Duet) W->GetFirstPlayerController()->SetViewTarget(Cam);
         }
         const auto& PP=Lens->PostProcessSettings;
         if(!Clear() || (PP.bOverride_AutoExposureMethod && PP.AutoExposureMethod==EAutoExposureMethod::AEM_Manual))
             return Stop(TEXT("framing or exposure"));
         ArenaReelTextures::StreamingView(W,Eye,Width,Lens->FOVAngle);
-        if(Launcher()){
+        if(Launcher() || Duet){
             const FString IdSuffix=Stock->GetStaticMesh()->GetName().RightChop(3);
             const int32 BodyWidth=ArenaReelTextures::Resident(*Stock,IdSuffix);
             const int32 RotorWidth=ArenaReelTextures::Resident(*Action,IdSuffix);
@@ -582,6 +691,49 @@ struct FTake
             UE_LOG(LogTemp,Display,TEXT("REMOTE atlas f=%d body=%d rotor=%d"),Frame,BodyWidth,RotorWidth);
             if(!BodyWidth || !RotorWidth) return Stop(TEXT("incomplete remote atlas"));
             if(!Frame) Start=W->GetTimeSeconds();
+        }
+        if(Duet){
+            const auto* Viewer=W->GetFirstPlayerController();
+            if(!Viewer || Viewer->GetViewTarget()!=Cam || !Lens->GetComponentLocation().Equals(Eye,.01) ||
+               !Lens->GetForwardVector().Equals((Look-Eye).GetSafeNormal(),.001)) return Stop(TEXT("lost Duet observer"));
+            // Sample each visible assembly independently of the action's
+            // selected hand, including the rendered triangles of its flash.
+            auto Gun=[&](const UProceduralMeshComponent* Root,const UStaticMeshComponent* Body,
+                         const UStaticMeshComponent* Crown,FVector Lip,bool Offhand){
+                const int32 Section=Root->GetNumSections()-1;
+                if(Section<0 || (!Offhand && Section!=Gear.RemoteFlashSection())) return false;
+                const auto* Card=const_cast<UProceduralMeshComponent*>(Root)->GetProcMeshSection(Section);
+                if(!Card || Card->ProcVertexBuffer.Num()!=12 || !Root->GetMaterial(Section)) return false;
+                const FTransform& Space=Root->GetComponentTransform();
+                if(!Space.TransformPosition(FVector(23.5,0.,1.61)).Equals(Lip,.01)) return false;
+                const FVector Palm=Rig->GetSocketTransform(Root->GetAttachSocketName()).TransformPosition(
+                    Offhand?ArenaGripPose::SupportPalmLocalOffset():ArenaGripPose::HandPalmLocalOffset());
+                const double Seat=FVector::Distance(Palm,Body->GetComponentTransform().TransformPosition(FVector(0,0,-6.5)));
+                double Near=1.e6,Far=-1.e6;
+                FVector Sum=FVector::ZeroVector;
+                for(const auto& Vertex:Card->ProcVertexBuffer){
+                    const FVector Delta=Vertex.Position-FVector(23.5,0,1.61);
+                    Near=FMath::Min(Near,Delta.X);
+                    Far=FMath::Max(Far,Delta.X);
+                    Sum+=FVector(0,Delta.Y,Delta.Z);
+                }
+                // GunFlashScale=.95 and the two cards extend -.70 / +5.60
+                // from a .22 cm inset in local, unscaled mount coordinates.
+                if(FMath::Abs(Near+.445)>.01 || FMath::Abs(Far-5.54)>.01 || Sum.Size()/12.>.01 || Seat>.05)
+                    return false;
+                const FVector Move=Crown->GetRelativeLocation();
+                if(!Move.Equals(FVector(Move.X,0.,0.),.001) || Move.X>0.001 || Move.X< -3.001) return false;
+                const int32 Atlas=FMath::Min(ArenaReelTextures::Resident(*Body,TEXT("Duet158")),
+                    ArenaReelTextures::Resident(*Crown,TEXT("Duet158")));
+                UE_LOG(LogTemp,Display,TEXT("REMOTE duet f=%d engine=%llu hand=%s tip=%.5f,%.5f,%.5f depth=%.3f headPx=%.3f separationPx=%.3f seat=%.4f atlas=%d flash=%d slide=%.5f lastLeft=%d"),
+                    Frame,uint64(GFrameCounter),*Root->GetAttachSocketName().ToString(),Lip.X,Lip.Y,Lip.Z,
+                    FVector::DotProduct(Lip-Eye,(Look-Eye).GetSafeNormal()),(Pixel(Lip)-Pixel(Head)).Size(),
+                    (Pixel(Tip)-Pixel(LeftTip)).Size(),Seat,Atlas,int32(Card->bSectionVisible),-Move.X,int32(Gear.LastDuetLeft()));
+                return Atlas>=1024;
+            };
+            if(!Gun(Mount,Stock,Action,Tip,false) || !Gun(Left,Twin,Slide,LeftTip,true))
+                return Stop(TEXT("Duet pose, atlas or flash geometry"));
+            RecordGlint(*S);
         }
         UTextureRenderTarget2D* RT=Lens->TextureTarget;
         if(!RT) return Stop(TEXT("target"));
@@ -667,6 +819,8 @@ struct FTake
         if(Film->IsError()) return Stop(TEXT("output full"));
         const FVector2D TipPx=Pixel(Tip),GripPx=Pixel(Grip);
         Accepted=int32(Gear.ShotSequence()-InitialSequence);
+        if(Duet && (Accepted>Goal || Gear.LastDuetLeft()!=(Accepted>0 && Accepted%2==0)))
+            return Stop(TEXT("wrong remote Duet side"));
         if(Vault && (Item.Form!=ArenaCatalog::EForm::Vault || !CheckVault(Gear,*Action,Signal)))
             return Stop(TEXT("invalid Vault meter or index"));
         if(Wisp && (Item.Form!=ArenaCatalog::EForm::Wisp || !CheckWisp(Gear,*Action,Signal)))
@@ -679,6 +833,14 @@ struct FTake
             Signal.R,Signal.G,Signal.B,Eye.X,Eye.Y,Eye.Z,Look.X,Look.Y,Look.Z,Span,
             Tip.X,Tip.Y,Tip.Z,TipPx.X,TipPx.Y,GripPx.X,GripPx.Y,uint32(Accepted),Gear.RemoteFlashTime(),int32(Reduced),uint64(GFrameCounter));
         if(++Frame==30 && !Mark(TEXT("fire"))) return Stop(TEXT("trigger signal"));
+        if(Duet){
+            if(Accepted==Goal && Action->GetRelativeLocation().IsNearlyZero(.001) &&
+               Slide->GetRelativeLocation().IsNearlyZero(.001) && Gear.RemoteFlashTime()<=0.) ++Settled;
+            else Settled=0;
+            if(Frame>=120 && Settled>=15) return Stop(TEXT("complete"));
+            if(Frame>=360) Stop(TEXT("missing Duet shots or recovery"));
+            return;
+        }
         if(Vortex){
             if(Settled>=15 && Frame>=120) return Stop(TEXT("complete"));
             if(Frame>=480) Stop(TEXT("missing Vortex recovery"));
@@ -709,6 +871,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Vault=FParse::Param(Args,TEXT("RemoteVault"));
     Take.Wisp=FParse::Param(Args,TEXT("RemoteWisp"));
     Take.Vortex=FParse::Param(Args,TEXT("RemoteVortex"));
+    Take.Duet=FParse::Param(Args,TEXT("RemoteDuet"));
     Take.Moving=FParse::Param(Args,TEXT("RemoteMoving"));
     Take.Pre=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Take,&FTake::Direct);
     Take.Post=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Take,&FTake::Capture);

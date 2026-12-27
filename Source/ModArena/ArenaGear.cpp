@@ -351,6 +351,38 @@ void UArenaGear::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
     DOREPLIFETIME_CONDITION(UArenaGear,LoadState,COND_SkipOwner);
 }
 
+void UArenaGear::SyncEquipped(bool ResetDuet)
+{
+    if(ResetDuet || Equipped!=Inventory.Selected){
+        bHasCommittedDuetShot=bCommittedDuetLeft=false;
+        Inventory.bDuetFlip=false;
+    }
+    Equipped=Inventory.Selected;
+}
+
+void UArenaGear::PredictDuetShot()
+{
+    if(IsDualWielding() && DisplaySlot()==CircuitPlay::Duet){
+        bDuetAttemptOdd=!bDuetAttemptOdd;
+        PredictedDuetLeft=bDuetAttemptOdd==Local.bDuetFlip;
+    }
+}
+
+void UArenaGear::ReconcileDuet(bool AttemptOdd)
+{
+    if(!Inventory.bDualDuet || Equipped!=CircuitPlay::Duet) return;
+    // An odd number of accepted shots ends on the right. Owner-only
+    // inventory carries the difference, even with newer requests in flight.
+    Inventory.bDuetFlip=AttemptOdd!=(bHasCommittedDuetShot && !bCommittedDuetLeft);
+}
+
+void UArenaGear::CommitDuetShot()
+{
+    // PlayCore has validated the cast. Start every paired equip on the right.
+    bCommittedDuetLeft=Inventory.bDualDuet && bHasCommittedDuetShot && !bCommittedDuetLeft;
+    bHasCommittedDuetShot=Inventory.bDualDuet;
+}
+
 bool UArenaGear::GrantDualDuet()
 {
     auto* Hero=Cast<AArenaRunner>(GetOwner());
@@ -358,6 +390,7 @@ bool UArenaGear::GrantDualDuet()
     Inventory.bDualDuet=true;
     Inventory.Charge[CircuitPlay::Duet]=uint8(FMath::Min<int32>(99,Inventory.Charge[CircuitPlay::Duet]+20));
     bDualWield=true;
+    bHasCommittedDuetShot=bCommittedDuetLeft=false;
     ReceiveInventory();
     Hero->ForceNetUpdate();
     return true;
@@ -383,13 +416,18 @@ void UArenaGear::ResetFor(AArenaRunner* Hero)
         Gear->Inventory.Armor=100;
         Gear->Inventory.Selected=5; // Rocket Launcher ready on spawn
     }
-    Gear->Equipped=Gear->Inventory.Selected;
+    Gear->SyncEquipped(true);
     Gear->ReceiveInventory();
     Hero->ForceNetUpdate();
 }
 
 void UArenaGear::ReceiveInventory()
 {
+    if(Local.Life!=Inventory.Life || (RequestId==Inventory.Ack &&
+       (Local.bDualDuet!=Inventory.bDualDuet || Local.Selected!=Inventory.Selected))){
+        PredictedDuetLeft.Reset();
+        bDuetAttemptOdd=false;
+    }
     if(Local.Life!=Inventory.Life){
         RequestId=Inventory.Ack;
         LoadState=0;
@@ -490,7 +528,7 @@ void UArenaGear::SelectForBot(double Distance)
        !ArenaGear::Eligible(Hero,GetWorld()->GetGameState<AArenaState>())) return;
     const uint8 Pick=ArenaGear::PickForBot(Inventory,Distance,ArenaCatalog::IsCircuit(GetWorld()->GetGameState<AArenaState>()));
     if(ArenaGear::Choose(Inventory,Pick)){
-        Equipped=Inventory.Selected;
+        SyncEquipped();
         ReceiveInventory();
         Hero->ForceNetUpdate();
     }
@@ -504,7 +542,7 @@ bool UArenaGear::SelectBotSlot(uint8 Slot)
     if(!ArenaGear::Eligible(Hero,S) || !ArenaGear::SlotAllowed(S,Slot) || Charges(Slot)==0) return false;
     if(Equipped==Slot) return true;
     if(!ArenaGear::Choose(Inventory,Slot)) return false;
-    Equipped=Inventory.Selected;
+    SyncEquipped();
     ReceiveInventory();
     Hero->ForceNetUpdate();
     return true;
@@ -606,7 +644,7 @@ bool UArenaGear::Commit(AArenaRunner* Hero,bool Alternate)
     if(!Circuit && !ArenaCatalog::Base[Slot].MaxCharge) return true;
     if(Circuit && !ArenaCatalog::Circuit[Slot].MaxCharge) return true;
     const bool Charged=ArenaGear::Spend(Bag,Circuit,Alternate);
-    Gear->Equipped=Bag.Selected;
+    Gear->SyncEquipped();
     Gear->ReceiveInventory();
     Hero->ForceNetUpdate();
     return Charged;
@@ -619,7 +657,7 @@ bool UArenaGear::SpendCharges(uint8 Slot,uint8 Count)
     if(!Hero || !Hero->HasAuthority() || Slot>=ArenaGear::SlotCount(ArenaCatalog::IsCircuit(S)) || Count==0) return false;
     if(Inventory.Selected!=Slot || !(Inventory.Owned&(1<<Slot)) || Inventory.Charge[Slot]<Count) return false;
     Inventory.Charge[Slot]-=Count;
-    Equipped=Inventory.Selected;
+    SyncEquipped();
     ReceiveInventory();
     Hero->ForceNetUpdate();
     return true;
@@ -724,7 +762,7 @@ void UArenaGear::ServerSelect_Implementation(uint8 Slot,uint32 Life,uint32 Reque
     if(S && ArenaGear::SlotAllowed(S,Slot) && ArenaGear::Eligible(Hero,S))
         ArenaGear::Choose(Inventory,Slot);
     Inventory.Ack=Request;
-    Equipped=Inventory.Selected;
+    SyncEquipped();
     if(Equipped!=((LoadState&WispBit)?CircuitPlay::Wisp:CircuitPlay::Vault)) LoadState=0;
     if(Hero && Hero->IsLocallyControlled()) ReceiveInventory();
     GetOwner()->ForceNetUpdate();
@@ -764,7 +802,11 @@ void UArenaGear::TickComponent(float Dt,ELevelTick Type,FActorComponentTickFunct
     else if(!bOffhandGrapple && Key(EKeys::Q)) Slot=Local.Previous;
     else if(Key(EKeys::MouseScrollUp)) Slot=ArenaGear::Cycle(Local,1);
     else if(Key(EKeys::MouseScrollDown)) Slot=ArenaGear::Cycle(Local,-1);
-    if(S && ArenaGear::SlotAllowed(S,Slot) && ArenaGear::Choose(Local,Slot)) ServerSelect(Slot,Local.Life,++RequestId);
+    if(S && ArenaGear::SlotAllowed(S,Slot) && ArenaGear::Choose(Local,Slot)){
+        PredictedDuetLeft.Reset();
+        bDuetAttemptOdd=Local.bDuetFlip=false;
+        ServerSelect(Slot,Local.Life,++RequestId);
+    }
 }
 
 bool UArenaGear::Draw(AArenaHUD* HUD,AArenaRunner* Hero,const AArenaState* State)

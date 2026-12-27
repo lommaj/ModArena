@@ -110,7 +110,7 @@ public:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Frost;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
     // Optional owner feedback correlation only. Never used to authorize a shot.
-    UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy,int32 ToolRequest=0);
+    UFUNCTION(Server,Reliable) void ServerPulse(bool Heavy,int32 ToolRequest=0,bool bDuetAttemptOdd=false);
     UFUNCTION(Server,Reliable) void ServerCircuitVolley(uint8 WeaponSlot,bool bTight,uint8 Count);
     CircuitPlay::FTriggerState CircuitTrigger;
     AArenaPlayer* Scorecard() const { return GetPlayerState<AArenaPlayer>(); }
@@ -174,7 +174,7 @@ public:
     int32 ResultsRow=0, ResultsPage=0;
     bool bResultsFocus=false;
     bool ResultsInput(APlayerController* PC,const AArenaState* State);
-    const UStaticMeshComponent* FiringCollector(uint8 FormId) const;
+    const UStaticMeshComponent* FiringCollector(uint8 FormId,TOptional<bool> DuetLeft={}) const;
     void UpdateViewModel(const AArenaState* State,float Dt);
     TSharedPtr<struct FArenaViewModel> ViewModel;
     void CheckRoomClient(float Dt,AArenaState* S);

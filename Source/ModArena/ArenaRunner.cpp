@@ -532,8 +532,14 @@ void AArenaRunner::ServerDetonateGuided_Implementation()
         Mode->DetonateGuidedMissile(this);
 }
 
-void AArenaRunner::ServerPulse_Implementation(bool Heavy,int32 ToolRequest)
+void AArenaRunner::ServerPulse_Implementation(bool Heavy,int32 ToolRequest,bool bDuetAttemptOdd)
 {
+    // Reliable requests can arrive together. Return the parity adjustment
+    // even if the cooldown rejects this one. Never use it to validate a shot.
+    ON_SCOPE_EXIT {
+        if(!IsLocallyControlled())
+            if(auto* Gear=FindComponentByClass<UArenaGear>()) Gear->ReconcileDuet(bDuetAttemptOdd);
+    };
     auto* Mode=GetWorld()->GetAuthGameMode<AArenaMode>();
     float Now=GetWorld()->GetTimeSeconds();
     if(!Mode || Now<LastAccepted || Health<=0) return;
@@ -1599,6 +1605,7 @@ void AArenaRunner::Tick(float Dt)
         LocalPulsePeriod=UArenaGear::Delay(this,Heavy);
         NextPulse=ArenaCadence::Restart(LocalPulsePeriod,NextPulse,Dt,SameHold);
         if(GetNetMode()==NM_Client){
+            if(CircuitGear && !Utility) CircuitGear->PredictDuetShot();
             if(CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Vault && CircuitGear->Charges(CircuitPlay::Vault)>0)
                 CircuitGear->ShowLoadRelease(CircuitPlay::Vault,1);
             if(CircuitGear && CircuitGear->DisplaySlot()==CircuitPlay::Wisp && Heavy){
@@ -1610,7 +1617,7 @@ void AArenaRunner::Tick(float Dt)
         }
         if(Salt && !Blade && !Heavy && !HasAuthority())
             Salt->Spray.Fire(View.Vector(),GetWorld()->GetTimeSeconds(),Salt->Kit,State->Flow.Serial);
-        ServerPulse(Heavy,ToolRequest);
+        ServerPulse(Heavy,ToolRequest,CircuitGear && CircuitGear->DuetAttemptOdd());
     }
 }
 

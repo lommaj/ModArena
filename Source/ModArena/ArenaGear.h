@@ -37,6 +37,7 @@ struct FArenaGearState
     UPROPERTY() uint8 Previous=0;
     UPROPERTY() uint8 Armor=0;
     UPROPERTY() bool bDualDuet=false;
+    UPROPERTY() bool bDuetFlip=false;
 };
 
 namespace ArenaGear
@@ -83,6 +84,9 @@ public:
     const UProceduralMeshComponent* HeldFor(uint8 Form) const { return Worn==Form?Attachment.Get():nullptr; }
     const UProceduralMeshComponent* HeldDuetLeft() const { return DuetLeft.Get(); }
     bool LastDuetLeft() const { return bLastDuetLeft && DuetLeft.IsValid() && IsDualWielding(); }
+    // Authority only. A cosmetic attachment or dropped cue cannot change this bank.
+    bool HasCommittedDuetShot() const { return bHasCommittedDuetShot; }
+    bool CommittedDuetLeft() const { return bCommittedDuetLeft; }
     float RemoteFlashTime() const { return LastDuetLeft()?DuetFlash.Remaining:HeldFlash.Remaining; }
 #if WITH_EDITOR
     int32 RemoteFlashSection() const { return HeldFlash.Section; }
@@ -96,6 +100,11 @@ public:
     uint8 ConfirmedSlot() const {return Equipped;}
     bool IsDualWielding() const {return bDualWield || Local.bDualDuet;}
     bool GrantDualDuet();
+    // Prediction belongs to the equip, even while F7 hides the camera rig.
+    void PredictDuetShot();
+    bool DuetAttemptOdd() const { return bDuetAttemptOdd; }
+    void ReconcileDuet(bool AttemptOdd);
+    TOptional<bool> PredictedDuetSide() const { return PredictedDuetLeft; }
     ArenaView::FLoadCue LoadCue() const;
     void PublishCircuitHold(uint8 Slot,uint8 Count);
     void ShowLoadRelease(uint8 Slot,uint8 Count,bool Grenades=false);
@@ -104,6 +113,7 @@ public:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 private:
     friend class UArenaGearPool;
+    friend class AArenaMode;
     friend class FArenaPulseFireTest;
     friend class FArenaPulseCycleTest;
     friend class FArenaFluxCueTest;
@@ -132,7 +142,12 @@ private:
     TWeakObjectPtr<UProceduralMeshComponent> DuetLeft;
     ArenaView::FMechanism DuetAction;
     FArenaHeldFlash DuetFlash;
-    bool bLastDuetLeft=false, bNextDuetLeft=false;
+    bool bLastDuetLeft=false;
+    TOptional<bool> PredictedDuetLeft;
+    bool bDuetAttemptOdd=false;
+    bool bHasCommittedDuetShot=false, bCommittedDuetLeft=false;
+    void CommitDuetShot();
+    void SyncEquipped(bool ResetDuet=false);
     void RemoveDuetLeft();
     uint8 Worn=255;
     FArenaHeldFlash HeldFlash;
@@ -167,6 +182,7 @@ struct FArenaActionCue
     UPROPERTY() uint8 Slot=0;
     UPROPERTY() bool Alternate=false;
     UPROPERTY() bool bSwiftRight=false;
+    UPROPERTY() bool bDuetLeft=false;
 };
 
 UENUM()
@@ -187,6 +203,7 @@ struct FArenaPulseEvent
     UPROPERTY() uint8 Style=0;
     UPROPERTY() bool Burst=false;
     UPROPERTY() bool Bounce=false;
+    UPROPERTY() bool bDuetLeft=false;
     UPROPERTY() EArenaImpactSurface Surface=EArenaImpactSurface::Unknown;
 };
 
@@ -203,7 +220,7 @@ public:
 #endif
     bool BotDetour(ACharacter* Pawn,FVector& Goal,float Dt,FArenaBotSupply& Trip,
                    const FArenaGearState* DuelBag=nullptr,const AActor* Rig=nullptr) const;
-    void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false);
+    void PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false,bool bDuetLeft=false);
     void PredictLocalAction(const AArenaRunner* Hero,bool Alternate);
     void PlayFootstep(FVector At,bool Local,uint8 Surface,float Intensity=1.f);
     void PlayReload(ArenaTimbre::EReload Cue,float Volume);
@@ -245,7 +262,7 @@ private:
     bool Active=false;
     UFUNCTION(NetMulticast,Unreliable) void HearActions(const TArray<FArenaActionCue>& Cues);
     static void StockImpulse(const AArenaState* State,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight);
-    void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false);
+    void HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false,bool bDuetLeft=false);
     void FlushActionAudio(bool Stop);
     TArray<FArenaActionCue> PendingActions;
     int32 PredictedOwnerAudio=0;
@@ -260,7 +277,7 @@ private:
     int32 FootstepWaveCursor=0;
     class USoundWaveProcedural* AcquirePooledWave(TArray<TObjectPtr<class USoundWaveProcedural>>& Pool,int32& Cursor,int32 Capacity,int32 SampleRate);
     UFUNCTION(NetMulticast,Unreliable) void ShowPulses(const TArray<FArenaPulseEvent>& Events);
-    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown,FVector SightOffset=FVector::ZeroVector,int32 SourcePlayerId=INDEX_NONE);
+    void ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack=nullptr,bool Bounce=false,EArenaImpactSurface Surface=EArenaImpactSurface::Unknown,FVector SightOffset=FVector::ZeroVector,int32 SourcePlayerId=INDEX_NONE,bool bDuetLeft=false);
     TArray<FArenaPulseEvent> PendingPulses;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     void UpdateRoomSound(const AArenaState& State);

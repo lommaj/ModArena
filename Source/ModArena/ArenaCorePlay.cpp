@@ -490,8 +490,12 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
         if((Hero && !Hero->FindComponentByClass<UArenaGear>()) ||
            (CoreSim && CoreSim->Moving.Num()>=MaxOrbs)) return true;
     }
+    // Commit exactly once after validation, even on a headless server with no art pool.
+    const bool DuetShot=CircuitGear && Core==CircuitPlay::Duet;
+    if(DuetShot) CircuitGear->CommitDuetShot();
     if(auto* Pool=Match->FindComponentByClass<UArenaGearPool>(); Pool && (!Hero || Hero->Scorecard()))
-        Pool->PresentAction(Start,Hero?Hero->Scorecard()->GetPlayerId():AArenaState::BotId(Bot),Core,Heavy);
+        Pool->PresentAction(Start,Hero?Hero->Scorecard()->GetPlayerId():AArenaState::BotId(Bot),Core,Heavy,
+                            false,DuetShot && CircuitGear->CommittedDuetLeft());
     if(IsCircuit){
         const auto R=CircuitPlay::Rule(Core,Heavy);
         const uint32 Life=Hero?CircuitGear->InventoryLife():uint32(Stats[Bot].Life);

@@ -4,6 +4,8 @@
 
 The verifier applies [Release141.csv](Release141.csv) to seven meshes, their seven materials and the shared scan material used by Spillway's instanced rocks. Each replacement requires the original package path and hash. This preserves the original snapshot. Subsequent releases added [Skyline.csv](Skyline.csv) (198 map-architecture, parallax-relief PBR, interactive street-market prop, Nightshift `2Fort`/`FacingWorlds`, and 8K celestial/orbital sky packages under `Content/Foundry/Skyline/`), bringing the verified inventory to **1,177 packages across 19 groups**. See [CAST-8](../../Planning/Specs/CAST-8.md) for movement and surface checks.
 
+The table includes earlier release snapshots. Use the verified ledger for current totals. The PT106 grip and forearm rows include the PT104 additions.
+
 | Group | Files | Origin and release considerations |
 | --- | ---: | --- |
 | EpicTemplate | 128 | Local UE 5.9 High Characters template for the shared skeleton, animation, physics, mannequin meshes and materials. The installation matched all 128 files. Git excludes the template. Keep template dependencies separate from original art and third-party texture records. |
@@ -17,7 +19,8 @@ The verifier applies [Release141.csv](Release141.csv) to seven meshes, their sev
 | Fixed | 15 | Five original [Blender shells](../../Tools/ShieldForge/Fixed.py) and ten finishes. A second [UE import](../../Tools/ShieldForge/ImportFixed.py) validated the existing packages, dimensions and six slots on each model. |
 | Relay | 12 | Four original [Relay collectors](../../Tools/ShieldForge/RelayFour.md) and eight materials. Mender, Anchor, Kite and Weaver share the Fixed grip and four Aegis finishes. The isolated UE import and reload verified all twelve packages. |
 | Armory | 108 | [36 original weapons](../../Tools/ArmoryForge/README.md), each with two accent materials and four shared finishes. Instagib and InstaFreeze share a railgun. |
-| Grip | 42 | [Grip.csv](Grip.csv) covers both original gloves, two skeletons and seven shared materials. [Tactical158.csv](Tactical158.csv) adds ten left support packages and the 21 paired glove finishes described below. |
+| Grip | 74 | [Grip.csv](Grip.csv) covers both original gloves, two skeletons and seven shared materials. [Tactical158.csv](Tactical158.csv) adds ten left support packages and the 21 paired glove finishes described below. [RosterGrip158.csv](RosterGrip158.csv) records the two skinned grips and two skeletons per outfit from PT104. |
+| Arms158 | 8 | [Arms158.csv](Arms158.csv) records the separate forearm meshes. |
 | Finishes | 8 | [Grip and metal](Finishes.md) use original procedural material maps, generated on the build PC and verified in an isolated Windows cook. |
 | Collectors | 34 | [ShieldForge](../../Tools/ShieldForge/README.md) and [variants](../../Tools/ShieldForge/Variants.md) generate ten original Blender meshes and 24 materials. The ten import hashes matched the local FBX intermediates. |
 | Skyline | 198 | [Skyline 1.5.5/1.5.6 map art](../../Tools/Skyline/README.md) ([Skyline.csv](Skyline.csv)): 14 non-colliding Nanite architectural surrounds (`SM_SC_*`), close-range Dust II Medina/Riad street shell (`SM_SC_Riad`), 41 interactive shootable loose street-market props (`SM_SC_Loose*`), 8 sets of Poly Haven CC0 4-map PBR textures (`T_Riad_*`, [Riad.json](../../Tools/Skyline/Riad.json)) with parallax relief (`Relief.ush`) & street weathering (`Wash.ush`), 4K woven wool carpets (`T_SC_Wool*`), ceramic/fruit atlases (`T_SC_Faience`, `T_SC_Peel`), Nightshift `2Fort`/`FacingWorlds` materials, and 8192×4096 `T_Skyline_DeepField` & rotating `T_SC_OrbitalSky` (`M_SC_Precession` + `Orbit.ush`). All generated in Blender 5.3 under MIT + Poly Haven CC0. |
@@ -26,7 +29,7 @@ These records document inputs and attribution. Public distribution terms for pro
 
 ## 1.5.8 glove finishes
 
-The 1.5.8 ledger now lists 1,731 packages across 19 groups. The 21 `Rigs/Grip/Surface158` entries in [Tactical158.csv](Tactical158.csv) use the softer weave from [HandForge](../../Tools/HandForge/README.md) pass B. One master material serves seven Field and seven Tactical instances. Six textures pair a grain mask with a normal map for twill, leather and rubber. The source plates are [Twill.png](../../Tools/ArmoryForge/Atelier/Surfaces/Twill.png) and [Leather.png](../../Tools/ArmoryForge/Atelier/Surfaces/Leather.png). All 21 original glove and support packages retain their earlier hashes.
+The 1.5.8 ledger now lists 1,771 packages across 20 groups. The 21 `Rigs/Grip/Surface158` entries in [Tactical158.csv](Tactical158.csv) use the softer weave from [HandForge](../../Tools/HandForge/README.md) pass B. One master material serves seven Field and seven Tactical instances. Six textures pair a grain mask with a normal map for twill, leather and rubber. The source plates are [Twill.png](../../Tools/ArmoryForge/Atelier/Surfaces/Twill.png) and [Leather.png](../../Tools/ArmoryForge/Atelier/Surfaces/Leather.png). All 21 original glove and support packages retain their earlier hashes.
 
 The staging receipt SHA-256 is `AAC1A4357EE030BE57BFDA7F8D3DEB2315610AA888E932E1C10D47300E0E6F4F`. The build and independent reload reports both hash to `953B29DCE3ED195F8CF77C5EB0A49852D326C8F7D5A4F309496640259E7FF0EF`. These checks establish package identity and material settings. Visual approval requires gameplay review.
 

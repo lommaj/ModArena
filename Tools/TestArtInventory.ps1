@@ -42,6 +42,7 @@ $versions=[ordered]@{
     Current='Release131.csv'
     Tactical158='Tactical158.csv'
     Arms158='Arms158.csv'
+    RosterGrip158='RosterGrip158.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
 if($historical.Count -gt 1){throw 'Choose one historical art inventory'}

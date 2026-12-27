@@ -110,7 +110,7 @@ namespace ArenaActionAudio
 // carry old sounds into a later tick to make room for a large visual fan.
 constexpr int32 Voices=16;
 
-static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false)
+static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight=false,bool bDuetLeft=false)
 {
     if(Queue.Num()>=Voices) return false;
     auto& Cue=Queue.AddDefaulted_GetRef();
@@ -119,6 +119,7 @@ static bool Append(TArray<FArenaActionCue>& Queue,FVector From,int32 SourceId,ui
     Cue.Slot=Slot;
     Cue.Alternate=Alternate;
     Cue.bSwiftRight=bSwiftRight;
+    Cue.bDuetLeft=bDuetLeft;
     return true;
 }
 
@@ -131,7 +132,7 @@ static void Flush(TArray<FArenaActionCue>& Queue,bool Stop,TFunctionRef<void(con
 }
 }
 
-void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight)
+void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight,bool bDuetLeft)
 {
     const auto* S=Cast<AArenaState>(GetOwner());
     if(!S || !S->HasAuthority() || !S->bFromLobby || S->bLobbyOpen || S->Warmup>0 || S->Winner>=0 ||
@@ -140,9 +141,9 @@ void UArenaGearPool::PresentAction(FVector From,int32 SourceId,uint8 Slot,bool A
     // after a switch or respawn and should never look up current equipment.
     const ENetMode Net=S->GetNetMode();
     StockImpulse(S,SourceId,Slot,Alternate,bSwiftRight);
-    if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate,bSwiftRight);
+    if(Net!=NM_DedicatedServer) HearAction(From,SourceId,Slot,Alternate,bSwiftRight,bDuetLeft);
     if(Net==NM_Standalone) return;
-    if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate,bSwiftRight)){
+    if(!ArenaActionAudio::Append(PendingActions,From,SourceId,Slot,Alternate,bSwiftRight,bDuetLeft)){
 #if WITH_EDITOR
         if(FParse::Param(FCommandLine::Get(),TEXT("ActionAudioProof")))
             UE_LOG(LogTemp,Display,TEXT("ACTION_DROP source=%d reason=capacity"),SourceId);
@@ -230,11 +231,11 @@ void UArenaGearPool::HearActions_Implementation(const TArray<FArenaActionCue>& C
             --PredictedOwnerAudio;
             continue;
         }
-        HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate,Cue.bSwiftRight);
+        HearAction(Cue.From,Cue.SourceId,Cue.Slot,Cue.Alternate,Cue.bSwiftRight,Cue.bDuetLeft);
     }
 }
 
-void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight)
+void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alternate,bool bSwiftRight,bool bDuetLeft)
 {
 #if !UE_SERVER
     auto* World=GetWorld();
@@ -320,8 +321,11 @@ void UArenaGearPool::HearAction(FVector From,int32 SourceId,uint8 Slot,bool Alte
                 Held->ComponentHasTag(TEXT("ArenaForm.injector"))==(Slot==Relay::Count+4))){
                 const bool Paired=Duet && Gear->IsDualWielding() && Gear->DuetLeft.IsValid();
                 if(Duet){
-                    Gear->bLastDuetLeft=Paired && Gear->bNextDuetLeft;
-                    Gear->bNextDuetLeft=Paired && !Gear->bLastDuetLeft;
+                    // A missed cue cannot reverse subsequent wrists. Never redirect
+                    // an offhand shot to a solo or still-loading right mount.
+                    if(bDuetLeft && !Paired) break;
+                    Gear->bLastDuetLeft=bDuetLeft;
+                    if(Paired) (bDuetLeft?Gear->HeldFlash:Gear->DuetFlash).Remaining=0.f;
                     if(Paired && Animate && Shooter->GetMesh()){
                         if(auto* Anim=Cast<UArenaLocomotionAnimInstance>(Shooter->GetMesh()->GetAnimInstance()))
                             Anim->OnDuetWristShot(Gear->bLastDuetLeft,Alternate);
@@ -619,11 +623,12 @@ bool FArenaActionBatchTest::RunTest(const FString&)
             const auto& Cue=Cues[I];
             TestTrue(TEXT("Preserves order, source, location and selected articulation"),
                 Cue.From.Equals(FVector(3*I,-I,72)) && Cue.SourceId==256+I &&
-                Cue.Slot==I%9 && Cue.Alternate==bool(I%2) && Cue.bSwiftRight==bool(I&2));
+                Cue.Slot==I%9 && Cue.Alternate==bool(I%2) && Cue.bSwiftRight==bool(I&2) &&
+                Cue.bDuetLeft==bool(I&4));
         }
     };
     for(int32 I=0;I<Voices+3;++I){
-        const bool Added=Append(Queue,FVector(3*I,-I,72),256+I,uint8(I%9),bool(I%2),bool(I&2));
+        const bool Added=Append(Queue,FVector(3*I,-I,72),256+I,uint8(I%9),bool(I%2),bool(I&2),bool(I&4));
         TestTrue(TEXT("Only excess cues are discarded"),Added==(I<Voices));
     }
     Flush(Queue,false,Capture);

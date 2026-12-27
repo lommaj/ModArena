@@ -19,6 +19,7 @@ import HeroWeapons157 as forge
 import Glacier158 as studio
 from Pulse158 import fastener
 from Vortex158 import connected
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Duet158'
@@ -29,16 +30,79 @@ SOCKETS = dict(grip_r=(0,0,-6.5),grip_l=(4,-1.5,-7.5),muzzle=(23.5,0,1.61))
 STROKE = 3.
 
 
+def rubbed_shoulders(mat):
+    """Bind chips and scuffing to the top shoulders and rounded ends of each pod."""
+    tree = mat.node_tree
+    link = tree.links.new
+    node = tree.nodes.new
+    pos = next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    shader = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    def op(kind, a, b=None):
+        n = node('ShaderNodeMath')
+        n.operation = kind
+        for i, source in enumerate((a,b)):
+            if isinstance(source,float):
+                n.inputs[i].default_value=source
+            elif source is not None:
+                link(source,n.inputs[i])
+        return n.outputs[0]
+    def ramp(a, start, end):
+        n = node('ShaderNodeMapRange')
+        n.inputs['From Min'].default_value=start
+        n.inputs['From Max'].default_value=end
+        link(a,n.inputs[0])
+        return n.outputs[0]
+    def coat(key, fac, color, blend='MIX'):
+        socket = shader.inputs[key]
+        result = forge.make_mix_rgba(tree.nodes,tree.links,fac,socket.links[0].from_socket,color,blend)
+        link(result,socket)
+    split = node('ShaderNodeSeparateXYZ')
+    link(pos,split.inputs[0])
+    x,y,z = split.outputs
+    # Anisotropic abrasion along the length of the pistol housing.
+    grain = node('ShaderNodeVectorMath')
+    grain.operation='MULTIPLY'
+    grain.inputs[1].default_value=(.74,1.46,1.72)
+    link(pos,grain.inputs[0])
+    noise = node('ShaderNodeTexNoise')
+    noise.inputs['Scale'].default_value=2.8
+    noise.inputs['Detail'].default_value=4.
+    noise.inputs['Roughness'].default_value=.61
+    link(grain.outputs[0],noise.inputs[0])
+    dust = noise.outputs['Fac']
+    crown = ramp(z,2.5,4.14)
+    ends = ramp(op('ABSOLUTE',op('SUBTRACT',x,9.9)),8.2,12.85)
+    exposure = op('MAXIMUM',crown,ends)
+    broken = op('ADD',dust,op('MULTIPLY',exposure,.132))
+    primer = ramp(broken,.691,.732)
+    steel = ramp(broken,.728,.771)
+    coat('Base Color',primer,(.105,.123,.113))
+    coat('Base Color',steel,(.54,.49,.409))
+    coat('Metallic',steel,(.86,)*3)
+    coat('Roughness',primer,(.52,)*3)
+    coat('Roughness',steel,(.289,)*3)
+    bump = next(n for n in tree.nodes if n.type=='BUMP')
+    height = op('SUBTRACT',bump.inputs['Height'].links[0].from_socket,op('MULTIPLY',primer,.48))
+    link(height,bump.inputs['Height'])
+
+
 def palette():
     forge.MAT_DEFS.update({
-        'Teal': ((.082,.431,.424),.54,.204,.355,(.75,.81,.74),4.62,(2,1,2),(0,0,0),0,.071,'paint'),
+        'Teal': ((.11,.373,.371),.31,.277,.421,(.75,.81,.74),4.62,(2,1,2),(0,0,0),0,.071,'paint'),
         'Satin': ((.545,.528,.522),.75,.213,.374,(.89,.86,.8),3.79,(1,3,2),(0,0,0),0,.053,'metal'),
-        'Char': ((.197,.21,.248),.63,.233,.40,(.46,.48,.496),3.54,(1,7,3),(0,0,0),0,.071,'cast'),
+        'Char': ((.215,.221,.239),.73,.248,.452,(.46,.48,.496),3.54,(1,7,3),(0,0,0),0,.071,'cast'),
         'Black': ((.074,.070,.083),.092,.46,.58,(.136,.134,.125),5,(1,2,4),(0,0,0),0,.058,'grip'),
     })
     mats=forge.build_procedural_materials(GLOW,3)
-    for name in ('Teal','Char','Satin'):
-        studio.scuff(mats[name],(.649,.617,.539))
+    studio.scuff(mats['Teal'],(.649,.617,.539))
+    finish(mats['Teal'],enamel=True,span=14.,offset=(.28,.51,.12),amount=.84)
+    rubbed_shoulders(mats['Teal'])
+    finish(mats['Char'],span=13.,offset=(.21,.76,.45),amount=.67)
+    finish(mats['Satin'],span=11.,offset=(.49,.28,.36),amount=.72)
+    finish(mats['Gunmetal'],span=16.,offset=(.13,.83,.54),amount=.73)
+    finish(mats['DarkSteel'],span=9.5,amount=.52)
+    finish(mats['BlackRubber'],span=6.,amount=.075)
+    finish(mats['Black'],span=6.,amount=.095)
     return mats
 
 
@@ -331,6 +395,30 @@ def bake(objs):
         studio.NAME = previous
 
 
+def save_motion(action):
+    """Editable 60 Hz pose study matching the nominal 180 ms Unreal slide."""
+    sc = bpy.context.scene
+    pose_camera(sc.camera, True)
+    sc.frame_start, sc.frame_end, sc.render.fps = 0, 18, 60
+    sc.render.filepath = '//motion/duet-'
+    bulb = next(n for n in bpy.data.materials['Ion'].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    strength = bulb.inputs['Emission Strength']
+    def smooth(a,b,t):
+        u = max(0.,min(1.,(t-a)/(b-a)))
+        return u*u*(3.-2.*u)
+    for frame in range(sc.frame_end+1):
+        t = frame/(sc.render.fps*.18)
+        travel = smooth(0.,.27,t)*(1.-smooth(.34,1.,t))
+        action.location = slide(travel).translation
+        action.keyframe_insert(data_path='location',frame=frame)
+        strength.default_value = 2.6+2.5*travel
+        strength.keyframe_insert(data_path='default_value',frame=frame)
+    for frame, offset in ((3,-STROKE),(11,0.),(0,0.)):
+        sc.frame_set(frame)
+        assert abs(action.location.x-offset)<.0001
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'DuetMotion.blend'),compress=True)
+
+
 def main():
     if '--audit' in sys.argv:
         audit()
@@ -371,8 +459,10 @@ def main():
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+    bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'DuetBaked.blend'),compress=True)
     render(objs,folder)
+    save_motion(objs[1])
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):

@@ -80,7 +80,7 @@ static const UStaticMeshComponent* WorldBarrel(const UProceduralMeshComponent* M
 // Sample the viewing machine's posed copy, never the listen host's camera.
 // Snapshot bots use a separate impact rig, keyed by the same ID as their flash.
 static TFunction<FVector()> WorldOrigin(const AArenaState* State,const APlayerController* PC,
-    const UProceduralMeshComponent* BotMount,int32 SourceId,ArenaCatalog::EForm Form,FVector Wire,FVector Sight,FVector End)
+    const UProceduralMeshComponent* BotMount,int32 SourceId,ArenaCatalog::EForm Form,FVector Wire,FVector Sight,FVector End,bool bDuetLeft)
 {
     if(!PC || SourceId==INDEX_NONE || FVector::DistSquared(Sight,End)<1.) return {};
     const AArenaRunner* Shooter=nullptr;
@@ -95,7 +95,7 @@ static TFunction<FVector()> WorldOrigin(const AArenaState* State,const APlayerCo
         if(!Shooter) return {};
     }
     return [Pawn=TWeakObjectPtr<const AArenaRunner>(Shooter),Life=Shooter?Shooter->Wounds.Life:0,
-            Bot=TWeakObjectPtr<const UProceduralMeshComponent>(BotMount),Form,SourceId,Wire,Sight,End]{
+            Bot=TWeakObjectPtr<const UProceduralMeshComponent>(BotMount),Form,SourceId,Wire,Sight,End,bDuetLeft]{
         const auto* Mount=Bot.Get();
         const auto* P=Pawn.Get();
         if(P){
@@ -103,7 +103,7 @@ static TFunction<FVector()> WorldOrigin(const AArenaState* State,const APlayerCo
                !P->Scorecard() || P->Scorecard()->GetPlayerId()!=SourceId) return Wire;
             const auto* Gear=P->FindComponentByClass<UArenaGear>();
             if(!Gear) return Wire;
-            Mount=Form==ArenaCatalog::EForm::Duet && Gear->LastDuetLeft()?
+            Mount=Form==ArenaCatalog::EForm::Duet && bDuetLeft?
                 Gear->HeldDuetLeft():Gear->HeldFor(uint8(Form));
             if(!IsValid(Mount) || !Mount->IsAttachedTo(P->GetMesh())) return Wire;
         }
@@ -124,13 +124,13 @@ static TFunction<FVector()> WorldOrigin(const AArenaState* State,const APlayerCo
 // Lance carries its lip on moving jaws. Glacier's sliding plate is behind
 // the fixed barrel. Resolve the visible bore once so the trail stays behind.
 static FVector OwnerOrigin(const APlayerController* PC,const AArenaRunner* Viewer,int32 SourcePlayerId,
-                          ArenaCatalog::EForm Form,FVector From,FVector Sight,FVector End)
+                          ArenaCatalog::EForm Form,FVector From,FVector Sight,FVector End,bool bDuetLeft=false)
 {
     if(SourcePlayerId==INDEX_NONE || !Viewer || !Viewer->Scorecard() ||
        Viewer->Scorecard()->GetPlayerId()!=SourcePlayerId || !PC || PC->GetViewTarget()!=Viewer ||
        !Viewer->Eyes || Viewer->bCleanView || Viewer->Frozen || Viewer->Health<=0 || Viewer->GuidedMissileId!=0 || FVector::DistSquared(End,Sight)<1.) return From;
     const auto* Eye=Viewer->Eyes.Get();
-    const auto* Part=Viewer->FiringCollector(uint8(Form));
+    const auto* Part=Viewer->FiringCollector(uint8(Form),bDuetLeft);
     if(IsValid(Part) && Part->IsRegistered() && Part->IsVisible() && !Part->bHiddenInGame && Part->bOnlyOwnerSee &&
        Part->IsAttachedTo(Eye) && Part->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
        Part->GetStaticMesh()){
@@ -674,11 +674,14 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
             if(Index!=INDEX_NONE) SourcePlayerId=AArenaState::BotId(Index);
         }
     }
+    // Capture once per shot. The audio multicast can be dropped, and several
+    // glints can first become visible after a later wrist has already fired.
+    const bool bDuetLeft=Row && Row->Form==ArenaCatalog::EForm::Duet && Gear && Gear->CommittedDuetLeft();
     if(PendingPulses.Num()>=48){
 #if WITH_EDITOR
         if(ArenaPulseArt::Audit()) UE_LOG(LogTemp,Display,TEXT("PULSE_DROP full=48"));
 #endif
-        if(S->GetNetMode()==NM_ListenServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface,Sight-From,SourcePlayerId);
+        if(S->GetNetMode()==NM_ListenServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface,Sight-From,SourcePlayerId,bDuetLeft);
         return;
     }
 #if WITH_EDITOR
@@ -687,12 +690,13 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
         From.X,From.Y,From.Z,End.X,End.Y,End.Z);
 #endif
     // Solo and listen-host feedback is immediate and is never replayed locally.
-    if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface,Sight-From,SourcePlayerId);
+    if(S->GetNetMode()!=NM_DedicatedServer) ShowPulse(From,End,Normal,Style,Burst,nullptr,Bounce,Surface,Sight-From,SourcePlayerId,bDuetLeft);
     if(S->HasAuthority() && S->GetNetMode()!=NM_Standalone){
         auto& Event=PendingPulses.AddDefaulted_GetRef();
         Event.From=From;
         Event.SightOffset=Sight-From;
         Event.SourcePlayerId=SourcePlayerId;
+        Event.bDuetLeft=bDuetLeft;
         Event.End=End;
         Event.Normal=Normal;
         Event.Style=Style;
@@ -705,7 +709,7 @@ void UArenaGearPool::PresentPulse(ACharacter* Source,FVector From,FVector End,FV
 void UArenaGearPool::ShowPulses_Implementation(const TArray<FArenaPulseEvent>& Events)
 {
     if(GetOwner()->GetNetMode()!=NM_Client) return;
-    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface,E.SightOffset,E.SourcePlayerId);
+    for(const auto& E:Events) ShowPulse(E.From,E.End,E.Normal,E.Style,E.Burst,nullptr,E.Bounce,E.Surface,E.SightOffset,E.SourcePlayerId,E.bDuetLeft);
 }
 
 bool UArenaGearPool::EmitProjectileTrail(FVector At,FVector BackwardDir,FLinearColor Tint,float Scale)
@@ -768,7 +772,7 @@ void UArenaGearPool::ClearTransientFX()
 }
 #endif
 
-void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface,FVector SightOffset,int32 SourcePlayerId)
+void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Style,bool Burst,const TCHAR* OverridePack,bool Bounce,EArenaImpactSurface Surface,FVector SightOffset,int32 SourcePlayerId,bool bDuetLeft)
 {
     auto* State=Cast<AArenaState>(GetOwner());
     if(!State || State->GetNetMode()==NM_DedicatedServer || !State->Sphere || !State->Alloy || State->bLobbyOpen || State->Winner>=0) return;
@@ -840,19 +844,19 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
        (!Bounce || Item->Form==EForm::Nexus)){
         const auto* Viewed=PC?Cast<AArenaRunner>(PC->GetViewTarget()):nullptr;
         if(Viewed && Viewed->Scorecard() && Viewed->Scorecard()->GetPlayerId()==SourcePlayerId){
-            BeamStart=ArenaPulseArt::OwnerOrigin(PC,Viewed,SourcePlayerId,Item->Form,From,Sight,End);
+            BeamStart=ArenaPulseArt::OwnerOrigin(PC,Viewed,SourcePlayerId,Item->Form,From,Sight,End,bDuetLeft);
             const TWeakObjectPtr<const APlayerController> OwnerPC(PC);
             const TWeakObjectPtr<const AArenaRunner> OwnerPawn(Viewed);
-            FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Form=Item->Form,BeamStart,Sight,End,Life=Viewed->Wounds.Life] {
+            FirstOrigin=[OwnerPC,OwnerPawn,SourcePlayerId,Form=Item->Form,BeamStart,Sight,End,bDuetLeft,Life=Viewed->Wounds.Life] {
                 const auto* P=OwnerPawn.Get();
                 return P && P->Wounds.Life==Life?
-                    ArenaPulseArt::OwnerOrigin(OwnerPC.Get(),P,SourcePlayerId,Form,BeamStart,Sight,End):BeamStart;
+                    ArenaPulseArt::OwnerOrigin(OwnerPC.Get(),P,SourcePlayerId,Form,BeamStart,Sight,End,bDuetLeft):BeamStart;
             };
         }else{
             const int32 Bot=AArenaState::BotId(0)-SourcePlayerId;
             const auto* Mount=BotStyles.IsValidIndex(Bot) && ArenaCatalog::View(State,BotStyles[Bot],0).Form==Item->Form?
                 BotMount(Bot):nullptr;
-            FirstOrigin=ArenaPulseArt::WorldOrigin(State,PC,Mount,SourcePlayerId,Item->Form,From,Sight,End);
+            FirstOrigin=ArenaPulseArt::WorldOrigin(State,PC,Mount,SourcePlayerId,Item->Form,From,Sight,End,bDuetLeft);
         }
     }
     if(Rail || Item->Form==EForm::Frost || Item->Form==EForm::Surge){

@@ -2596,12 +2596,12 @@ static float ThrowWeight(double Remaining,bool Stable,bool Reduced)
 }
 
 // Sample the same hand as this pose's flash, even with effects disabled.
-const UStaticMeshComponent* AArenaRunner::FiringCollector(uint8 FormId) const
+const UStaticMeshComponent* AArenaRunner::FiringCollector(uint8 FormId,TOptional<bool> DuetLeft) const
 {
     const auto* Model=ViewModel.Get();
     if(!Model || uint8(Model->Form)!=FormId) return nullptr;
     if(Model->Form==ArenaCatalog::EForm::Sleeve) return Model->Mechanism.Part.Get();
-    if(Model->Form==ArenaCatalog::EForm::Duet && Model->LastLeft)
+    if(Model->Form==ArenaCatalog::EForm::Duet && DuetLeft.Get(Model->LastLeft))
         Model=Model->Offhand.Get();
     return Model?Model->Collector.Get():nullptr;
 }
@@ -2723,7 +2723,9 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     const bool Trigger=SaltViewer?SaltViewer->LocalShotFrame==GFrameCounter:Flash>=.085f;
     const bool PairShot=Dual && (Watched?Model.SeenShot!=Gear->ShotSequence():Trigger);
     if(PairShot && Model.CycleFrame!=GFrameCounter){
-        Model.LastLeft=Watched?Gear->LastDuetLeft():Model.NextLeft;
+        if(Watched) Model.LastLeft=Gear->LastDuetLeft();
+        else if(HasAuthority() && Gear && Gear->HasCommittedDuetShot()) Model.LastLeft=Gear->CommittedDuetLeft();
+        else Model.LastLeft=Gear->PredictedDuetSide().Get(Model.NextLeft);
         Model.NextLeft=!Model.LastLeft;
     }
     const float RightFlash=Dual && Model.LastLeft?0.f:Flash;
@@ -3663,6 +3665,9 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
             Rig->MuzzleLight->GetAttachParent()==Active->Core.Get());
         Hero->UpdateViewModel(State,0.f);
         TestEqual(TEXT("Repeated camera query preserves side"),Rig->LastLeft,bool(I%2));
+        TestTrue(TEXT("A delayed glint retains the firing pistol even after another shot"),
+            Hero->FiringCollector(uint8(Rig->Form),!Rig->LastLeft)==Idle->Collector.Get() &&
+            Hero->FiringCollector(uint8(Rig->Form))==Active->Collector.Get());
         FProbes Fired,Quiet,Recovery;
         if(!TestTrue(TEXT("Active index flexes while idle hand stays seated"),Matched() &&
             Sample(*Active,Fired) && Sample(*Idle,Quiet) && Same(Rest,Quiet) &&
@@ -3701,6 +3706,23 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
     TestTrue(TEXT("Right lamp recovers after left shot and switch"),!Rig->LastLeft &&
         Rig->MuzzleLight.IsValid() && Rig->MuzzleLight->IsVisible() && Rig->MuzzleLight->Intensity>0.f &&
         Rig->MuzzleLight->GetAttachParent()==Rig->Core.Get());
+    // Drive the same prediction helper used by the autonomous client. No
+    // server-side casts are injected into this camera-only test.
+    auto Predict=[&](bool Hidden,bool Fire){
+        Hero->bCleanView=Hidden;
+        Hero->Flash=Fire?.085f:0.f;
+        if(Fire) Gear->PredictDuetShot();
+        Rig->CycleFrame=MAX_uint64;
+        Hero->UpdateViewModel(State,.01f);
+    };
+    Predict(false,true);
+    TestFalse(TEXT("Predicted pair starts right"),Rig->LastLeft);
+    Predict(true,false);
+    Predict(false,true);
+    TestTrue(TEXT("Hiding camera preserves next left shot"),Rig->LastLeft);
+    Predict(true,true);
+    Predict(false,true);
+    TestTrue(TEXT("Hidden right trigger advances next visible shot"),Rig->LastLeft);
     Hero->Health=0;
     Hero->UpdateViewModel(State,.01f);
     TestTrue(TEXT("Both camera pistols hidden on death"),!Rig->Body->IsVisible() && !Left->Body->IsVisible());

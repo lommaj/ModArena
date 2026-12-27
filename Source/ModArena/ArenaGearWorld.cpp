@@ -70,7 +70,7 @@ void UArenaGear::RemoveDuetLeft()
     ArenaWear::Remove(DuetLeft);
     DuetAction={};
     DuetFlash={};
-    bNextDuetLeft=bLastDuetLeft=false;
+    bLastDuetLeft=false;
 }
 
 const UProceduralMeshComponent* UArenaGearPool::BotMount(int32 Index) const
@@ -120,7 +120,7 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
     if(DuetLeft.IsValid() && (!Pair || DuetLeft->GetAttachParent()!=Rig)) RemoveDuetLeft();
     if(Pair && !DuetLeft.IsValid()){
         DuetLeft=AttachArenaCoreRow(State,Rig,Row,true);
-        bNextDuetLeft=bLastDuetLeft=false;
+        bLastDuetLeft=false;
         DuetAction.Bind(DuetLeft.Get(),Row.Form);
         DuetFlash.Bind(DuetLeft.Get(),Row.Form);
     }
@@ -420,6 +420,22 @@ bool FArenaDuetCueTest::RunTest(const FString&)
     auto* Right=Gear->Attachment.Get();
     if(!TestTrue(TEXT("Starter uses its solo grip"),Right && !Gear->HeldDuetLeft() &&
         !Anim->GetLocomotionProxy().bPairedDuet && Gear->GrantDualDuet())) return false;
+    // Predict one trigger but reject it without committing on the server.
+    Gear->PredictDuetShot();
+    Gear->ReconcileDuet(Gear->DuetAttemptOdd());
+    Gear->ReceiveInventory();
+    Gear->PredictDuetShot();
+    TestTrue(TEXT("Rejected opener leaves next prediction on the right"),
+        Gear->Local.bDuetFlip && !Gear->PredictedDuetSide().Get(true));
+    // Simulate a server with no mounted offhand or observers. The bank advances
+    // on casts alone. Lose the first action and deliver the next left first.
+    Gear->CommitDuetShot();
+    Gear->ReconcileDuet(Gear->DuetAttemptOdd());
+    Gear->ReceiveInventory();
+    Gear->PredictDuetShot();
+    TestTrue(TEXT("Correction survives a later accepted request"),Gear->PredictedDuetSide().Get(false));
+    TestTrue(TEXT("First paired cast commits right without art"),
+        Gear->HasCommittedDuetShot() && !Gear->CommittedDuetLeft() && !Gear->HeldDuetLeft());
     Pose();
     auto* Left=Gear->DuetLeft.Get();
     if(!TestTrue(TEXT("Pair mounts both working slides and both independent emitters"),
@@ -445,7 +461,9 @@ bool FArenaDuetCueTest::RunTest(const FString&)
         const uint32 Before=Gear->ShotSequence();
         auto& Active=Offhand?Gear->DuetAction:Gear->HeldAction;
         auto& Idle=Offhand?Gear->HeldAction:Gear->DuetAction;
-        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,Offhand);
+        Gear->CommitDuetShot();
+        TestTrue(TEXT("Committed hand independent of cue delivery"),Gear->CommittedDuetLeft()==Offhand);
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,Offhand,false,Gear->CommittedDuetLeft());
         Gear->UpdatePresentation(Shooter,State,.016f);
         const auto& Grip=Anim->GetLocomotionProxy();
         TestTrue(TEXT("Muted accepted event has the correct side and per-hand clock"),
@@ -464,6 +482,7 @@ bool FArenaDuetCueTest::RunTest(const FString&)
         Gear->UpdatePresentation(Shooter,State,.25f);
         Pose();
     };
+    CheckShot(true,false,false);
     CheckShot(false,false,false);
     CheckShot(true,false,false);
     Shooter->HasteTime=1.f;
@@ -476,15 +495,27 @@ bool FArenaDuetCueTest::RunTest(const FString&)
     CheckShot(false,true,true);
     CheckShot(true,true,true);
     Viewer->bReduced=false;
+    // Two cues in one render interval must leave only the final flash lit.
+    const uint32 Sequence=Gear->ShotSequence();
+    for(int32 I=0;I<2;++I){
+        Gear->CommitDuetShot();
+        Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,false,false,Gear->CommittedDuetLeft());
+    }
+    TestTrue(TEXT("Back-to-back primary actions preserve both shots and final left flash"),
+        Gear->ShotSequence()==Sequence+2 && Gear->LastDuetLeft() && Gear->CommittedDuetLeft() &&
+        Gear->HeldFlash.Remaining==0.f && Gear->DuetFlash.Remaining>0.f);
     TWeakObjectPtr<UProceduralMeshComponent> PriorLeft=Left;
     const auto PriorSlide=Gear->DuetAction.Part;
-    Gear->Equipped=CircuitPlay::Chorus;
+    Gear->Inventory.Selected=CircuitPlay::Chorus;
+    Gear->SyncEquipped();
+    TestFalse(TEXT("Switch clears committed side"),Gear->HasCommittedDuetShot() || Gear->CommittedDuetLeft());
     Gear->UpdatePresentation(Shooter,State,.01f);
     const uint32 Before=Gear->ShotSequence();
     Pool->PresentAction(Shooter->GetActorLocation(),2,Slot,false);
     TestTrue(TEXT("Swap removes left descendants and ignores stale paired event"),!PriorLeft.IsValid() &&
         !PriorSlide.IsValid() && !Gear->HeldDuetLeft() && Gear->ShotSequence()==Before && !Gear->LastDuetLeft());
-    Gear->Equipped=Slot;
+    Gear->Inventory.Selected=Slot;
+    Gear->SyncEquipped();
     Pose();
     CheckShot(false,true,false);
     Shooter->Health=0;
@@ -494,7 +525,7 @@ bool FArenaDuetCueTest::RunTest(const FString&)
     UArenaGear::ResetFor(Shooter);
     Shooter->Health=100;
     Pose();
-    TestTrue(TEXT("Fresh life restores solo guard"),!Gear->IsDualWielding() && Gear->Attachment.IsValid() &&
+    TestTrue(TEXT("Fresh life restores solo guard"),!Gear->IsDualWielding() && !Gear->HasCommittedDuetShot() && Gear->Attachment.IsValid() &&
         !Gear->HeldDuetLeft() && !Anim->GetLocomotionProxy().bPairedDuet);
     return !HasAnyErrors();
 }
