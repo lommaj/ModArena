@@ -20,6 +20,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
 from Flux158 import configure
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Minigun158'
@@ -31,22 +32,154 @@ GLOW = 'ff9c36'
 ION = (1.,.33245,.03689)
 
 
+def service_marks(material):
+    """Local coordinates keep wear registered to the turning steel, in cm."""
+    tree = material.node_tree
+    node,link = tree.nodes.new,tree.links.new
+    pos = next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    bsdf = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    height = next(n for n in tree.nodes if n.type=='BUMP').inputs['Height']
+    xyz = node('ShaderNodeSeparateXYZ')
+    link(pos,xyz.inputs[0])
+    x,y,z = xyz.outputs
+
+    def op(kind,a,b=None):
+        n = node('ShaderNodeMath')
+        n.operation = kind
+        for i,v in enumerate((a,b)):
+            if isinstance(v,float):
+                n.inputs[i].default_value = v
+            elif v is not None:
+                link(v,n.inputs[i])
+        return n.outputs[0]
+
+    def ramp(a,start,end,lo=0.,hi=1.):
+        n = node('ShaderNodeMapRange')
+        link(a,n.inputs[0])
+        for socket,value in zip(list(n.inputs)[1:5],(start,end,lo,hi)):
+            socket.default_value = value
+        return n.outputs['Result']
+
+    def grain(axis):
+        scale = node('ShaderNodeVectorMath')
+        scale.operation = 'MULTIPLY'
+        link(pos,scale.inputs[0])
+        scale.inputs[1].default_value = axis
+        noise = node('ShaderNodeTexNoise')
+        link(scale.outputs[0],noise.inputs[0])
+        noise.inputs['Scale'].default_value = 1.
+        noise.inputs['Detail'].default_value = 3.
+        return noise.outputs['Fac']
+
+    def layer(key,fac,color,blend='MIX'):
+        dest = bsdf.inputs[key]
+        link(forge.make_mix_rgba(tree.nodes,tree.links,fac,dest.links[0].from_socket,color,blend),dest)
+
+    def band(value,center,start,end):
+        return ramp(op('ABSOLUTE',op('SUBTRACT',value,center)),end,start)
+
+    if material.name=='Steel':
+        # The six tubes have a bright honed midsection between clamp stations.
+        # Heat leaves a narrow straw transition behind the blue oxide, with
+        # slight differences around each tube. Leave the stationary screws cool.
+        barrel = op('MULTIPLY',ramp(x,34.,35.),ramp(z,-7.,-6.))
+        draw = grain((.29,5.2,5.2))
+        flow = op('ADD',x,ramp(grain((.54,.51,.51)),.28,.72,-.42,.42))
+        straw = op('MAXIMUM',band(flow,50.94,.32,1.48),band(flow,41.55,.12,1.12))
+        blue = op('MAXIMUM',band(flow,53.36,1.56,2.54),band(flow,39.6,.78,1.87))
+        hot = op('MAXIMUM',blue,ramp(flow,56.7,59.56))
+        layer('Base Color',barrel,ramp(draw,.28,.72,.88,1.73),'MULTIPLY')
+        layer('Roughness',barrel,ramp(draw,.30,.70,1.19,.84),'MULTIPLY')
+        layer('Base Color',op('MULTIPLY',barrel,straw),(1.33,.81,.48),'MULTIPLY')
+        oxide = op('MULTIPLY',barrel,hot)
+        layer('Base Color',oxide,(.34,.515,.91),'MULTIPLY')
+        layer('Roughness',oxide,(.377,)*3)
+        relief = op('MULTIPLY',draw,.28)
+        height.node.inputs['Distance'].default_value = .026
+    elif material.name=='Gold':
+        # Local wear at the lower corner and the slanted rims of the three
+        # openings. The vent throats retain a darker, less reflective primer.
+        slide = op('ADD',x,op('MULTIPLY',z,.683))
+        vents = op('MAXIMUM',band(slide,20.68,.31,.72),
+                  op('MAXIMUM',band(slide,23.346,.31,.72),band(slide,25.35,.31,.72)))
+        edge = op('MAXIMUM',ramp(z,-6.9,-8.45),op('MULTIPLY',vents,ramp(z,-.85,-1.6)))
+        mask = op('ADD',grain((1.74,2.81,2.06)),op('MULTIPLY',edge,.114))
+        primer,chip = ramp(mask,.641,.698),ramp(mask,.731,.771)
+        throat = op('MULTIPLY',ramp(z,.4,-.5),ramp(op('ABSOLUTE',y),7.4,6.61))
+        layer('Base Color',primer,(.205,.093,.03))
+        layer('Base Color',chip,(.324,.313,.264))
+        layer('Metallic',chip,(.87,)*3)
+        layer('Roughness',chip,(.259,)*3)
+        layer('Base Color',throat,(.21,.15,.116),'MULTIPLY')
+        layer('Roughness',throat,(.568,)*3)
+        relief = op('MULTIPLY',primer,-.41)
+    elif material.name=='Graphite':
+        # The exposed outer cheek of the open brace is rubbed along X. The
+        # undercarriage uses the same stock, with grit along the lower edge.
+        drawn = grain((.29,4.9,5.9))
+        brace = op('MAXIMUM',ramp(y,6.73,7.12),ramp(x,9.8,8.5))
+        rail = op('MULTIPLY',ramp(z,-6.7,-8.),ramp(x,16.,18.))
+        touch = op('MAXIMUM',brace,rail)
+        layer('Base Color',touch,ramp(drawn,.27,.73,1.11,3.39),'MULTIPLY')
+        layer('Roughness',touch,ramp(drawn,.31,.69,1.24,.73),'MULTIPLY')
+        relief = op('MULTIPLY',touch,op('MULTIPLY',drawn,.44))
+    elif material.name=='Tread':
+        # Molded dots wrap the grip. Fade before the heel, trigger and
+        # independent ribbed pads. No fabric or hand geometry is attached.
+        center = op('ADD',1.74,op('MULTIPLY',op('ADD',z,11.),.15))
+        u = op('ARCTAN2',op('MULTIPLY',y,1.4),op('SUBTRACT',x,center))
+        dots = ramp(op('ADD',op('COSINE',op('MULTIPLY',u,32.)),
+                       op('COSINE',op('MULTIPLY',z,tau/.447))),.12,1.34)
+        grip = op('MULTIPLY',ramp(x,9.,7.),
+                  op('MULTIPLY',ramp(z,-8.9,-9.7),ramp(z,-16.06,-15.16)))
+        relief = op('MULTIPLY',grip,dots)
+        layer('Base Color',relief,(.043,.047,.052))
+        layer('Roughness',relief,(.436,)*3)
+        height.node.inputs['Strength'].default_value = .35
+        height.node.inputs['Distance'].default_value = .032
+    else:
+        # Black enamel over steel. Scuff the shoulders of the motor and the
+        # outside of both black barrel clamps. Keep the middle of each dark.
+        shoulder = op('MAXIMUM',band(x,11.98,.36,.98),band(x,22.44,.18,.87))
+        ring = op('MINIMUM',op('ABSOLUTE',op('SUBTRACT',x,38.755)),
+                            op('ABSOLUTE',op('SUBTRACT',x,53.882)))
+        rubbed = op('MAXIMUM',shoulder,band(ring,1.22,.12,.54))
+        # Keep the broad black cylindrical enamel from reading as cast rust.
+        # Its 48 shallow facets otherwise trigger the generic pointiness mask.
+        point = next(n for n in tree.nodes if n.type=='NEW_GEOMETRY').outputs['Pointiness']
+        edge = next(l.to_node for l in point.links if l.to_node.type=='MATH')
+        edge.inputs[1].default_value = .574
+        loss = ramp(op('ADD',grain((2.5,2.2,2.2)),op('MULTIPLY',rubbed,.154)),.742,.799)
+        layer('Base Color',loss,(.204,.184,.151))
+        layer('Metallic',loss,(.84,)*3)
+        layer('Roughness',loss,(.239,)*3)
+        relief = op('MULTIPLY',loss,-.37)
+    link(op('ADD',height.links[0].from_socket,relief),height)
+
+
 def palette():
     forge.MAT_DEFS.update({
-        'Dark': ((.112,.122,.139),.47,.318,.47,(.425,.416,.395),2,(1,6,1),(0,0,0),0,.051,'paint'),
-        'Steel': ((.401,.414,.455),.85,.266,.43,(.88,.86,.793),2,(1,13,3),(0,0,0),0,.056,'metal'),
-        'Gold': ((.935,.59,.13),.38,.292,.48,(.971,.82,.511),2,(2,6,2),(0,0,0),0,.069,'paint'),
+        'Dark': ((.154,.164,.196),.45,.224,.409,(.558,.538,.512),2,(1,6,1),(0,0,0),0,.051,'paint'),
+        'Steel': ((.482,.501,.528),.88,.212,.37,(.88,.86,.793),2,(1,13,3),(0,0,0),0,.056,'metal'),
+        'Gold': ((.958,.663,.167),.27,.32,.49,(.981,.836,.563),2,(2,6,2),(0,0,0),0,.069,'paint'),
         'Bronze': ((.638,.357,.089),.64,.341,.41,(.97,.792,.427),3,(2,6,2),(0,0,0),0,.067,'cast'),
         'Enamel': ((.998,.935,.826),.13,.28,.42,(.99,.97,.93),1,(1,1,1),(.98,.682,.382),.21,.019,'paint'),
-        'Graphite': ((.217,.227,.252),.7,.26,.49,(.67,.685,.613),2,(1,4,3),(0,0,0),0,.064,'cast'),
+        'Graphite': ((.271,.279,.301),.74,.235,.445,(.725,.715,.689),2,(1,4,3),(0,0,0),0,.064,'cast'),
         'Rubber': ((.074,.081,.092),.085,.48,.65,(.252,.259,.271),2,(2,5,2),(0,0,0),0,.091,'knurl'),
         'Tread': ((.143,.155,.163),.17,.412,.61,(.39,.42,.428),2,(2,6,3),(0,0,0),0,.085,'grip'),
         'Silver': ((.717,.735,.737),.807,.213,.43,(.96,.89,.735),2,(2,8,1),(0,0,0),0,.034,'metal'),
         'Tally': ((1.,.638,.129),.27,.22,.41,(1.,.84,.57),2,(1,1,1),(1.,.315,.021),1.745,.014,'glass'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for key in ('Steel','Gold','Graphite','Silver','Bronze'):
-        studio.scuff(mats[key],(.426,.362,.289) if key!='Gold' else (.242,.181,.131))
+    finish(mats['Dark'],span=13.,offset=(.76,.23,.63),amount=.49)
+    finish(mats['Gold'],enamel=True,span=15.,offset=(.28,.56,.37),amount=.82)
+    finish(mats['Steel'],span=11.,offset=(.57,.26,.32),amount=.36)
+    finish(mats['Graphite'],span=15.,offset=(.45,.67,.31),amount=.74)
+    finish(mats['Silver'],span=8.,amount=.35)
+    finish(mats['Bronze'],span=11.,amount=.57)
+    finish(mats['Tread'],span=6.,amount=.126)
+    for key in ('Steel','Gold','Graphite','Dark','Tread'):
+        service_marks(mats[key])
     return mats
 
 
@@ -121,12 +254,13 @@ def id_plate(b,s):
                 x = 16.994+s*(2.445-.873*i-center*.224-.028*j)
                 b.box(x,s*6.772,Z+.361-j*.279,width*.226,.081,.283,'Enamel',0)
     for i in range(3):
-        b.box(16.994-s*(2.896+.663*i),s*6.772,Z-.157,.428,.105,1.519,
+        b.box(16.994-s*(3.246+.663*i),s*6.772,Z-.157,.428,.105,1.519,
               'Enamel',.017,1,(0,-.448*s,0))
-    x = 16.994+s*3.537
-    b.prism_xz([(x-.71,Z-.016),(x+.71,Z-.016),(x,Z+1.283)],6.743*s,6.814*s,'Gold',.015,1)
-    b.box(x,6.818*s,Z+.702,.16,.05,.476,'Rubber',0)
-    b.box(x,6.818*s,Z+.276,.16,.05,.154,'Rubber',0)
+    # Lift the warning clear of the armoured cheek, above the first letter.
+    x = 16.994+s*2.476
+    b.prism_xz([(x-.61,-.314),(x+.61,-.314),(x,.724)],6.743*s,6.814*s,'Gold',.015,1)
+    b.box(x,6.818*s,.218,.146,.05,.343,'Rubber',0)
+    b.box(x,6.818*s,-.112,.146,.05,.136,'Rubber',0)
 
 
 def motor(b):
@@ -196,27 +330,39 @@ def motor(b):
 
 
 def brace(b):
-    # The brace returns outside the right glove. Its tapered upper rail
-    # stays low behind the gauge so the aim lane remains open.
+    # The open arch sits on the far side of the turbine. A lateral return
+    # behind the wrist joins the original lower rail outside the right cuff.
     plate(b,[
         [(-12.369,-14.737),(-10.23,-17.846),(9.568,-17.846),(12.211,-14.21),
          (12.222,-8.168),(10.329,-8.152),(9.378,-14.27),(8.051,-16.076),
-         (-9.178,-16.066),(-10.46,-14.304),(-11.029,-4.146),(-8.721,-2.152),
-         (2.054,-.484),(5.22,-2.859),(7.115,-2.846),(12.537,4.124),(12.548,7.279),
-         (10.229,7.283),(-9.043,.512),(-13.428,-3.346)],
-        [(4.064,2.96),(9.427,4.827),(6.183,.039)],
-        [(-8.173,-.754),(1.973,.762),(2.863,2.106)]],
+         (-9.178,-16.066),(-10.46,-14.304),(-10.801,-8.239),(-12.982,-8.239)]],
         6.991,8.446,'Graphite',.191)
-    for x,z in [(-9.712,-16.928),(-11.912,-3.705),(10.726,6.115),(6.031,-1.158),(2.745,2.976),
-                (-8.936,-.835),(10.382,-14.857)]:
+    for x,z in [(-9.712,-16.928),(-11.821,-9.216),(10.382,-14.857)]:
         screw(b,x,8.458,z,.347,1)
-    b.box(11.962,3.341,5.43,2.667,9.862,3.485,'Graphite',.35)
+    plate(b,[
+        [(-13.428,-3.846),(-11.029,-3.846),(-8.721,-2.152),(2.054,-.484),
+         (4.987,1.168),(9.117,4.773),(12.537,5.227),(12.548,7.279),
+         (10.229,7.283),(-9.043,.512),(-13.428,-3.346)],
+        [(3.45,3.593),(7.652,5.037),(3.73,1.636)],
+        [(-8.173,-.754),(1.973,.762),(2.863,2.106)]],
+        -3.373,-1.918,'Graphite',.164)
+    for x,z in [(-11.789,-3.036),(10.123,5.919),(2.687,3.151),(-8.936,-.835)]:
+        screw(b,x,-1.906,z,.347,1)
+    # A chamfered diagonal in YZ connects the two constant-section rails.
+    begin = len(b.v)
+    plate(b,[[(-3.337,-3.346),(-1.952,-3.346),(-1.531,-3.915),(7.514,-6.463),
+              (8.41,-7.754),(8.41,-8.827),(7.026,-8.827),(6.419,-8.059),
+              (-2.642,-5.417),(-3.337,-4.51)]],11.056,13.002,'Graphite',.153)
+    for i in range(begin,len(b.v)):
+        y,x,z = b.v[i]
+        b.v[i] = (-x,y,z)
+    b.box(11.962,.191,5.43,2.667,6.266,3.485,'Graphite',.35)
     b.box(11.449,3.668,-9.096,3.431,9.171,3.279,'Graphite',.526)
     b.prism_xz([(-6.898,-4.471),(-6.206,-6.324),(1.455,-5.923),(1.387,-4.947),
                 (-5.006,-3.812)],-2.137,3.871,'Dark',.261)
     b.prism_xz([(-6.317,-4.573),(-3.169,-4.856),(-4.319,-.674),(-6.694,-.875)],
                1.593,3.515,'Graphite',.255)
-    b.box(-5.521,5.345,-.834,2.513,5.226,1.135,'Graphite',.242)
+    b.box(-5.521,.216,-.834,2.513,6.17,1.135,'Graphite',.242)
     b.box(.541,3.354,-17.379,4.806,9.386,1.651,'Graphite',.346)
     b.prism_xz([(-1.917,-6.643),(-.593,-7.894),(6.334,-7.878),
                 (12.119,-8.844),(13.388,-6.416),(6.492,-5.238),(-1.57,-5.235)],
@@ -281,12 +427,66 @@ def spin(deg):
     return Matrix.Translation(PIVOT) @ Matrix.Rotation(radians(deg),4,'X') @ Matrix.Translation(-PIVOT)
 
 
+def pose(frame):
+    """Two stock full-motion bursts. Integrate FDrum::Step across each ramp."""
+    t = frame/60.
+    angle = speed = recovery = 0.
+    for start,period,count in ((.1,.085,6),(1.1,.055,10)):
+        if t < start:
+            break
+        elapsed = t-start
+        goal = min(520.,max(240.,25./period))
+        powered = min(elapsed,(count+1)*period+.05)
+        up = min(powered,goal/2850.)
+        peak = up*2850.
+        down = min(elapsed-powered,peak/1600.)
+        speed = peak-down*1600.
+        angle += peak*(powered-.5*up)+.5*(peak+speed)*down
+        last = min(count-1,int(elapsed/period+1.e-8))
+        recovery = max(0.,1.-(elapsed-last*period)/period)
+    # Signal amplitude on the local view. Reflect the UE +X turn into Blender.
+    return -angle,.16+3.4*max(speed/520.,recovery)
+
+
+def lamp(body):
+    shader = next(n for n in body.data.materials['Ion'].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    return shader.inputs['Emission Strength']
+
+
+def save_motion(objs,filename):
+    body,rotor = objs
+    scene = bpy.context.scene
+    scene.frame_start,scene.frame_end,scene.render.fps = 0,132,60
+    scene.render.filepath = '//motion/minigun-'
+    axle = bpy.data.objects.new('Minigun spindle',None)
+    scene.collection.objects.link(axle)
+    axle.location = PIVOT
+    rotor.parent = axle
+    rotor.location = -PIVOT
+    rotor.rotation_euler = (0.,0.,0.)
+    amber = lamp(body)
+    for frame,text in ((6,'Primary'),(45,'Primary coast'),(56,'Stopped'),
+                       (66,'Overdrive'),(106,'Overdrive coast'),(123,'Stopped')):
+        scene.timeline_markers.new(text,frame=frame)
+    for frame in range(scene.frame_end+1):
+        deg,value = pose(frame)
+        axle.rotation_euler.x = radians(deg)
+        axle.keyframe_insert(data_path='rotation_euler',index=0,frame=frame)
+        amber.default_value = value
+        amber.keyframe_insert(data_path='default_value',frame=frame)
+    for frame in (6,26,47,56,66,93,111,132,0):
+        scene.frame_set(frame)
+        assert (rotor.matrix_world @ PIVOT-PIVOT).length < .0001
+        assert abs(amber.default_value-pose(frame)[1]) < .0001
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/filename),compress=True)
+
+
 def render(objs, folder):
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new('Minigun studio')
     scene.world.color = (.041,.052,.078)
     scene.cycles.use_denoising = True
-    scene.cycles.samples = 5 if STUDY else 14
+    scene.cycles.samples = 8 if STUDY else 14
     for eye,size,power,rgb in [
             ((35,36,50),39,48800,(1.,.89,.75)), ((27,-34,22),30,53500,(.58,.79,1.)),
             ((-45,24,20),24,20500,(.96,.98,1.)), ((15,18,-48),27,11500,(.82,.93,1.)),
@@ -300,33 +500,35 @@ def render(objs, folder):
     bpy.ops.object.camera_add()
     cam = scene.camera = bpy.context.object
     cam.data.clip_start = .1
-    scene.render.resolution_percentage = 75 if STUDY else 100
+    scene.render.resolution_percentage = 100
     scene.render.resolution_x,scene.render.resolution_y = 1280,720
 
     body,rotor = objs
     for key,eye,target,lens,scale in [
             ('pickup',(-52,79,28),(20,0,-4.),41,None),
             ('side',(24,130,-5.8),(24,0,-5.8),0,82),
-            ('play',None,None,0,None),
+            ('held',None,None,0,None),
+            ('barrels',(73,36,10),(48,0,-1.),44,None),
+            ('coast',(73,36,10),(48,0,-1.),44,None),
             ('front',(116,0,-5.8),(0,0,-5.8),0,51),
             ('rear',(-79,0,-5.8),(0,0,-5.8),0,51),
             ('detail',(51,38,9),(26,0,-2.),41,None),
             ('quarter',(51,38,9),(26,0,-2.),41,None),
             ('underside',(51,-79,-38),(23,0,-6),37,None),
-            ('play-quarter',None,None,0,None)]:
-        if STUDY and key not in ('side','play','pickup','detail'):
-            continue
-        active = key in ('quarter','play-quarter')
-        rotor.matrix_world = spin(90 if active else 0)
-        if not STUDY:
-            for name in ('Ion',):
-                shader = next(n for n in body.data.materials[name].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
-                shader.inputs['Emission Strength'].default_value = 4.65 if active else 2.45
+            ('play-quarter',None,None,0,None),
+            ('play-coast',None,None,0,None),
+            ('play',None,None,0,None)]:
+        angle,strength = pose({'coast':109,'quarter':24,'play-quarter':93,'play-coast':109}.get(key,0))
+        rotor.matrix_world = spin(angle)
+        lamp(body).default_value = strength if eye is None else 2.6+5.4*((strength-.16)/3.4)
         if eye is None:
-            pitch,yaw,roll = -5.25,-21.,-14.
+            # Keep the original studio angle for comparison. Use the current
+            # stable 16:9 game mount for the three player-scale checks.
+            legacy = key=='held'
+            pitch,yaw,roll = -5.25,-21.,-14. if legacy else -7.
             inverse = (Matrix.Rotation(radians(-yaw),3,'Z') @ Matrix.Rotation(radians(-pitch),3,'Y') @
                        Matrix.Rotation(radians(roll),3,'X')).transposed()
-            cam.location = inverse @ Vector((-56.,23.9,11.6))/.98
+            cam.location = inverse @ Vector((-56.,23.9,11.6) if legacy else (-56.,21.7,13.25))/.98
             fwd = inverse @ Vector((1,0,0))
             up = inverse @ Vector((0,0,1))
             cam.rotation_euler = Matrix((fwd.cross(up),up,-fwd)).transposed().to_euler()
@@ -435,14 +637,16 @@ def main():
         render([bpy.data.objects['SM_'+NAME+s] for s in ('','_Action')],ROOT/'review')
         return
     folder = ROOT/('study' if STUDY else 'review')
-    for d in (folder,ROOT/'fbx',ROOT/'textures'):
+    for d in ((folder,) if STUDY else (folder,ROOT/'fbx',ROOT/'textures')):
         d.mkdir(parents=True,exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     configure()
     objs = meshes()
     source = measure(objs)
     if STUDY:
+        (ROOT/'study.json').write_text(json.dumps(source,indent=2,allow_nan=False))
         render(objs,folder)
+        save_motion(objs,'MinigunStudy.blend')
         return
     forge.unwrap_combined_uv0(objs)
     bpy.ops.object.mode_set(mode='EDIT')
@@ -464,8 +668,10 @@ def main():
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+    bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'MinigunBaked.blend'),compress=True)
     render(objs,folder)
+    save_motion(objs,'MinigunMotion.blend')
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):

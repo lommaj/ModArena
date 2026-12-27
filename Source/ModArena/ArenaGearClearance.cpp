@@ -520,7 +520,7 @@ class FRun final : public IAutomationLatentCommand
                     Vertex(Transform,FVector(Point));
                 }
                 if(CheckEdges){
-                    if(Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam){
+                    if(Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam || (Entry.Form==EForm::Minigun && Support)){
                         // These cuffs must exit through the bottom. Measure the
                         // actual skinned end ring, including wrist stretch.
                         FArenaGripBoneCache Bones;

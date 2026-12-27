@@ -576,10 +576,10 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
-    if (Inputs.bChorus)
+    if (Inputs.bMinigun || Inputs.bChorus)
     {
-        // Bring the index up to the rear edge of the trigger recess.
-        SetDelta(3, FVector::UpVector, 4.8f);
+        // Bring the Chorus index up to the rear edge of the trigger recess.
+        if (Inputs.bChorus) SetDelta(3, FVector::UpVector, 4.8f);
         // Follow the backstrap below the tally, clear of the rear shell.
         SetDelta(14, FVector::ForwardVector, 25.f);
         SetDelta(14, FVector::UpVector, 22.f);
@@ -891,6 +891,12 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, bSlide ? 30.f : 10.f, -11.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, bSlide ? 18.f : SeatBend, 22.f));
     SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, bSlide ? 14.f : 8.f, 10.f));
+    if (Form == EForm::Minigun && bLeftHand)
+    {
+        SetDelta(14, FVector::ForwardVector, 25.39f);
+        SetDelta(14, FVector::RightVector, -41.71f);
+        SetDelta(14, FVector::UpVector, -23.711f);
+    }
     if (Form == EForm::Chorus && bLeftHand)
     {
         // Lay the thumb along the near ribs while the fingers cup the far edge.

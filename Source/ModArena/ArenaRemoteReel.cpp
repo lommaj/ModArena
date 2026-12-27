@@ -16,6 +16,8 @@
 #include "Engine/SceneCapture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "InputKeyEventArgs.h"
@@ -47,7 +49,7 @@ struct FTake
     double Start=0.,ReadyAt=0.,Launch=FPlatformTime::Seconds();
     bool Host=false,Reduced=false,Done=false,Voted=false,Selected=false,Pressed=false,Released=false;
     bool Vault=false,Wisp=false,Vortex=false,Collecting=false,Charging=false,PrimeSeen=false,FullSeen=false;
-    bool Duet=false,Paired=false,Chorus=false;
+    bool Duet=false,Paired=false,Chorus=false,Minigun=false;
     FVector Home;
     double LastAngle=0.;
     int32 LoadPeak=0,Settled=0;
@@ -58,10 +60,10 @@ struct FTake
     FVector ObserverStart,Stride,PreviousRoot,PreviousTip;
     double StrafeTime=0.;
 
-    bool Circuit() const { return Vault || Wisp || Chorus; }
+    bool Circuit() const { return Vault || Wisp || Chorus || Minigun; }
     bool Launcher() const { return Circuit() || Vortex; }
-    uint8 Slot() const { return Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
-    FKey SlotKey() const { return Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
+    uint8 Slot() const { return Minigun?uint8(CircuitPlay::Minigun):Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
+    FKey SlotKey() const { return Minigun?EKeys::Hyphen:Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
 
     void Stop(const TCHAR* Reason)
     {
@@ -185,20 +187,23 @@ struct FTake
         }
     }
 
-    // Four primary bolts, then hold the continuous link for eight real ticks.
-    // Allow the last bolt to hit and both banks to settle before switching.
-    void FireChorus(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
+    // Wait for both channels to settle between real held inputs.
+    void FireBursts(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
     {
+        const int32 Primary=Minigun?6:4;
+        if(Minigun && (Hero.HasteTime>0.f || !PC.GetControlRotation().Equals(Aim,.01)))
+            return Stop(TEXT("unexpected Minigun rate or aim"));
         if(Hero.LastAccepted!=Deadline){
             const int32 Ammo=Gear.Charges(Slot());
-            if(!Pressed || Released || Charging!=(Accepted>=4) || Hero.LastAccepted<=Deadline ||
+            if(!Pressed || Released || Charging!=(Accepted>=Primary) || Hero.LastAccepted<=Deadline ||
                Ammo!=CircuitPlay::Rule(Slot()).MaxCharge-Accepted-1)
-                return Stop(TEXT("unexpected Chorus debit"));
+                return Stop(TEXT("unexpected burst debit"));
             Deadline=Hero.LastAccepted;
             ++Accepted;
             UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=%d deadline=%.6f alt=%d ammo=%d"),
                 Accepted,Id,Life,int32(Slot()),Deadline,int32(Charging),Ammo);
-            if(Accepted==4 || Accepted==Goal){
+            if(Accepted==Primary || Accepted==Goal){
+                if(Minigun && !Mark(Charging?TEXT("overdrive"):TEXT("primary"))) return Stop(TEXT("burst signal"));
                 Key(PC,Charging?EKeys::RightMouseButton:EKeys::LeftMouseButton,false);
                 UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),Charging?TEXT("RMB"):TEXT("LMB"));
                 Pressed=false;
@@ -206,7 +211,7 @@ struct FTake
             }
         }else if(!Pressed && !Released && (Accepted==0?Seen(TEXT("fire")):
                  Hero.GetWorld()->GetTimeSeconds()>Deadline+.62 && Seen(TEXT("charge")))){
-            Charging=Accepted==4;
+            Charging=Accepted==Primary;
             Key(PC,Charging?EKeys::RightMouseButton:EKeys::LeftMouseButton,true);
             Pressed=true;
             UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),Charging?TEXT("RMB"):TEXT("LMB"));
@@ -333,7 +338,7 @@ struct FTake
             Life=Hero->Wounds.Life;
             if(!Host && !Seen(TEXT("aim"))){ Id=INDEX_NONE; return; }
             Shooter=Hero; Other=Guest; Health=Guest->Health;
-            Goal=Chorus?12:Duet?4:Circuit()?2:S->Playlist=="DM"?3:1;
+            Goal=Minigun?16:Chorus?12:Duet?4:Circuit()?2:S->Playlist=="DM"?3:1;
             Deadline=Hero->LastAccepted;
             ReadyAt=W->GetTimeSeconds()+.55;
             InitialSequence=Gear->ShotSequence();
@@ -373,7 +378,7 @@ struct FTake
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
         if(Duet) return FirePair(*PC,*Hero,*Gear);
-        if(Chorus) return FireChorus(*PC,*Hero,*Gear);
+        if(Chorus || Minigun) return FireBursts(*PC,*Hero,*Gear);
         if(Circuit()) return FireCircuit(*PC,*Hero,*Gear);
         if(Hero->LastAccepted!=Deadline){
             if(!Pressed || Released) return Stop(TEXT("unexpected shot"));
@@ -502,6 +507,60 @@ struct FTake
         return true;
     }
 
+    // Read the six LOD0 lips and the two raised strokes on the front band.
+    // A socket alone does not establish where the moving barrels actually are.
+    bool CheckMinigun(const UArenaGear& Gear,const UStaticMeshComponent& Action,FVector Tip,double HeadPx)
+    {
+        const auto* Data=Action.GetStaticMesh()->GetRenderData();
+        if(!Data || Data->LODResources.IsEmpty() || HeadPx<160.) return false;
+        const auto& VB=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+        if(!VB.GetVertexData() || !VB.GetNumVertices()) return false;
+        FBox2D Lips[6],Marks[2];
+        for(auto& Lip:Lips) Lip.Init();
+        for(auto& Stroke:Marks) Stroke.Init();
+        for(uint32 I=0;I<VB.GetNumVertices();++I){
+            const FVector P(VB.VertexPosition(I));
+            if(FMath::Abs(P.X-62.)<.005){
+                const int32 Sector=FMath::RoundToInt(FMath::Atan2(P.Y,P.Z+1.)*3./UE_DOUBLE_PI);
+                Lips[(Sector+6)%6]+=FVector2D(P.Y,P.Z);
+            }
+            const int32 MarkIndex=P.X<53.9?0:1;
+            if(FMath::Abs(P.X-(MarkIndex?54.225:53.593))<.201 && P.Y<0. &&
+               P.Z>0. && FVector2D(P.Y,P.Z+1.).Size()>5.79)
+                Marks[MarkIndex]+=FVector2D(P.Y,P.Z);
+        }
+        FVector Center=FVector::ZeroVector;
+        for(int32 I=0;I<6;++I){
+            const double Theta=I*UE_DOUBLE_PI/3.;
+            const auto& Lip=Lips[I];
+            if(!Lip.bIsValid || Lip.GetSize().GetMin()<2.8 ||
+               !Lip.GetCenter().Equals(FVector2D(3.587*FMath::Sin(Theta),3.587*FMath::Cos(Theta)-1.),.02)) return false;
+            Center+=FVector(62.,Lip.GetCenter().X,Lip.GetCenter().Y);
+        }
+        if(!Marks[0].bIsValid || !Marks[1].bIsValid || Marks[0].GetSize().GetMin()<1.3 ||
+           !Marks[0].GetCenter().Equals(Marks[1].GetCenter(),.03)) return false;
+        const auto& Pose=Action.GetRelativeTransform();
+        const FVector Pivot(0,0,-1);
+        const FVector2D Mid=Marks[0].GetCenter();
+        const FVector Stripe(53.593,Mid.X,Mid.Y);
+        const FVector A=Stripe-Pivot,B=Pose.TransformPosition(Stripe)-Pivot;
+        const double Rotation=FMath::RadiansToDegrees(FMath::Atan2(A.Y*B.Z-A.Z*B.Y,A.Y*B.Y+A.Z*B.Z));
+        const double Angle=LastAngle+FMath::FindDeltaAngleDegrees(LastAngle,Rotation);
+        const double Gap=FVector::Distance(Action.GetComponentTransform().TransformPosition(Center/6.),Tip);
+        const auto& Drum=Gear.RemoteDrum();
+        UE_LOG(LogTemp,Display,TEXT("REMOTE minigun f=%d seq=%d marker=%.6f speed=%.6f target=%.6f hold=%.6f rimsCm=%.5f headPx=%.3f"),
+            Frame,Accepted,Angle,Drum.Speed,Drum.Target,Drum.Hold,Gap,HeadPx);
+        if(!Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
+           !Pose.TransformPosition(Pivot).Equals(Pivot,.001) || !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
+           Gap>.01 || FMath::Abs(FMath::FindDeltaAngleDegrees(Angle,Drum.Angle))>.01 ||
+           Angle<LastAngle-.001 || Accepted<0 || Accepted>(Reduced?0:Charging?Goal:6) || (Frame<30 && Accepted)) return false;
+        LastAngle=Angle;
+        const bool Rest=Drum.Speed==0. && Drum.Hold==0. && Gear.RemoteFlashTime()<=0.f;
+        const bool BurstEnded=Reduced?Seen(Charging?TEXT("overdrive"):TEXT("primary")):Accepted==(Charging?Goal:6);
+        Settled=Rest && BurstEnded?Settled+1:0;
+        return true;
+    }
+
     bool CheckVortex(const UStaticMeshComponent& Action)
     {
         const auto& Pose=Action.GetRelativeTransform();
@@ -532,6 +591,14 @@ struct FTake
             auto* Paint=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
             if(!Paint || !Paint->K2_GetVectorParameterValue(TEXT("Tint")).Equals(FLinearColor(1.f,.74f,.28f),.001f)) continue;
             const FVector At=Part->GetComponentLocation(),Axis=Part->GetForwardVector();
+            if(Minigun){
+                const FVector Local=(Look-Eye).Rotation().UnrotateVector(At-Eye);
+                const double Scale=640./FMath::Tan(FMath::DegreesToRadians(24.))/FMath::Max(1.,Local.X);
+                const FCollisionQueryParams Q(SCENE_QUERY_STAT(RemoteGlint),false,Shooter.Get());
+                const bool Clear=Local.X>10. && !State.GetWorld()->LineTraceTestByChannel(Eye,At,ECC_Visibility,Q);
+                UE_LOG(LogTemp,Display,TEXT("REMOTE glintView engine=%llu x=%.3f y=%.3f depth=%.3f clear=%d"),
+                    uint64(GFrameCounter),640.+Local.Y*Scale,360.-Local.Z*Scale,Local.X,int32(Clear));
+            }
             UE_LOG(LogTemp,Display,TEXT("REMOTE glint engine=%llu at=%.5f,%.5f,%.5f dir=%.8f,%.8f,%.8f length=%.4f"),
                 uint64(GFrameCounter),At.X,At.Y,At.Z,Axis.X,Axis.Y,Axis.Z,Size.X);
         }
@@ -638,6 +705,10 @@ struct FTake
            Rig->bHiddenInGame || Stock->bHiddenInGame || Action->bHiddenInGame || Mount->bHiddenInGame ||
            !Mount->GetComponentTransform().TransformPosition(FVector(46.5,0,-2.22)).Equals(Tip,.01)))
             return Stop(TEXT("invalid Chorus bore"));
+        if(Minigun && (Item.Form!=ArenaCatalog::EForm::Minigun || Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))) ||
+           Rig->bHiddenInGame || Stock->bHiddenInGame || Action->bHiddenInGame || Mount->bHiddenInGame ||
+           !Mount->GetComponentTransform().TransformPosition(FVector(62.,0.,-1.)).Equals(Tip,.01)))
+            return Stop(TEXT("invalid Minigun bore"));
         // Vortex has a rocket jet but no separate translucent flash card.
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
         if(Moving && Item.Form!=ArenaCatalog::EForm::Pulse && Gear.RemoteFlashSection()!=INDEX_NONE)
@@ -715,6 +786,31 @@ struct FTake
                         Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*320.+FVector::UpVector*23.;
                         if(Clear()) return true;
                     }
+                    return false;
+                }
+                if(Minigun){
+                    // The first glint has often travelled several metres by
+                    // readback. Frame both the barrel and the distant cone.
+                    const FVector Side=Forward.RotateAngleAxis(90.,FVector::UpVector);
+                    const FVector Downrange=Forward-FVector::UpVector*FMath::Tan(FMath::DegreesToRadians(3.));
+                    for(double Offset:{.76,.68,.60,-.76,-.68})
+                        for(double Back:{165.,180.,200.,150.,135.,120.}){
+                            Eye=Head+(-Forward+Side*Offset+FVector::UpVector*.25)*Back;
+                            Look=Eye+((Head-Eye).GetSafeNormal()+Downrange.GetSafeNormal()).GetSafeNormal()*250.
+                                -FVector::UpVector*16.;
+                            if(!Clear() || Span<185.) continue;
+                            const FVector2D Far=Pixel(Head+Downrange*1500.);
+                            if(Far.X<86 || Far.X>Width-86 || Far.Y<80 || Far.Y>Height-80) continue;
+                            UE_LOG(LogTemp,Display,TEXT("REMOTE oblique back=%.1f offset=%.2f span=%.3f"),Back,Offset,Span);
+                            return true;
+                        }
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE side fallback"));
+                    Look=(Head+Tip)*.5+Forward*38.;
+                    for(double Angle:{-86.,86.,-78.,78.})
+                        for(double Range:{255.,280.,310.}){
+                            Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*Range+FVector::UpVector*12.;
+                            if(Clear()) return true;
+                        }
                     return false;
                 }
                 for(double Angle:{-66.,66.,-78.,78.,-53.,53.})
@@ -821,6 +917,10 @@ struct FTake
             Viewer->GetPlayerViewPoint(ViewEye,Facing);
             if(!ViewEye.Equals(Eye,.1) || !Facing.Vector().Equals((Look-Eye).GetSafeNormal(),.001) ||
                S->RemoteOrbs.Num()!=S->OrbPositions.Num()) return Stop(TEXT("launch observer mismatch"));
+            if(Minigun){
+                if(!S->OrbPositions.IsEmpty()) return Stop(TEXT("unexpected Minigun projectile"));
+                RecordGlint(*S);
+            }
             // Sample after all proxy updates, immediately before CaptureScene.
             // The replicated center is simulation data, not the rendered shell.
             for(int32 I=0;I<S->OrbPositions.Num();++I){
@@ -887,6 +987,8 @@ struct FTake
             return Stop(TEXT("invalid Wisp meter or drum"));
         if(Chorus && !CheckChorus(Gear,*Stock,*Action,Signal,(Pixel(Head)-Pixel(Tip)).Size()))
             return Stop(TEXT("invalid Chorus cue, angle or pose"));
+        if(Minigun && !CheckMinigun(Gear,*Action,Tip,(Pixel(Head)-Pixel(Tip)).Size()))
+            return Stop(TEXT("invalid Minigun marker, cue or pose"));
         if(Vortex && (Item.Form!=ArenaCatalog::EForm::Vortex || !CheckVortex(*Action)))
             return Stop(TEXT("invalid Vortex drum"));
         UE_LOG(LogTemp,Display,TEXT("REMOTE frame f=%d t=%.6f dt=%.6f id=%d life=%u mesh=%s action=%s socket=%s stroke=%.5f,%.5f,%.5f signal=%.5f,%.5f,%.5f eye=%.6f,%.6f,%.6f look=%.6f,%.6f,%.6f fov=48 span=%.3f tip=%.6f,%.6f,%.6f tipPx=%.3f,%.3f gripPx=%.3f,%.3f seq=%u flash=%.5f reduced=%d clear=1 field=1 engine=%llu"),
@@ -915,7 +1017,7 @@ struct FTake
                 Settled=0;
             }
             if(Charging && Settled>=15 && Frame>=120)
-                return Stop(SeenFlights.Num()!=(Wisp?9:Chorus?4:2)?TEXT("missing Circuit proxies"):TEXT("complete"));
+                return Stop(SeenFlights.Num()!=(Minigun?0:Wisp?9:Chorus?4:2)?TEXT("missing Circuit proxies"):TEXT("complete"));
             if(Frame>=480) Stop(TEXT("missing Circuit recovery"));
             return;
         }
@@ -934,6 +1036,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Wisp=FParse::Param(Args,TEXT("RemoteWisp"));
     Take.Vortex=FParse::Param(Args,TEXT("RemoteVortex"));
     Take.Duet=FParse::Param(Args,TEXT("RemoteDuet"));
+    Take.Minigun=FParse::Param(Args,TEXT("RemoteMinigun"));
     Take.Chorus=FParse::Param(Args,TEXT("RemoteChorus"));
     Take.Moving=FParse::Param(Args,TEXT("RemoteMoving"));
     Take.Pre=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Take,&FTake::Direct);

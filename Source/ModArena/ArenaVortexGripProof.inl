@@ -182,7 +182,7 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
     if(View){
         // Record the actual view transform in collector space for visibility
         // checks on the posed triangles, including the first-person lens.
-        if(Body->GetStaticMesh()->GetName()==TEXT("SM_Chorus158")){
+        if(Body->GetStaticMesh()->GetName()==TEXT("SM_Chorus158") || Body->GetStaticMesh()->GetName()==TEXT("SM_Minigun158")){
             const FVector Axis=Space.InverseTransformVectorNoScale(Drum.GetRightVector());
             Json.Appendf(TEXT(",\"collarRad\":%.10f"),FMath::Atan2(Axis.Z,Axis.Y));
         }
@@ -357,18 +357,19 @@ static bool MeasureFlux(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     return Frame==299 && Samples==270 && Dumps==5 && !Blocked;
 }
 
-enum class EGripTrial { Vortex, Pulse, Glacier, Chorus };
+enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun };
 
 static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame,
                         const FMinimalViewInfo* View,EGripTrial Trial)
 {
     static FMeshTree Tree,Fixed; // Cache rigid meshes only, never a posed glove.
     const auto* Parent=Drum.GetAttachParent();
-    const bool Chorus=Trial==EGripTrial::Chorus;
+    const bool Minigun=Trial==EGripTrial::Minigun;
+    const bool Circuit=Minigun || Trial==EGripTrial::Chorus;
     const bool Glacier=Trial==EGripTrial::Glacier;
-    if(Chorus && (!View || Frame<30 || Frame>299 || Body.GetAttachParent()!=Parent ||
-       !Body.GetStaticMesh() || Body.GetStaticMesh()->GetName()!=TEXT("SM_Chorus158"))) return false;
-    const TCHAR* Expected=Chorus?TEXT("SM_Chorus158_Action"):!View?TEXT("SM_Vortex158_Action"):
+    if(Circuit && (!View || Frame<30 || Frame>299 || Body.GetAttachParent()!=Parent ||
+       !Body.GetStaticMesh() || Body.GetStaticMesh()->GetName()!=(Minigun?TEXT("SM_Minigun158"):TEXT("SM_Chorus158")))) return false;
+    const TCHAR* Expected=Minigun?TEXT("SM_Minigun158_Action"):Circuit?TEXT("SM_Chorus158_Action"):!View?TEXT("SM_Vortex158_Action"):
         Glacier?TEXT("SM_Glacier158_Action"):TEXT("SM_Pulse158_Action");
     if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || !Drum.IsVisible() ||
        Drum.bHiddenInGame || !Drum.GetStaticMesh() || Drum.GetStaticMesh()->GetName()!=Expected ||
@@ -390,7 +391,7 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
            !Tree.Check(*Glove,Drum,Result) || !Fixed.Check(*Glove,Body,Support?LeftFixed:RightFixed)) return false;
         (Support?LeftHand:RightHand)=Glove;
     }
-    if(Frame==(Chorus?30:1) && RightHand && LeftHand)
+    if(Frame==(Circuit?30:1) && RightHand && LeftHand)
         UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s left=%s"),*RightHand->GetSkinnedAsset()->GetName(),*LeftHand->GetSkinnedAsset()->GetName());
     UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
         View?TEXT("OWNER"):TEXT("VORTEX"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
@@ -398,20 +399,21 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
     if(!RightHand || !LeftHand || !Right.Faces || !Left.Faces) return false;
     const bool Clear=!Right.Hits && !Left.Hits && !RightFixed.Hits && !LeftFixed.Hits;
-    if(Chorus){
-        if(!FParse::Param(FCommandLine::Get(),TEXT("ChorusGripStudy"))) return Clear;
+    if(Circuit){
+        if(!FParse::Param(FCommandLine::Get(),Minigun?TEXT("MinigunGripStudy"):TEXT("ChorusGripStudy"))) return Clear;
         static int32 Samples=0,Blocked=0,Dumps=0;
         if(Frame==30) Samples=Blocked=Dumps=0;
         if(Frame!=30+Samples) return false;
         ++Samples;
         Blocked+=int32(!Clear);
         // Include the peaks of support pressure after both trigger releases.
-        if(Frame==45 || Frame==60 || Frame==71 || Frame==200 || Frame==213){
+        if(Minigun ? (Frame==35 || Frame==60 || Frame==145 || Frame==201 || Frame==213)
+                   : (Frame==45 || Frame==60 || Frame==71 || Frame==200 || Frame==213)){
             if(!WriteStudy(Drum,&Body,*RightHand,LeftHand,Frame,View)) return false;
             ++Dumps;
         }
         if(Frame<299) return true;
-        UE_LOG(LogTemp,Display,TEXT("CHORUS_GRIP_STUDY samples=%d blocked=%d dumps=%d"),Samples,Blocked,Dumps);
+        UE_LOG(LogTemp,Display,TEXT("%s_GRIP_STUDY samples=%d blocked=%d dumps=%d"),Minigun?TEXT("MINIGUN"):TEXT("CHORUS"),Samples,Blocked,Dumps);
         return Samples==270 && Dumps==5 && !Blocked;
     }
     if(!FParse::Param(FCommandLine::Get(),View?TEXT("OwnerGripStudy"):TEXT("VortexGripStudy"))) return Clear;
@@ -438,6 +440,12 @@ static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const US
 {
     return MeasurePair(Hero,Body,Drum,Frame,View,
                        !View?EGripTrial::Vortex:Glacier?EGripTrial::Glacier:EGripTrial::Pulse);
+}
+
+static bool MeasureMinigun(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Wheel,
+                           int32 Frame,const FMinimalViewInfo& View)
+{
+    return MeasurePair(Hero,Body,Wheel,Frame,&View,EGripTrial::Minigun);
 }
 
 static bool MeasureChorus(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Collar,

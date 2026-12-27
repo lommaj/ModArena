@@ -3,7 +3,7 @@
 # replicated copy of the host. No target swapping or local shot injection.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -21,10 +21,11 @@ $vault=$Mode -eq 'VAULT'
 $wisp=$Mode -eq 'WISP'
 $duet=$Mode -eq 'DUET'
 $chorus=$Mode -eq 'CHORUS'
-$circuit=$vault -or $wisp -or $chorus
+$minigun=$Mode -eq 'MINIGUN'
+$circuit=$vault -or $wisp -or $chorus -or $minigun
 $vortex=$Mode -eq 'VORTEX'
-$launcher=$circuit -or $vortex
-if($Moving -and ($launcher -or $duet)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
+$launcher=($circuit -and !$minigun) -or $vortex
+if($Moving -and ($launcher -or $duet -or $minigun)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
 $movement=if($Moving){'-moving'}else{''}
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
@@ -62,6 +63,7 @@ if(!$CheckOnly){
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
             if($chorus){$opts+='-RemoteChorus'}
+            if($minigun){$opts+='-RemoteMinigun'}
             if($vortex){$opts+='-RemoteVortex'}
             if($Moving){$opts+='-RemoteMoving'}
             if($role -eq 'host'){$opts+="-port=$Port"}elseif($Reduced){$opts+='-RemoteReduced'}
@@ -102,14 +104,14 @@ $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
 if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent -ne ($server -match 'REMOTE strafe ')){
     throw 'Moving/stationary evidence mismatch'
 }
-$want=if($chorus){12}elseif($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
+$want=if($minigun){16}elseif($chorus){12}elseif($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
 $expected=if($Reduced -and !$duet -and !$chorus){0}else{$want}
-$mesh=@{CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
-$action=@{CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
-$playlist=if($launcher -or $duet){'DM'}else{$Mode}
+$mesh=@{MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$playlist=if($launcher -or $duet -or $minigun){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
-$maxFrames=if($duet){360}elseif($launcher){480}else{120}
+$maxFrames=if($duet){360}elseif($launcher -or $minigun){480}else{120}
 $minSpan=if($duet){100}else{170}
 if($count -lt 120 -or $count -gt $maxFrames){throw 'Incomplete capture'}
 $source=[regex]::Match($server,"REMOTE ready role=host mode=$playlist id=(\d+) life=(\d+) guest=(\d+)")
@@ -123,7 +125,7 @@ if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=
    ($server+$client) -match 'PULSE_DROP|Fatal error:|Ensure condition failed'){
     throw 'Peer identity, input or completion mismatch'
 }
-$slot=if($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
+$slot=if($minigun){10}elseif($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
 $accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=$slot deadline=(\d+\.\d+)")
 $sent=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=\d distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
 $received=[regex]::Matches($client,"PULSE_RECV action=$action type=\w+ style=(\d+) alt=\d distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+)")
@@ -189,7 +191,7 @@ foreach($row in $rows){
     $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
-if(!$launcher -and !$duet -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if(!$launcher -and !$duet -and !$minigun -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
 if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
@@ -426,7 +428,7 @@ if($launcher){
     foreach($obj in $objects.Values){
         if(!$obj.mesh -or $obj.trail -ne (!$Reduced -and !$chorus)){throw "Missing $Mode mesh or incorrect first trail state"}
     }
-}elseif(!$duet -and $Mode -ne 'DM'){
+}elseif(!$duet -and !$minigun -and $Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
     if($draw.Count -ne 1 -or $client -notmatch "REMOTE origin id=$id life=$life delta="){throw 'Missing first rendered beam'}
     $parts=$draw[0].Groups
@@ -461,11 +463,24 @@ if($Mode -eq 'DM' -or $circuit){
         # on Wisp's 1.25x world mount. Verify both endpoints at the actual lip.
         $near=[double]$v[4].Value
         $far=[double]$v[5].Value
-        $bad=if($wisp){[Math]::Abs($near+1.125) -gt .01 -or [Math]::Abs($far-11.475) -gt .01}
+        $bad=if($minigun){[Math]::Abs($near+.46875) -gt .01 -or [Math]::Abs($far-6.225) -gt .01}
+             elseif($wisp){[Math]::Abs($near+1.125) -gt .01 -or [Math]::Abs($far-11.475) -gt .01}
              else{[Math]::Abs($near) -gt 1 -or $far -gt 9 -or $far -lt 1}
         if([int]$v[1].Value -ne $i -or [double]$v[3].Value -gt .1 -or $bad){throw "Flash geometry outside bore at $i"}
         $lit=$v[2].Value -eq '1'
-        if($lit -and !$show){++$flashes}
+        if($minigun){
+            # A new shot may arrive before the preceding card goes dark.
+            $fired=[int]$seen[($lastEngine-$count+1+$i).ToString()].seq -gt $flashes
+            if($lit -ne ($fired -or ($i -and [double]$seen[($lastEngine-$count+$i).ToString()].flash -gt 0))){
+                throw "Missing or unexpected Minigun flash at $i"
+            }
+            $record=$seen[($lastEngine-$count+1+$i).ToString()]
+            $remaining=if($fired){.038}elseif($i){[double]$seen[($lastEngine-$count+$i).ToString()].flash}else{0.}
+            if([math]::Abs([double]$record.flash-[math]::Max(0.,$remaining-[double]$record.dt)) -gt .00002){
+                throw "Minigun flash clock mismatch at $i"
+            }
+            if($fired){++$flashes}
+        }elseif($lit -and !$show){++$flashes}
         if($lit -and ($i -lt 30 -or $i -ge $count-1)){throw 'Flash persisted outside firing window'}
         if($lit -and $circuit -and $rows[$i].Value -notmatch " seq=$flashes "){throw "Flash on wrong shot at $i"}
         $show=$lit
@@ -476,7 +491,7 @@ if($Mode -eq 'DM' -or $circuit){
 }
 if($Reduced){
     if($flash -gt 0 -or $travel -gt .01){throw 'Unexpected motion in reduced FX'}
-}elseif(!$launcher -and $travel -lt .1){throw 'No visible mechanism motion'}
+}elseif(!$launcher -and !$minigun -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
 if($duet){
@@ -685,6 +700,197 @@ if($Moving){
     $summary.minHeadDistancePx=$minHead
     $summary.muzzleGapBoundPx=$maxGapPx
     Write-Host "Moving $Mode / minimum shooter step $minStep cm / minimum lip travel $minTipStepPx px / head separation $minHead px / muzzle gap <= $maxGapPx px"
+}
+if($minigun){
+    $keys=[regex]::Matches($server,'REMOTE (?:input [LR]MB (?:down|up)|accepted .+)')
+    $aim=[regex]::Match($server,"REMOTE aim id=$id life=$life yaw=([-\d.]+) pitch=([-\d.]+)")
+    if(!$aim.Success -or $server -notmatch '(?s)REMOTE pickup slot=10 before=0 after=60 pad=9\b.*REMOTE input Hyphen down.*REMOTE input Hyphen up.*REMOTE aim .*REMOTE input LMB down' -or
+       $keys.Count -ne 20 -or $keys[0].Value -ne 'REMOTE input LMB down' -or $keys[7].Value -ne 'REMOTE input LMB up' -or
+       $keys[8].Value -ne 'REMOTE input RMB down' -or $keys[19].Value -ne 'REMOTE input RMB up' -or
+       [regex]::Matches($server,'PULSE_SEND ').Count -ne $want -or [regex]::Matches($client,'PULSE_RECV ').Count -ne $want -or
+       $client -match 'REMOTE proxy |EXIT mesh |REMOTE draw span=1'){throw 'Expected Minigun pickup, primary and overdrive hitscan bursts'}
+    $yaw=[double]$aim.Groups[1].Value*[math]::PI/180.
+    $pitch=[double]$aim.Groups[2].Value*[math]::PI/180.
+    $forward=@(([math]::Cos($yaw)*[math]::Cos($pitch)),([math]::Sin($yaw)*[math]::Cos($pitch)),[math]::Sin($pitch))
+    $drums=[regex]::Matches($client,'REMOTE minigun f=(\d+) seq=(\d+) marker=([-\d.]+) speed=([-\d.]+) target=([-\d.]+) hold=([-\d.]+) rimsCm=([\d.]+) headPx=([\d.]+)')
+    $atlas=[regex]::Matches($client,'REMOTE atlas f=(\d+) body=(\d+) rotor=(\d+)')
+    $paths=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_DRAW span=0 length=([\d.]+) path=([\d.]+) valid=1 origin=([-\d.,]+) begin=([-\d.,]+) end=([-\d.,]+)')
+    if($drums.Count -ne $count -or $atlas.Count -ne $count -or $paths.Count -ne $want){throw 'Incomplete Minigun frame or tracer evidence'}
+    $turn=$speed=$target=$hold=0.
+    $lastSeq=0
+    $onsets=@{}
+    $minHead=1280.
+    $peak=@(0.,0.)
+    $coast=@(0.,0.)
+    $idle=0
+    for($i=0;$i -lt $count;++$i){
+        $m=$drums[$i].Groups
+        $pose=$seen[($lastEngine-$count+1+$i).ToString()]
+        if($pose.socket -cne 'hand_r'){throw "Wrong Minigun mount at $i"}
+        $level=[int]$pose.seq
+        $dt=[double]$pose.dt
+        $a=$atlas[$i].Groups
+        if([int]$m[1].Value -ne $i -or [int]$m[2].Value -ne $level -or [int]$a[1].Value -ne $i -or
+           [int]$a[2].Value -lt 2048 -or [int]$a[3].Value -lt 2048 -or [double]$m[7].Value -gt .01 -or
+           [double]$m[8].Value -lt 160 -or $dt -le 0 -or $level-$lastSeq -gt 1 -or
+           ($i -and ($pose.eye -cne $fixedEye -or $pose.look -cne $fixedLook -or [math]::Abs([double]$pose.t-$priorTime-$dt) -gt .001))){
+            throw "Invalid Minigun camera, atlas, cadence or bore at $i"
+        }
+        $fixedEye=$pose.eye
+        $fixedLook=$pose.look
+        $priorTime=[double]$pose.t
+        $minHead=[math]::Min($minHead,[double]$m[8].Value)
+        $burst=[int]($level -gt 6)
+        if($level -ne $lastSeq){
+            if($i -lt 30 -or ($level -eq 7 -and $idle -lt 6)){throw "Unexpected Minigun cue at $i"}
+            $period=if($burst){.055}else{.085}
+            $hold=2.*$period+.05
+            $target=25./$period
+            $onsets.Add($level,$pose)
+        }
+        # Independently integrate the two portions of this tick, including
+        # ticks straddling the end of the drive or the end of the coast.
+        $powered=[math]::Min($dt,$hold)
+        $hold-=$powered
+        $up=[math]::Min($powered,($target-$speed)/2850.)
+        $next=$speed+$up*2850.
+        $step=.5*($speed+$next)*$up+$next*($powered-$up)
+        $down=[math]::Min($dt-$powered,$next/1600.)
+        $speed=[math]::Max(0.,$next-$down*1600.)
+        $tail=.5*($next+$speed)*$down
+        $turn+=$step+$tail
+        $peak[$burst]=[math]::Max($peak[$burst],$speed)
+        $coast[$burst]+=$tail
+        $idle=if($speed -lt .001 -and $hold -lt .00001){$idle+1}else{0}
+        $power=2.6+5.4*$speed/520.
+        if([math]::Abs([double]$m[3].Value-$turn) -gt .05 -or [math]::Abs([double]$m[4].Value-$speed) -gt .05 -or
+           [math]::Abs([double]$m[5].Value-$target) -gt .01 -or [math]::Abs([double]$m[6].Value-$hold) -gt .00005 -or
+           $step+$tail -ge 30 -or (Get-PeerDistance $pose.signal.Split(',') @($power,($power*.33245),($power*.03689))) -gt .01){
+            throw "Minigun marker, speed, coast or band mismatch at $i (expected angle $turn speed $speed hold $hold)"
+        }
+        $lastSeq=$level
+    }
+    if($idle -lt 14 -or (!$Reduced -and ($peak[0] -lt 294 -or $peak[1] -lt 454 -or $coast[0] -lt 26 -or $coast[1] -lt 64))){
+        throw 'Missing peak or coast to rest in a Minigun burst'
+    }
+    $sideFallback=$client -match 'REMOTE side fallback'
+    $inCrop=0
+    $projected=[regex]::Matches($client,'REMOTE glintView engine=(\d+) x=([-\d.]+) y=([-\d.]+) depth=([-\d.]+) clear=([01])\s*\[[^\r\n]*?REMOTE glint engine=\1 at=([-\d.,]+) dir=([-\d.,]+) length=([\d.]+)')
+    if($projected.Count -ne [regex]::Matches($client,'REMOTE glint ').Count -or
+       $projected.Count -ne [regex]::Matches($client,'REMOTE glintView ').Count -or
+       [regex]::Matches($client,'PULSE_RECV action=minigun .+ posed=1\b').Count -ne $want){throw 'Missing posed Minigun trace or glint projection'}
+    # Verify the reported camera projection independently, so a side view
+    # cannot pass as a trajectory take by reporting only the lit component.
+    [double[]]$eyePoint=$fixedEye.Split(',')
+    [double[]]$lookPoint=$fixedLook.Split(',')
+    $cameraRange=Get-PeerDistance $eyePoint $lookPoint
+    $viewAxis=foreach($k in 0..2){($lookPoint[$k]-$eyePoint[$k])/$cameraRange}
+    $horizontal=[math]::Sqrt($viewAxis[0]*$viewAxis[0]+$viewAxis[1]*$viewAxis[1])
+    $firstGlint=[long]$origins[0].Groups[1].Value
+    $lastGlint=[long]$origins[$want-1].Groups[1].Value
+    foreach($draw in $projected){
+        $g=$draw.Groups
+        $clock=[long]$g[1].Value
+        if($clock -lt $firstGlint -or $clock -gt $lastGlint+4 -or !$seen.ContainsKey($clock.ToString())){
+            throw 'Minigun glint outside the firing window'
+        }
+        [double[]]$at=$g[6].Value.Split(',')
+        $offset=foreach($k in 0..2){$at[$k]-$eyePoint[$k]}
+        $along=($offset[0]*$viewAxis[0]+$offset[1]*$viewAxis[1])/$horizontal
+        $depth=$along*$horizontal+$offset[2]*$viewAxis[2]
+        $magnification=640./([math]::Tan([math]::PI*24/180)*[math]::Max(1.,$depth))
+        $screenX=640.+$magnification*($offset[1]*$viewAxis[0]-$offset[0]*$viewAxis[1])/$horizontal
+        $screenY=360.-$magnification*($horizontal*$offset[2]-$along*$viewAxis[2])
+        if([math]::Abs([double]$g[2].Value-$screenX) -gt .02 -or [math]::Abs([double]$g[3].Value-$screenY) -gt .02 -or
+           [math]::Abs([double]$g[4].Value-$depth) -gt .01){throw "Minigun glint projection mismatch at engine $clock"}
+    }
+    $minWireGap=1.e6
+    $lastDraw=-1
+    $maxSpread=@(0.,0.)
+    for($i=0;$i -lt $want;++$i){
+        $alt=[int]($i -ge 6)
+        $period=if($alt){.055}else{.085}
+        $d=[double]$accepted[$i].Groups[2].Value
+        if($keys[1+$i+2*$alt].Value.Trim() -ne "$($accepted[$i].Value) alt=$alt ammo=$(59-$i)" -or
+           $sent[$i].Value -notmatch "style=10 alt=$alt " -or $received[$i].Value -notmatch "type=trace style=10 alt=$alt " -or
+           $cues[$i].Value -notmatch " alt=$alt " -or ($i -eq 6 -and $d-$previous -lt .6) -or
+           ($i -and $i -ne 6 -and ($d-$previous -lt $period-.001 -or $d-$previous -gt $period+.04))){
+            throw "Minigun shot $i input, cadence, cue or debit"
+        }
+        $previous=$d
+        [double[]]$ray=$sent[$i].Groups[2].Value.Split(',')
+        $len=Get-PeerDistance $ray[0..2] $ray[3..5]
+        $limit=if($alt){4500.}else{5500.}
+        $cone=if($alt){2.8}else{1.1}
+        $dot=0.
+        foreach($k in 0..2){$dot+=($ray[$k+3]-$ray[$k])*$forward[$k]}
+        if($len -lt 300 -or $len -gt $limit+.05 -or $dot/$len -lt [math]::Cos(($cone+.02)*[math]::PI/180.)){
+            throw "Minigun hit outside the stock aim cone at $i"
+        }
+        $spread=[math]::Acos([math]::Min(1.,$dot/$len))*180./[math]::PI
+        $maxSpread[$alt]=[math]::Max($maxSpread[$alt],$spread)
+        $engine=$origins[$i].Groups[1].Value
+        $pose=$seen[$engine]
+        $tr=$paths[$i].Groups
+        if([long]$engine -le $lastDraw -or [int]$pose.f -lt 30 -or [long]$engine%1000 -ne [int]$tr[1].Value -or
+           (!$Reduced -and [math]::Abs([long]$engine-[long]$onsets[$i+1].engine) -gt 1)){
+            throw "Minigun trace outside its shot at $i"
+        }
+        $lastDraw=[long]$engine
+        [double[]]$rootPoint=$tr[4].Value.Split(',')
+        [double[]]$hit=$received[$i].Groups[2].Value.Split(',')[3..5]
+        $range=Get-PeerDistance $rootPoint $hit
+        $wire=Get-PeerDistance $rootPoint $ray[0..2]
+        $minWireGap=[math]::Min($minWireGap,$wire)
+        if($wire -lt 30 -or $range -lt 200 -or [math]::Abs([double]$tr[3].Value-($range-81.)) -gt .05 -or
+           (Get-PeerDistance $rootPoint $pose.tip.Split(',')) -gt .05){throw "Minigun glint did not originate on the barrel at $i"}
+        $axis=foreach($k in 0..2){($hit[$k]-$rootPoint[$k])/$range}
+        $startPoint=foreach($k in 0..2){$rootPoint[$k]+76.5*$axis[$k]}
+        $endPoint=foreach($k in 0..2){$hit[$k]-4.5*$axis[$k]}
+        if((Get-PeerDistance $startPoint $tr[5].Value.Split(',')) -gt .05 -or
+           (Get-PeerDistance $endPoint $tr[6].Value.Split(',')) -gt .05){throw "Incorrect Minigun tracer endpoints at $i"}
+        # Compare the visible registered component with this shot. Its center
+        # may already have advanced toward the impact by the time of capture.
+        $glints=@($projected | Where-Object {$_.Groups[1].Value -eq $engine})
+        [double[]]$remoteRay=$received[$i].Groups[2].Value.Split(',')
+        $distance=Get-PeerDistance $remoteRay[0..2] $remoteRay[3..5]
+        $duration=[math]::Clamp(.018+$distance*.000014,.024,.062)
+        $age=[double]$pose.dt/$duration
+        if($age -ge 1.){$age=.5}
+        $matched=0
+        foreach($glint in $glints){
+            $g=$glint.Groups
+            [double[]]$at=$g[6].Value.Split(',')
+            $along=Get-PeerDistance $rootPoint $at
+            $center=foreach($k in 0..2){$rootPoint[$k]+$along*$axis[$k]}
+            if([math]::Abs($along-76.5-$age*($range-81.)) -lt .15 -and
+               [math]::Abs([double]$g[8].Value-9.*(1.-.42*$age)) -lt .002 -and
+               [math]::Abs([double]$g[8].Value-[double]$tr[2].Value) -lt .011 -and
+               (Get-PeerDistance $axis $g[7].Value.Split(',')) -lt .001 -and
+               (Get-PeerDistance $at $center) -lt .05){
+                $inside=[double]$g[2].Value -ge 5 -and [double]$g[2].Value -le 1275 -and
+                    [double]$g[3].Value -ge 5 -and [double]$g[3].Value -le 715 -and
+                    [double]$g[4].Value -gt 10 -and $g[5].Value -eq '1'
+                if($inside){++$inCrop}elseif(!$sideFallback){throw "Minigun glint outside view or obscured at $i"}
+                ++$matched
+            }
+        }
+        if($matched -ne 1){throw "No unique registered Minigun glint at $i"}
+    }
+    $summary.turnDegrees=$turn
+    $summary.sideFallback=$sideFallback
+    $summary.inCropGlints=$inCrop
+    $summary.allGlintsInView=$inCrop -eq $want
+    if($sideFallback){Write-Warning "Minigun side fallback. $inCrop/$want first glints in crop. Remaining paths are verified by component telemetry only."}
+    $summary.primaryPeak=$peak[0]
+    $summary.overdrivePeak=$peak[1]
+    $summary.primaryCoastDegrees=$coast[0]
+    $summary.overdriveCoastDegrees=$coast[1]
+    $summary.minHeadDistancePx=$minHead
+    $summary.minSightOffsetCm=$minWireGap
+    $summary.primarySpreadDegrees=$maxSpread[0]
+    $summary.overdriveSpreadDegrees=$maxSpread[1]
+    $summary.glints=$paths.Count
 }
 if($launcher){$summary.turnDegrees=$turn; $summary.firstVisibleProxies=$flightIds.Count; $summary.renderedGapCm=$gap}
 if($chorus){

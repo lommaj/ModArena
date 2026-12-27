@@ -41,6 +41,7 @@ $railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $Wea
 $loadSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -in 3,8 -and $AlternateHold -and !$Sustain
 $duetSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 1 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
+$miniSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 11 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
@@ -48,8 +49,8 @@ if($RailCycle){
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
     if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
-       (!$duetSurface -and !$chorusSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
-        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1 or 4.'
+       (!$duetSurface -and !$chorusSurface -and !$miniSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
+        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4 or 11.'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -296,7 +297,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     if($rockets.Count){throw "Unexpected rocket input in $Log"}
     if(!$Alt -and ($buttons.Count -or $ammo.Count -or $beam.Count -or $cells.Count)){throw "Unexpected alternate in $Log"}
     if($Alt){
-        $edges=if($bio){@(30,0,180,230)}elseif($chorusSurface){@(45,189)}else{@(30,174)}
+        $edges=if($bio){@(30,0,180,230)}elseif($chorusSurface -or $miniSurface){@(45,189)}else{@(30,174)}
         if($buttons.Count -ne $edges.Count -or $ammo.Count -ne $shots.Count -or
            ($bio -and ($shots.Count -ne 2 -or $beam.Count -or $cells.Count -ne 12)) -or
            ($rotary -and ($shots.Count -ne 44 -or $drum.Count -ne 181 -or $beam.Count -or $cells.Count -or $Count -lt 211)) -or
@@ -394,19 +395,19 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         # from input, ammo, accepted-shot and observer checks.
         $speed=25.0/.055
         $ramp=$speed/2850.0
-        $until=($previous-30)/60.0+.16
+        $until=($previous-$edges[0])/60.0+.16
         $line=$start[0].LineNumber
         for($sample=0;$sample -le 180;++$sample){
             $f=30+$sample
             $row=$drum[$sample]
             if($row.LineNumber -le $line -or $row.LineNumber -ge $end[0].LineNumber -or
                $row.Line -cnotmatch "REEL drum f=$f life=$life milliDeg=(-?\d+)\s*$" -or
-               ($sample -eq 0 -and $row.LineNumber -ge $buttons[0].LineNumber) -or
-               ($sample -eq 145 -and $row.LineNumber -le $buttons[1].LineNumber)){
+               ($f -eq $edges[0] -and $row.LineNumber -ge $buttons[0].LineNumber) -or
+               ($f -eq $edges[1]+1 -and $row.LineNumber -le $buttons[1].LineNumber)){
                 throw "Invalid Minigun observation at $f in $Log"
             }
             $line=$row.LineNumber
-            $t=$sample/60.0
+            $t=[math]::Max(0.,($f-$edges[0])/60.0)
             $rise=[Math]::Min($t,$ramp)
             $coast=[Math]::Min([Math]::Max($t-$until,0.0),$speed/1600.0)
             $expected=1425.0*$rise*$rise+$speed*([Math]::Min($t,$until)-$rise+$coast)-800.0*$coast*$coast
@@ -608,7 +609,7 @@ function Measure-ReelOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$F
     " mode=$mode round=$round travelCm=$([Math]::Round($stroke,3)) signalRGBSum=$([Math]::Round($low,3))..$([Math]::Round($high,3)) recovered"
 }
 
-function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[long]$Clock,[bool]$Rail,[bool]$Duet=$false){
+function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[long]$Clock,[bool]$Rail,[bool]$Duet=$false,[bool]$Minigun=$false){
     # The marker is emitted synchronously inside PresentPulse for the camera
     # owner. Pair only its immediate send and local receive, never a bot's.
     $events=@($Lines -cmatch 'REEL ownerRay |PULSE_(SEND|RECV|DROP) ')
@@ -618,7 +619,7 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
     $views=@($Lines -cmatch 'REEL surface f=')
     $n='-?\d+\.\d+'
     $v="$n,$n,$n"
-    $kind=if($Rail){'glacier type=beam'}elseif($Duet){'duet type=trace'}else{'pulse type=trace'}
+    $kind=if($Rail){'glacier type=beam'}elseif($Duet){'duet type=trace'}elseif($Minigun){'minigun type=trace'}else{'pulse type=trace'}
     $alt=[int]$Rail
     $paired=$short=$seen=0
     $maxPx=0.
@@ -626,18 +627,19 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
         if($events[$i] -cnotmatch 'REEL ownerRay '){continue}
         if($seen -ge $Shots.Count -or $Shots[$seen] -cnotmatch 'REEL shot f=(\d+) '){throw 'Unexpected owner ray'}
         $f=[int]$Matches[1];$engine=$Clock+$f
-        if($Duet){
+        if($Duet -or $Minigun){
             if($Shots[$seen] -cnotmatch ' heavy=([01]) valid=1\s*$' -or
-               !$Tips.ContainsKey($f) -or !$Tips.ContainsKey($f+1)){throw "Missing Duet trigger or lip f=$f"}
+               !$Tips.ContainsKey($f) -or !$Tips.ContainsKey($f+1)){throw "Missing $kind trigger or lip f=$f"}
             $alt=[int]$Matches[1]
         }
         if($events[$i] -cnotmatch "REEL ownerRay f=$f engine=$engine\s*$" -or
-           $events[$i+1] -cnotmatch "PULSE_SEND style=(\d+) alt=$alt distance=(\d+\.\d+) contact=[01] dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){
+           $events[$i+1] -cnotmatch "PULSE_SEND style=(\d+) alt=$alt distance=(\d+\.\d+) contact=([01]) dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){
             throw "Missing accepted owner ray f=$f"
         }
-        $style=$Matches[1];$sent=[double]$Matches[2];$path=$Matches[3]
+        $style=$Matches[1];$sent=[double]$Matches[2];$path=$Matches[4];$contact=$Matches[3]
         if($Duet -and $style -ne '0'){throw "Wrong Duet pulse style f=$f"}
-        if($events[$i+2] -cnotmatch "PULSE_RECV action=$kind style=$style alt=$alt distance=(\d+\.\d+) contact=[01] reduced=0 xyz=$([regex]::Escape($path)) posed=1\s*$" -or
+        if($Minigun -and ($style -ne '10' -or $sent -gt (5500.-1000.*$alt)+.1)){throw "Wrong Minigun pulse f=$f"}
+        if($events[$i+2] -cnotmatch "PULSE_RECV action=$kind style=$style alt=$alt distance=(\d+\.\d+) contact=$contact reduced=0 xyz=$([regex]::Escape($path)) posed=1\s*$" -or
            [math]::Abs([double]$Matches[1]-$sent) -gt .101){
             throw "Wrong local owner ray f=$f"
         }
@@ -666,6 +668,28 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
                     for($a=0;$a -lt 3;++$a){$r2+=[math]::Pow($point[$a]-[double]$Matches[$a+1],2)}
                     if($r2 -gt 130.*130.){$suppressed=$false;break}
                 }
+            }
+        }
+        if($Minigun -and !$suppressed -and .018+$sent*.000014 -le .024){
+            # At 60 Hz the 24 ms minimum lifetime gives one possible draw.
+            # FArenaPulseCloud fades the moving center, not the distant hit.
+            # Both possible first-draw poses must put its center inside 130 cm.
+            $suppressed=$true
+            foreach($tickFrame in $f,($f+1)){
+                $sample=@($views -cmatch "REEL surface f=$tickFrame ")
+                if($sample.Count -ne 1 -or $sample[0] -cnotmatch " eye=X=($n) Y=($n) Z=($n) "){throw "Missing Minigun eye f=$tickFrame"}
+                $tip=$Tips[$tickFrame]
+                $range=0.
+                for($a=0;$a -lt 3;++$a){$range+=[math]::Pow($end[$a]-$tip[$a],2)}
+                $range=[math]::Sqrt($range)
+                if($range -le 72.+2.*$half){continue}
+                $along=72.+$half+($range-72.-2.*$half)/(60.*.024)
+                $r2=0.
+                for($a=0;$a -lt 3;++$a){
+                    $center=$tip[$a]+($end[$a]-$tip[$a])*$along/$range
+                    $r2+=[math]::Pow($center-[double]$Matches[$a+1],2)
+                }
+                if($r2 -ge 130.*130.){$suppressed=$false;break}
             }
         }
         $found=0
@@ -1232,6 +1256,93 @@ function Measure-ChorusPaths([string[]]$Lines,[hashtable]$Casts,[hashtable]$Tips
     "exits=$($exits.Count) threeTickFlights=$full contacts=$contacts minBoltEstimatePx=$minimum maxExitGapPx=$maxGap"
 }
 
+function Measure-MinigunSurface([string]$Log,[int]$Life,[bool]$Overdrive){
+    $lines=Get-Content -LiteralPath $Log
+    $poses=@($lines -cmatch 'REEL rotaryView ')
+    $shots=@($lines -cmatch 'REEL shot ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'MINIGUN_GRIP_STUDY ')
+    $counts=Get-RecordedGrip $Log
+    $start=if($Overdrive){45}else{60}
+    $end=if($Overdrive){189}else{200}
+    $period=if($Overdrive){.055}else{.085}
+    $expected=[int][math]::Ceiling(($end-$start)/(60.*$period))
+    if($poses.Count -ne 270 -or $grips.Count -ne 270 -or $shots.Count -ne $expected -or
+       $summary.Count -ne 1 -or $summary[0] -cnotmatch 'MINIGUN_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
+       ($lines -cmatch 'REEL refill |EXIT mesh view=owner |REEL barrel ')){throw 'Incomplete Minigun poses, shots or grips'}
+    $casts=@{}
+    for($i=0;$i -lt $shots.Count;++$i){
+        if($shots[$i] -cnotmatch "REEL shot f=(\d+) key=11 slot=10 display=10 life=$Life held=1 heavy=$([int]$Overdrive) valid=1\s*$"){throw 'Invalid Minigun shot'}
+        $f=[int]$Matches[1]
+        if((!$i -and $f -ne $start) -or $f -ge $end -or [math]::Abs($f-$start-60.*$period*$i) -gt 1.01){throw "Wrong Minigun cadence f=$f"}
+        $casts.Add($f,$i)
+    }
+    # Integrate a 2850 deg/s² startup, powered rotation until two periods
+    # plus 50 ms after the final shot, and a 1600 deg/s² coast down.
+    $speed=25./$period
+    $ramp=$speed/2850.
+    $until=($f-$start)/60.+2.*$period+.05
+    $tips=@{}
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    $pose="REEL rotaryView f=(\d+) engine=(\d+) life=$Life round=(\d+) lmb=([01]) rmb=([01]) ammo=(\d+) cooldown=($n) shell=$maps rotor=$maps angle=($n) band=($v) tip=($v) depth=($n) x=($n) y=($n) clear=($n) flash=($n) gapCm=($n) gapPx=($n) rimsCm=($n) rimsPx=($n)\s*$"
+    $maxRight=$maxLeft=0.
+    $minFlash=$minClear=1.e6
+    $maxFlash=$maxRim=$worst=0.
+    $fired=0
+    for($f=30;$f -lt 300;++$f){
+        if($poses[$f-30] -cnotmatch $pose){throw "Missing Minigun body, drum maps or signals f=$f"}
+        if($f -eq 30){$clock=[long]$Matches[2]-30; $round=$Matches[3]}
+        $held=$f -ge $start -and $f -lt $end
+        if($casts.ContainsKey($f)){
+            ++$fired
+            $last=$f
+            $minFlash=[math]::Min($minFlash,[double]$Matches[15])
+        }
+        $tips[$f]=[double[]]($Matches[10] -split ',')
+        $minClear=[math]::Min($minClear,[double]$Matches[14])
+        $maxFlash=[math]::Max($maxFlash,[double]$Matches[17])
+        $maxRim=[math]::Max($maxRim,[double]$Matches[19])
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or $round -ne $Matches[3] -or
+           [int]$Matches[4] -ne [int]($held -and !$Overdrive) -or [int]$Matches[5] -ne [int]($held -and $Overdrive) -or
+           [int]$Matches[6] -ne 60-$fired -or [double]$Matches[11] -le 10 -or
+           [math]::Abs([double]$Matches[12]) -ge 640 -or [double]$Matches[13] -lt 20 -or [double]$Matches[13] -ge 360 -or
+           [double]$Matches[16] -lt 0 -or [double]$Matches[17] -lt 0 -or [double]$Matches[18] -lt 0 -or [double]$Matches[19] -lt 0 -or
+           $minClear -lt 20 -or $minFlash -lt 1 -or [double]$Matches[16] -gt .01 -or $maxFlash -gt .5 -or
+           [double]$Matches[18] -gt .02 -or $maxRim -gt .5 -or
+           ((!$fired -or $f-$last -gt 1) -and [double]$Matches[15] -ne 0)){throw "Invalid Minigun pose, muzzle, flash or trigger f=$f"}
+        $t=[math]::Max(0.,($f-$start+1)/60.)
+        $rise=[math]::Min($t,$ramp)
+        $coast=[math]::Min([math]::Max($t-$until,0.),$speed/1600.)
+        $turn=1425.*$rise*$rise+$speed*([math]::Min($t,$until)-$rise+$coast)-800.*$coast*$coast
+        $worst=[math]::Max($worst,[math]::Abs([math]::IEEERemainder($turn-[double]$Matches[8],360.)))
+        if($worst -gt .1){throw "Wrong Minigun phase f=$f expected=$turn actual=$($Matches[8])"}
+        $drive=(2850.*$rise-1600.*$coast)/520.
+        $remaining=[double]$Matches[7]
+        if($fired -and [math]::Abs($remaining-($period*$fired-($f-$start)/60.)) -gt .0001){throw "Wrong Minigun cooldown f=$f"}
+        $band=[double[]]($Matches[9] -split ',')
+        $level=.16+3.4*[math]::Max($drive,[math]::Max(0.,$remaining/$period))
+        if([math]::Abs($band[0]-$level) -gt .001 -or [math]::Abs($band[1]-.33245*$level) -gt .001 -or
+           [math]::Abs($band[2]-.03689*$level) -gt .001){throw "Wrong Minigun band f=$f"}
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$($clock+$f) rotor=17140 right=$($counts.right.faces) left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[2] -le 0 -or [double]$Matches[3] -le 0 -or [double]$Matches[4] -le 0){throw "Obstructed Minigun hands f=$f"}
+        # Both hands sit on the fixed housing, clear of the moving barrel group.
+        $maxRight=[math]::Max($maxRight,[double]$Matches[3])
+        $maxLeft=[math]::Max($maxLeft,[double]$Matches[4])
+        if($maxRight -ge .5 -or $maxLeft -ge .5){throw "Unseated Minigun hands f=$f"}
+    }
+    $path=Join-Path (Split-Path -Parent $Log) 'OwnerGrip-035.json'
+    $study=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    if($study.frame -ne 35 -or $study.engine -ne $clock+35 -or $study.mesh -cne 'SM_Minigun158' -or
+       $study.body.f.Count -ne 27264 -or $study.rotor.f.Count -ne 17140 -or
+       $study.right.f.Count -ne $counts.right.faces -or $study.left.f.Count -ne $counts.left.faces){
+        throw "Incorrect Minigun grip assembly in $path"
+    }
+    $paths=Measure-OwnerRays $lines $shots $tips $clock $false $false $true
+    " shots=$fired speedDegSec=$speed maxAngleError=$worst gripSamples=270 dumps=5 bodyFaces=27264 rotorFaces=17140 maxRightCm=$maxRight maxLeftCm=$maxLeft minClearPx=$minClear minFlashPx=$minFlash maxFlashGapPx=$maxFlash maxRimGapPx=$maxRim $paths"
+}
+
 function Measure-ChorusSurface([string]$Log,[int]$Life,[bool]$Link){
     $lines=Get-Content -LiteralPath $Log
     $poses=@($lines -cmatch 'REEL chorusView ')
@@ -1445,7 +1556,7 @@ function Measure-FluxSurface([string[]]$Lines,[int]$Life){
 
 function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false){
     # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
-    $mesh=@('SM_Pulse158','SM_Tide','SM_Nova','SM_Flux158','SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
+    $mesh=if($Key -le 9){@('SM_Pulse158','SM_Tide','SM_Nova','SM_Flux158','SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]}
     if($Playlist -eq 'Instagib'){$mesh='SM_LanceSleeve'}
     if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
@@ -1454,17 +1565,18 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $vault=$circuit -and $Key -eq 3
     $duet=$circuit -and $Key -eq 1
     $chorus=$circuit -and $Key -eq 4
+    $mini=$circuit -and $Key -eq 11
     $flux=$Playlist -eq 'ArenaDM' -and $Key -eq 4
     if($flux){$hands=1}
     if($circuit){
-        if((!$vault -and !$wisp -and !$duet -and !$chorus) -or $Cycle){throw 'Expected Duet, Vault, Chorus or Wisp for Circuit surface evidence'}
-        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}else{'SM_Vault158'}
+        if((!$vault -and !$wisp -and !$duet -and !$chorus -and !$mini) -or $Cycle){throw 'Expected Duet, Vault, Chorus, Minigun or Wisp for Circuit surface evidence'}
+        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($mini){'SM_Minigun158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
     $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -1593,6 +1705,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
         elseif($chorus){Measure-ChorusSurface $Log $life $AlternateHold.IsPresent}
+        elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
         elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
@@ -1794,6 +1907,7 @@ foreach($mode in $Modes){
     if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
     if($duetSurface){$argv+='-ReelDuetSurface','-PulseProof'}
     if($chorusSurface){$argv+='-ChorusGripStudy','-PulseProof'}
+    if($miniSurface){$argv+='-MinigunGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}
