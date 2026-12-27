@@ -54,6 +54,7 @@ struct FArenaGripInputs
     bool bDeagle = false;
     bool bInjector = false;
     bool bCloseGrip = false;
+    bool bDuetLeft = false;
 };
 
 struct FArenaGripBoneCache

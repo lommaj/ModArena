@@ -30,7 +30,11 @@ struct FDuetTake
             int32 Slides=0,Gloves=0;
             for(USceneComponent* Child:Body->GetAttachChildren()){
                 if(!Child || !Child->IsRegistered() || !Child->IsVisible()) continue;
-                if(Camera && Child->ComponentHasTag(TEXT("ArenaGrip")) && Child->IsA<UPoseableMeshComponent>()) ++Gloves;
+                if(Camera && Child->ComponentHasTag(TEXT("ArenaGrip"))){
+                    auto* Hand=Cast<UPoseableMeshComponent>(Child);
+                    if(!ArenaView::MatchesCharacterGrip(Hand,Left) || Hand->GetComponentScale().Y<=0.) return false;
+                    ++Gloves;
+                }
                 if(!Child->ComponentHasTag(TEXT("ArenaMechanism"))) continue;
                 auto* Slide=Cast<UStaticMeshComponent>(Child);
                 if(!Slide || Slide->IsCollisionEnabled() || !Slide->GetStaticMesh() ||

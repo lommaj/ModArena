@@ -500,7 +500,7 @@ class FRun final : public IAutomationLatentCommand
                     ++Gloves;
                     if(Sleeve) continue;
                 }
-                if(!ArenaView::MatchesCharacterGrip(Glove,Support)) return TEXT("grip and outfit differ");
+                if(!ArenaView::MatchesCharacterGrip(Glove,Support || Glove->ComponentHasTag(TEXT("ArenaDuetOffhand")))) return TEXT("grip and outfit differ");
                 const auto& LOD=Data->LODRenderData[0];
                 const auto& Points=LOD.StaticVertexBuffers.PositionVertexBuffer;
                 if(!Points.GetVertexData() || !Points.GetNumVertices()) return TEXT("missing glove vertices");

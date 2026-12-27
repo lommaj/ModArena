@@ -1580,7 +1580,7 @@ struct FArenaViewModel
         // Returns true when the caller must solve a fresh pose. Keep the
         // original left mesh and mirrored-right fallback for older installs.
         bool Sync(UPoseableMeshComponent* Hand,const USkeletalMeshComponent* Outfit,bool Left,bool UseTactical,
-            USkinnedAsset* MirrorFallback=nullptr)
+            USkinnedAsset* MirrorFallback=nullptr,bool DualOffhand=false)
         {
             auto* Fabric=Outfit?Outfit->GetMaterial(0):nullptr;
             auto* Skin=Fabric?Outfit->GetSkeletalMeshAsset():nullptr;
@@ -1595,6 +1595,9 @@ struct FArenaViewModel
                     Mesh=Left && Tactical?Load(TEXT("/Game/Rigs/Grip/Tactical158/SK_Glove_L158")):nullptr;
                     if(!Mesh) Mesh=Load(Left?TEXT("/Game/Rigs/Grip/SK_Glove_L"):TEXT("/Game/Rigs/Grip/SK_Glove_R"));
                 }
+                // A partial install can also lack the stock left hand. Only
+                // the mirrored pistol can use a right rig without re-aiming.
+                if(!Mesh && DualOffhand) MirrorFallback=Load(TEXT("/Game/Rigs/Grip/SK_Glove_R"));
                 Mirrored=!Mesh && MirrorFallback;
                 USkinnedAsset* Next=Mesh?Mesh:MirrorFallback;
                 Hand->EmptyOverrideMaterials();
@@ -1752,7 +1755,7 @@ struct FArenaViewModel
 
     // Lazily allocate the second camera rig only for a paired Duet.
     TSharedPtr<FArenaViewModel> Offhand;
-    bool LastLeft=false, NextLeft=false;
+    bool LastLeft=false, NextLeft=false, bDuetLeft=false;
     void HidePair()
     {
         LastLeft=NextLeft=false;
@@ -1851,7 +1854,13 @@ struct FArenaViewModel
         // The hidden Lance glove stays stock. Its visible arm is handled by SyncArm.
         const auto* Outfit=Form==ArenaView::EForm::Sleeve?nullptr:Hero->GetMesh();
         const bool Tactical=TacticalGlove(Form) && !Hero->IsA<ARelayRunner>();
-        if(!RightBinding.Sync(Grip.Get(),Outfit,false,Tactical)) return;
+        if(!RightBinding.Sync(Grip.Get(),Outfit,bDuetLeft,Tactical,nullptr,bDuetLeft)) return;
+        // The pistol mount reflects the entire weapon. Cancel that reflection
+        // only on the already left-handed mesh. Its sibling slide stays mirrored.
+        if(bDuetLeft){
+            Grip->ComponentTags.AddUnique(TEXT("ArenaDuetOffhand"));
+            Grip->SetRelativeScale3D(FVector(1.,RightBinding.Mirrored?1.:-1.,1.));
+        }
         bTacticalGrip=Tactical;
         GripBones.InitializeFromMesh(Grip.Get());
         ClosedIndex=GripBones.bValid[3]?GripBones.RefCS[3]:FTransform::Identity;
@@ -1898,6 +1907,7 @@ struct FArenaViewModel
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
         Inputs.bVault=bAlignToWeapon && Form==ArenaCatalog::EForm::Vault;
+        Inputs.bDuetLeft=bDuetLeft && !RightBinding.Mirrored;
         Inputs.bPulse=bAlignToWeapon && Form==ArenaCatalog::EForm::Pulse;
         Inputs.bGlacier=bAlignToWeapon && Form==ArenaCatalog::EForm::Beam;
         Inputs.bVortex=bAlignToWeapon && Form==ArenaCatalog::EForm::Vortex;
@@ -1950,7 +1960,8 @@ struct FArenaViewModel
         if(!ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs)) return;
         // A cold swap can follow the component tick. Commit the new grip
         // before this frame is skinned, including at zero trigger pressure.
-        const bool bCommitGrip=Fitted || LastFittedGrip!=ArenaView::EForm::Count || bRebound;
+        const bool bCommitGrip=Fitted || Form==ArenaCatalog::EForm::Duet ||
+            LastFittedGrip!=ArenaView::EForm::Count || bRebound;
         LastFittedGrip=FitForm;
         ON_SCOPE_EXIT { if(bCommitGrip) Grip->RefreshBoneTransforms(); };
         if(Pressure<=0.) return;
@@ -1961,7 +1972,7 @@ struct FArenaViewModel
             const FName Finger=FArenaGripBoneCache::BoneNames[Slot];
             auto Bone=Grip->GetBoneTransformByName(Finger,EBoneSpaces::ComponentSpace);
             const double Degrees=Slot==5?-2.:Slot==8?-2.6:-3.;
-            const FQuat Curl(FVector::UpVector,FMath::DegreesToRadians(Degrees*Pressure));
+            const FQuat Curl(FVector::UpVector,FMath::DegreesToRadians((Inputs.bDuetLeft?-Degrees:Degrees)*Pressure));
             Bone.SetRotation((Curl*Bone.GetRotation()).GetNormalized());
             Grip->SetBoneTransformByName(Finger,Bone,EBoneSpaces::ComponentSpace);
         }
@@ -2672,6 +2683,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if(!Model.Offhand) Model.Offhand=MakeShared<FArenaViewModel>();
         auto& Other=*Model.Offhand;
         if(!Other.Body.IsValid()){
+            Other.bDuetLeft=true;
             Other.CollectorPath=Entry.Collector;
             Other.Build(this,State->Alloy,Entry);
         }else Other.SyncGrip(this);
@@ -3577,6 +3589,11 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
     Hero->Health=100;
     Hero->bReduced=Hero->bStableView=false;
     Hero->EffectsPreset=1;
+    auto* Outfit=Hero->GetMesh();
+    auto* Xan=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Rigs/Roster/SK_UT_Xan"));
+    if(!Outfit || !TestNotNull(TEXT("Duet owner outfit"),Xan)) return false;
+    Outfit->EmptyOverrideMaterials();
+    Outfit->SetSkeletalMesh(Xan);
     Gear->Local.Selected=Gear->Equipped=CircuitPlay::Duet;
     Hero->UpdateViewModel(State,.1f);
     auto* Rig=Hero->ViewModel.Get();
@@ -3591,6 +3608,44 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
         Left->Body->GetRelativeScale3D().Y<0. && Left->Body->GetRelativeLocation().Y<0. &&
         Rig->Body->GetRelativeLocation().Y>0. && Left->Collector->GetStaticMesh()==Rig->Collector->GetStaticMesh() &&
         Left->Mechanism.Part!=Rig->Mechanism.Part && Left->Trim!=Rig->Trim)) return false;
+    auto Matched=[&]{
+        return ArenaView::MatchesCharacterGrip(Rig->Grip.Get(),false) &&
+            ArenaView::MatchesCharacterGrip(Left->Grip.Get(),true) &&
+            Left->GripBones.RootBoneName==TEXT("WristRig_L") &&
+            Left->Grip->GetRelativeScale3D().Y<0. && Left->Grip->GetComponentScale().Y>0.;
+    };
+    if(!TestTrue(TEXT("Duet uses the actual left outfit and unreflected skin"),Matched())) return false;
+    // Compare each posed joint and three skin-space offsets in the respective
+    // pistol's local space. World coordinates differ throughout recoil.
+    using FProbes=TArray<FVector>;
+    auto Sample=[](const FArenaViewModel& Hand,FProbes& Points){
+        Points.Reset();
+        const auto& Bones=Hand.GripBones;
+        const auto& Pose=Hand.Grip->GetComponentSpaceTransforms();
+        const FVector Sign(1.,Hand.bDuetLeft?-1.:1.,1.);
+        const FTransform& GripWorld=Hand.Grip->GetComponentTransform();
+        const FTransform& BodyWorld=Hand.Body->GetComponentTransform();
+        for(int32 J=0;J<FArenaGripBoneCache::BoneCount;++J){
+            const int32 Bone=Bones.SkeletonIndices[J];
+            if(!Bones.bValid[J] || !Pose.IsValidIndex(Bone)) return false;
+            const auto& Bind=Bones.RefCS[J];
+            for(const auto& Axis:{FVector::ZeroVector,FVector::ForwardVector,FVector::RightVector,FVector::UpVector}){
+                const FVector Local=Bind.InverseTransformPosition(Bind.GetLocation()+Axis*Sign);
+                const FVector At=BodyWorld.InverseTransformPosition(GripWorld.TransformPosition(Pose[Bone].TransformPosition(Local)));
+                if(At.ContainsNaN()) return false;
+                Points.Add(At);
+            }
+        }
+        return true;
+    };
+    auto Same=[](const FProbes& A,const FProbes& B){
+        if(A.Num()!=4*FArenaGripBoneCache::BoneCount || B.Num()!=A.Num()) return false;
+        for(int32 J=0;J<A.Num();++J) if(!A[J].Equals(B[J],.005)) return false;
+        return true;
+    };
+    FProbes Rest,OffRest,Trigger,Squeeze;
+    if(!TestTrue(TEXT("Duet mirrored grip at idle"),Sample(*Rig,Rest) && Sample(*Left,OffRest) &&
+        Same(Rest,OffRest))) return false;
     for(int32 I=0;I<4;++I){
         Rig->CycleFrame=MAX_uint64;
         Hero->HasteTime=I%2?1.f:0.f;
@@ -3608,12 +3663,33 @@ bool FArenaDuetCameraTest::RunTest(const FString&)
             Rig->MuzzleLight->GetAttachParent()==Active->Core.Get());
         Hero->UpdateViewModel(State,0.f);
         TestEqual(TEXT("Repeated camera query preserves side"),Rig->LastLeft,bool(I%2));
+        FProbes Fired,Quiet,Recovery;
+        if(!TestTrue(TEXT("Active index flexes while idle hand stays seated"),Matched() &&
+            Sample(*Active,Fired) && Sample(*Idle,Quiet) && Same(Rest,Quiet) &&
+            !Fired[4*4].Equals(Rest[4*4],.005))) return false;
         Hero->Flash=0.f;
+        Hero->UpdateViewModel(State,.18f);
+        if(!TestTrue(TEXT("Regrip moves the middle finger on the firing side"),
+            Active->Handling.Pressure>.1 && Sample(*Active,Recovery) &&
+            !Recovery[4*7].Equals(Rest[4*7],.005))) return false;
+        if(I%2){
+            TestTrue(TEXT("Both Duet grips match during discharge and recovery"),
+                Same(Trigger,Fired) && Same(Squeeze,Recovery));
+        }else{
+            Trigger=Fired;
+            Squeeze=Recovery;
+        }
         Hero->UpdateViewModel(State,.30f);
+        TestTrue(TEXT("Both hands reseat after cooldown"),Sample(*Rig,Quiet) && Same(Rest,Quiet) &&
+            Sample(*Left,Quiet) && Same(Rest,Quiet));
         TestTrue(TEXT("Pair idle indicators agree"),Rig->Trim->K2_GetVectorParameterValue(TEXT("Signal")).Equals(
             Left->Trim->K2_GetVectorParameterValue(TEXT("Signal")),.001f));
     }
     Hero->HasteTime=0.f;
+    auto* Fabric=Outfit->CreateDynamicMaterialInstance(0);
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Team MID reaches both Duet arms"),Fabric && Matched() &&
+        Left->Grip->GetMaterial(7)==Fabric && Rig->Grip->GetMaterial(7)==Fabric);
     Gear->Local.Selected=Gear->Equipped=CircuitPlay::ImpactHammer;
     Hero->UpdateViewModel(State,.01f);
     TestTrue(TEXT("Switch clears pair"),!Left->Body->IsVisible() && !Left->Grip->IsVisible());

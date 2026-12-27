@@ -610,11 +610,16 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         FTransform CS = (Parent != INDEX_NONE) ? (Cache.FullRefLocal[B] * PosedCS[Parent]) : Cache.FullRefLocal[B];
         if (!Inputs.bKnot && !Inputs.bWrench && B == Cache.RootBoneIdx && !Inputs.RootOffset.IsNearlyZero(1e-4))
         {
-            CS.AddToTranslation(Inputs.RootOffset);
+            CS.AddToTranslation(Inputs.bDuetLeft ? Inputs.RootOffset * FVector(1.,-1.,1.) : Inputs.RootOffset);
         }
         if (!BoneDeltaCS[B].IsIdentity())
         {
-            CS.SetRotation((BoneDeltaCS[B] * CS.GetRotation()).GetNormalized());
+            // The left bind frames have their own bone rolls. Conjugate only
+            // the component-space delta by the Y reflection, then apply it to
+            // this hand's FK chain. Angular vectors are axial, so X and Z flip.
+            const FQuat& Delta = BoneDeltaCS[B];
+            const FQuat Turn = Inputs.bDuetLeft ? FQuat(-Delta.X, Delta.Y, -Delta.Z, Delta.W) : Delta;
+            CS.SetRotation((Turn * CS.GetRotation()).GetNormalized());
         }
         PosedCS[B] = CS;
     }
@@ -733,7 +738,7 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
 
     if (Cache.RootBoneIdx != INDEX_NONE && PosedCS.IsValidIndex(Cache.RootBoneIdx))
     {
-        Glove->SetBoneTransformByName(TEXT("WristRig_R"), PosedCS[Cache.RootBoneIdx], EBoneSpaces::ComponentSpace);
+        Glove->SetBoneTransformByName(Cache.RootBoneName, PosedCS[Cache.RootBoneIdx], EBoneSpaces::ComponentSpace);
     }
     for (int32 I = 0; I < FArenaGripBoneCache::BoneCount; ++I)
     {

@@ -172,7 +172,8 @@ public:
                 const bool Tactical=Item.Form==EForm::Spark || Item.Form==EForm::Wave || Item.Form==EForm::SaltPrism ||
                     Item.Form==EForm::Fold || Item.Form==EForm::Skip || Item.Form==EForm::Chime || Item.Form==EForm::Reach ||
                     Item.Form==EForm::M4A1S || Item.Form==EForm::Veil || Item.Form==EForm::Deagle || Item.Form==EForm::Knot;
-                const bool Left=Hand->ComponentHasTag(TEXT("ArenaSupportGrip")) || Hand->ComponentHasTag(TEXT("ArenaPrimeHand"));
+                const bool Left=Hand->ComponentHasTag(TEXT("ArenaSupportGrip")) || Hand->ComponentHasTag(TEXT("ArenaPrimeHand")) ||
+                    Hand->ComponentHasTag(TEXT("ArenaDuetOffhand"));
                 if(!ArenaView::MatchesCharacterGrip(Hand,Left)) return Fail(TEXT("grip and outfit differ"));
                 for(const FName Slot:Hand->GetMaterialSlotNames()){
                     if(Slot==TEXT("Outfit")) continue;

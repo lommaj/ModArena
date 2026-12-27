@@ -297,7 +297,13 @@ struct FReel
                     Slide[int32(Left)]=-Gun->GetRelativeLocation().X;
                     if(!Gun->GetRelativeTransform().Equals(FTransform(FVector(-Slide[int32(Left)],0.,0.)),.001)) return false;
                 }
-                if(Mesh->ComponentHasTag(TEXT("ArenaGrip")) && Mesh->IsA<UPoseableMeshComponent>()) ++Hands;
+                if(Mesh->ComponentHasTag(TEXT("ArenaGrip"))){
+                    auto* Hand=Cast<UPoseableMeshComponent>(Mesh);
+                    if(!ArenaView::MatchesCharacterGrip(Hand,Left) || Hand->GetComponentScale().Y<=0.) return false;
+                    UE_LOG(LogTemp,Display,TEXT("REEL duetArm f=%d left=%d mesh=%s"),
+                        Frame,int32(Left),*Hand->GetSkinnedAsset()->GetName());
+                    ++Hands;
+                }
                 if(auto* Core=Cast<UProceduralMeshComponent>(Mesh); Core && Core->GetNumSections()){
                     if(Core->GetNumSections()!=1 || !Core->GetRelativeLocation().Equals(FVector(23.5,0,1.61),.01))
                         return false;

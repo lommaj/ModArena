@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 #include "ArenaMode.h"
 #include "ArenaOpponent.h"
+#include "ArenaViewModel.h"
 #include "ArenaCatalog.h"
 #include "Conversion/CircuitPlay.h"
 #include "GoreLab.h"
