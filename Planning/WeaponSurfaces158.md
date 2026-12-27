@@ -1,5 +1,15 @@
 # Weapon surfaces · 1.5.8
 
+## PT108 · Circuit Chorus materials, launch and grip (#375)
+
+Local development revision 0997f31. Finish B keeps the r01 geometry and UVs. The copper collar, brushed steel fins, chipped enamel and graphite surrounds use four 2048 maps. The 4096 study sharpened macro scratches with little difference at play distance. The motion scene has 55 samples. The clean 45,752 triangle reimport cleared 72 collar angles. The right index rests behind the guard. The mint faces still lack fine interior ribbing, and the single ivory mark rotates out of view.
+
+- Run Tools/FilmReactions.ps1 -Modes Circuit -WeaponKey 4 -Seconds 5 -SurfaceArena Spillway with -Sustain for primary or -AlternateHold for the link. Repeat on PumpHouse. Both emitters share the central muzzle. Each primary take recorded 22 alternating launches with zero measured screen gap. The two link takes recorded 74 ticks and 592 connected segments with maximum origin error 0.00003 px. Contact events include walls. Impacts consume available launches without a unique projectile ID. These staged owner tests use Commando and the director's health support.
+- A death in PumpHouse exposed an early visual update during setup for body collision traces. Separating mesh allocation from presentation keeps the swept collision path and fixes the first visible step after the muzzle. At frame 96, travel fell from 72.0505 to 40.6884 cm. The next two samples measured 82.4179 and 124.6740 cm. The original 60 cm first-step limit still applies. FlightRemains passed.
+- Both character gloves now wrap the fixed grips. The first fit penetrated the pad for nine frames after each release. Reduced recovery pressure cleared all 1,080 samples, including frames 200 and 213. The narrow view now keeps the receiver inside the right edge while preserving both bank signals. All 96 motion cases passed over four widths with minimum 30.01 px right margin. Also passed 111 automation tests, 49 reference assemblies and 28,224 projection cases.
+- Tools/FilmRemoteGear.ps1 -Mode CHORUS with and without -Reduced measured four visible bolts and eight link ticks per preset on a stationary second-client view. Both had less than 0.00001 cm measured origin error. Full effects had four flashes and reduced had zero. Repeated full capture under lighter load to lower the peak frame interval from 54 to 28 ms. Tools/TestGear.ps1 -Circuit -LateJoin -ActionAudio passed all nine equipment slots, cleanup and starter restoration on local peers.
+- Independent review covered close and play-distance Blender studies, automated evidence and the preview edit. Other outfits, moving observer coverage, comparative frame cost, final fidelity and player approval remain open.
+
 ## PT107 · Arena Flux grip and contact (#375)
 
 Local development revision 647a32f. The second finish pass retains the r02 shape and separates the teal enamel, ivory cover, worn rim and grip ribs. The 32,076 triangle assembly has four 2048 maps. A clean reimport cleared 145 sampled bearing poses. The editable action turns through 120 degrees in 340 ms. The studio full turn illustrates an override. Stock secondary still zooms.
