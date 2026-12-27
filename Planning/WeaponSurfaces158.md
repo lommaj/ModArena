@@ -1,5 +1,19 @@
 # Weapon surfaces · 1.5.8
 
+## PT102 · Pulse and Glacier (#375)
+
+Development 70b0bc0 retains the C3 carbine and r02 freeze rifle. Pulse has worn cream bands, red enamel, an abraded loop, a darker grip and brushed grille. Glacier has a dark glass inspection window, a restrained static frost edge and a second layer that lights up and clears during discharge. The cyan slit reports recharge independently. The initial ice study had a cracked heel and repetitive branches. The revision keeps the heel clean and the bright crystals confined to the window. Both Blender rigs reopen with four packed 2048 maps. Review the unchanged mechanism travel, moving surfaces and contacts against the approved concepts and the PT92 Vortex material standard.
+
+Run Tools/FilmReactions.ps1 with -OwnerOptics -WeaponKey 1 -Sustain -SurfaceArena Spillway, then PumpHouse. Use -Modes ArenaDM -Seconds 5 for Pulse and -Modes InstaFreeze -RailCycle for Glacier. These 1280 × 720 owner takes at 60 Hz cover sustained input, idle and recovered signals, slide travel, charge and muzzle position. In these four takes frame zero is the first frame with both texture sets resident. The probes measure vertices and signals. Check final glare, material definition, grip quality and reticle readability in motion separately.
+
+- Pulse moved 2.198 cm. Of 48 discharges, 40 visible glints tracked the muzzle line. Six events were too short to draw and two more became too short after correction to the visible barrel. Verify the actual event and first posed range. A blanket distance exemption missed bad paths.
+- Glacier moved 6 cm. Both beams started on the visible muzzle on frame 58. Require the first valid draw and correct length. The next tick can otherwise hide a bad origin. Verify that reducing effects mid-shot cancels motion and frost without resetting charge. Hide the model in a menu or with F7, fire during clean view, then reveal. A fading flash must never replay a shot.
+- At 720 × 540, Pulse initially clipped the right edge by 63.59 px in a sprint. The revised pose leaves 6.42 px or more in the two maps and keeps the original placement at 16:9 and wider. Run Tools/TestGearClearance.ps1 -Maps PumpHouse,Spillway -Items Pulse,Glacier -Widths 720,960,1280,1920 -Motion. These 192 motion cases use the same poses and settings across both sites. Glacier uses a review mount here. Verify actual fire in InstaFreeze separately.
+
+The final development module (4D28D1E6) passed 110 Unreal tests and 28,224 projection cases. A moving shooter observed from a second client produced three Pulse shots and one Glacier beam per setting. Full motion showed the 2.2 cm and 6 cm cycles. Reduced motion suppressed the cycles. This peer test checks shot origin and movement. The separate RailCharge test checks frost intensity on the remote presentation. The owner video and 768 clearance frames used the earlier module (2BC381AC), before the final hidden-view fix. Controlled sun and shade runs predate the 4:3 adjustment.
+
+Keep player decisions open. The two conventional weapons still use separate shared glove rigs. Per-outfit matching, wider live multiplayer coverage, final fidelity, performance comparison and release approval remain outstanding. Neither weapon contains an arm or a hand.
+
 ## PT97 · Relay Frag and Detpack (#375)
 
 Development revision 94037ce (module 17B99D23) passed 109 selected Unreal checks. All 49 assemblies passed the texture and grip collectors in Pump House, Spillway sun and Spillway shade. The 48 × 45 px region at (994,655) in the shaded 1280 × 720 views retained PT76 median luma on Veil (47), Injector (35) and Duet (45). These numbers detect the earlier black-grip problem. Vault and Vortex changed geometry. The same coordinates can cover other materials, so do not use them to approve either glove or weapon.
