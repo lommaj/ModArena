@@ -1,5 +1,17 @@
 # Weapon surfaces · 1.5.8
 
+## PT117 · Character glove textures (#375)
+
+Local development revision 9f25e2a. This pass keeps the PT92 Vortex design, the PT116 Swift pose and the roster's separate first-person hands. Each grip uses its own character's outfit material. The fitted finger rig and hardware are still shared. No weapon gained an arm. Local testing included concurrent Skyline work outside this commit.
+
+- BuildRosterGrip.py with --native uses each actor's 2K bottom-up base color TGA. Override the source directory with --actor-textures. NativeConnected.py connects digit corners within the source island and facing, preserving palm and cropped glove hems. It restores both incident faces if a new break exceeds four texels or 30 mean RGB levels at any of seven samples. TestNativeConnected.py covers boundary contact, isolated edits, cascading repairs and malformed edges.
+- The independent FBX comparison found 14,147 changed texture triangles among 56,832 contact faces across all sixteen hands. Skin weights, geometry, materials and unrelated UVs matched PT114. Signed orientation and native coverage survived. Areas stayed within 0.25 to 4 times their originals. Thirty-two face centers still miss their source landmark by over a centimeter. Unreal reloaded and verified all 32 packages. Joining texture seams reduced split vertices from 147,364 to 141,268.
+- Across 71,056 same-facing digit edges, the seven-point check found 823 high-contrast edges, down from 1,390. The first attempt increased breaks across texture islands from 397 to 451. The revised pass brought those down to 298. A separate 25-point check found 911 instead of 1,472 with 33 new threshold crossings. Sharp finger patches and soft source detail remain visible in close Blender views.
+- Swift on Sunlock and Cableworks matched PT116 in five poses per map with --hand-uv-only --check. Both grips retained their oriented triangles, skinning and motion. All 18 nail exits matched their ports. This recording preceded the M4A1S-only adjustment. The grip projection test counted 95 visible primary glove vertices at the peak of a 4:3 rising turn. The M4A1S lift adds 0.03 cm before scaling at full tuck and tapers out by 16:9. The repeat reached 103 or more across all 28,224 cases.
+- Vortex on Spillway recorded three exits and 299 clear grip samples. The right hand starts out of view during equip. Anchor on Sunlock recorded two exits with zero measured pixel gap. Pulse on Spillway and Glacier on PumpHouse passed their grip and muzzle checks. The 111 automation tests, 49 assembly checks under three lighting setups, 1,785-package inventory and 70-row catalog check passed.
+- The PT114 offline Vortex comparison script loaded an obsolete launcher. Use the corrected PT117 Blender study with Rotary.blend (78,152 body and 37,704 rotor triangles). Gameplay and launch measurements used the live rotary model. Pulse, Vortex, Anchor and Swift passed 384 movement cases on two maps at four widths. Minimum clearance was 2.01 cm at the near plane and 3.85 cm at walls.
+- Full-cast live coverage, remote views, performance and renewed player approval remain open. Earlier weapon-specific approvals retain their original scope.
+
 ## PT116 · Swift grip and panel (#375)
 
 Local development revision 4a715c3. This repair continues r03 and keeps the PT95 launch approval limited to that view. The local checkout includes concurrent Skyline work outside this checkpoint.
