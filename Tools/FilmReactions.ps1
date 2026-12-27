@@ -45,10 +45,10 @@ if($RailCycle){
     $Seconds=5
 }
 if($SurfaceArena){
-    $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1,2,3,5,6,7,8,9
+    $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
     if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
        (!$duetSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
-        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 except 4 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain (solo) or AlternateHold (pair) for Circuit 1.'
+        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain (solo) or AlternateHold (pair) for Circuit 1.'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -755,10 +755,10 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
     "ownerPaths=$paired closeNoGlint=$short maxPathPx=$maxPx"
 }
 
-function Get-RecordedGrip([string]$Log){
+function Get-RosterGripSizes {
     # LOD0 counts from the clean staged imports. Both sides must be from
     # the same actor. Unreal checks the actual assets and the live MID.
-    $sizes=@{
+    @{
         CS_CT=@(20115,14573,20114,14592)
         CS_T=@(20533,14954,20498,14960)
         Q3F_Trooper=@(20163,14692,20168,14671)
@@ -768,6 +768,9 @@ function Get-RecordedGrip([string]$Log){
         UT_Xan=@(20644,15065,20608,15056)
         Variant_Cryo=@(20334,14786,20257,14734)
     }
+}
+function Get-RecordedGrip([string]$Log){
+    $sizes=Get-RosterGripSizes
     $record=@(Select-String -LiteralPath $Log -Pattern 'GRIP_ROSTER ')
     if($record.Count -ne 1 -or $record[0].Line -cnotmatch 'GRIP_ROSTER right=SK_(\w+)_R left=SK_\1_L\s*$' -or $Matches[1] -cnotin $sizes.Keys){
         throw "Missing, mixed or unknown grip meshes in $Log"
@@ -1091,9 +1094,143 @@ function Measure-DuetSurface([string]$Log,[string]$Life,[bool]$Pair){
     " actor=$actor pairedFrames=$pairedViews shots=$shots minFlashPx=$minFlash maxPivotGapPx=$maxGap minClearPx=$minClear $ray"
 }
 
+function Measure-FluxSurface([string[]]$Lines,[int]$Life){
+    # The contact callback in Assert-FocusedReel proves the watched HP loss.
+    # Independently test the physical index, including accepted misses.
+    $views=@($Lines -cmatch 'REEL fluxView ')
+    $shots=@($Lines -cmatch 'REEL shot ')
+    $arcs=@($Lines -cmatch 'REEL fluxArc ')
+    $events=@($Lines -cmatch 'REEL ownerRay |PULSE_(SEND|RECV|DROP) ')
+    $contacts=@($Lines -cmatch 'REEL fluxContact ')
+    $grips=@($Lines -cmatch 'FLUX_GRIP ')
+    $handles=@($Lines -cmatch 'FLUX_HANDLE ')
+    $summary=@($Lines -cmatch 'FLUX_GRIP_STUDY ')
+    $sizes=Get-RosterGripSizes
+    if($grips.Count -ne 270 -or $handles.Count -ne 270 -or $summary.Count -ne 1 -or
+       $summary[0] -cnotmatch 'FLUX_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$'){throw 'Incomplete or obstructed Flux grip study'}
+    if($views.Count -ne 270 -or $shots.Count -ne 7 -or !$contacts.Count){throw 'Incomplete Flux primary, pose or contact evidence'}
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    $pattern="REEL fluxView f=(\d+) engine=(\d+) life=$Life round=(\d+) grip=SK_(\w+)_R shell=$maps wheel=$maps angle=($n) pivot=($n) x=($n) y=($n) signal=($n) lmb=([01]) rmb=0 hp=([1-9]\d*)\s*$"
+    $casts=@{}
+    $index=0
+    foreach($shot in $shots){
+        if($shot -cnotmatch "REEL shot f=(\d+) key=4 slot=3 display=3 life=$Life held=1 heavy=0 valid=1\s*$"){throw 'Invalid Flux trigger'}
+        $f=[int]$Matches[1]
+        if((!$index -and $f -ne 60) -or [math]::Abs($f-60-$index*21.6) -gt 1.01){throw "Wrong Flux cadence f=$f"}
+        $casts.Add($f,0)
+        ++$index
+    }
+    $turns=0
+    $peakError=0.
+    $minRotor=$minGuard=1.e6
+    $maxHandle=0.
+    for($f=30;$f -lt 300;++$f){
+        if($views[$f-30] -cnotmatch $pattern){throw "Missing Flux grip, 2K maps or primary inputs f=$f"}
+        if($f -eq 30){$clock=[long]$Matches[2]-30; $round=$Matches[3]; $actor=$Matches[4]}
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or $Matches[3] -ne $round -or
+           $Matches[4] -cne $actor -or [double]$Matches[6] -lt 0 -or [double]$Matches[6] -gt .01 -or
+           [double]$Matches[7] -le 0 -or [double]$Matches[7] -ge 640 -or [math]::Abs([double]$Matches[8]) -ge 360 -or
+           [int]$Matches[10] -ne [int]($f -ge 60 -and $f -lt 200)){
+            throw "Wrong Flux actor, axle, framing or input f=$f"
+        }
+        if($casts.ContainsKey($f)){$start=$f;++$turns}
+        $expected=0.
+        if($turns){
+            # A 340 ms turn covers 120 degrees, with a 16% coast to rest.
+            $age=[math]::Min(1.,($f-$start+1)/20.4)
+            $tail=[math]::Max(0.,($age-.84)/.16)
+            $expected=120.*($turns-1+($age-.08*$tail*$tail)/.92)
+            # The first-person trim combines the wheel pulse with pose glow:
+            # normalized 360 ms refill, 85 ms trigger, idle drift, hit feedback
+            # and at most one tick of retained cadence credit.
+            $ticks=$f-$start
+            $refill=[math]::Min(1.,$ticks/21.6)
+            $glow=.75+1.44*$refill+4.*[math]::Max(0.,1.-$ticks/5.1)
+            # Feedback() sets Confirm to .22 s. Advance() normalizes over .17 s.
+            $feedback=1.7*[math]::Max(0.,[math]::Min(1.,(.22-$ticks/60.)/.17))
+            $credit=1.44*([math]::Min(1.,($ticks+1)/21.6)-$refill)
+            $level=([double]$Matches[9]/1.79513-5.4*(1.-$age)*(1.-$age))/1.24
+            if($level -lt $glow-.161 -or $level -gt $glow+.161+$feedback+$credit){throw "Wrong Flux index signal f=$f"}
+        }
+        $errorDeg=[math]::Abs([math]::IEEERemainder([double]$Matches[5]-$expected,360.))
+        if($errorDeg -gt .1){throw "Wrong Flux angle or recovery f=$f error=$errorDeg"}
+        $peakError=[math]::Max($peakError,$errorDeg)
+        if($actor -cnotin $sizes.Keys -or $grips[$f-30] -cnotmatch
+           "FLUX_GRIP f=$f engine=$($clock+$f) hand=SK_$($actor)_R faces=$($sizes[$actor][0]) rotorCm=($n) guardCm=($n) rotorHits=0 guardHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[2] -le 0){throw "Missing or obstructed Flux grip f=$f"}
+        $minRotor=[math]::Min($minRotor,[double]$Matches[1])
+        $minGuard=[math]::Min($minGuard,[double]$Matches[2])
+        if($handles[$f-30] -cnotmatch "FLUX_HANDLE f=$f gapCm=($n)\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[1] -gt .25){throw "Unseated Flux handle f=$f"}
+        $maxHandle=[math]::Max($maxHandle,[double]$Matches[1])
+    }
+    # A single swing can reach several opponents. Require a real registered
+    # cyan contact arc for each owner send, without counting other shooters.
+    $paths=0
+    $ownerHits=@{}
+    for($i=0;$i -lt $events.Count;++$i){
+        if($events[$i] -cnotmatch 'REEL ownerRay '){continue}
+        if($events[$i] -cnotmatch 'REEL ownerRay f=(\d+) engine=(\d+)\s*$'){throw 'Malformed Flux owner marker'}
+        $f=[int]$Matches[1]
+        if(!$casts.ContainsKey($f) -or [long]$Matches[2] -ne $clock+$f -or $i+2 -ge $events.Count -or
+           $events[$i+1] -cnotmatch "PULSE_SEND style=3 alt=0 distance=($n) contact=([01]) dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){
+            throw "Missing Flux owner event f=$f"
+        }
+        $distance=$Matches[1]; $hit=$Matches[2]; $path=$Matches[3]
+        if($events[$i+2] -cnotmatch "PULSE_RECV action=orbit type=contact style=3 alt=0 distance=$([regex]::Escape($distance)) contact=$hit reduced=0 xyz=$([regex]::Escape($path)) posed=1\s*$"){
+            throw "Missing contact or stray firearm event f=$f"
+        }
+        $ray=[double[]]($path -split ',')
+        $sq=0.
+        for($a=0;$a -lt 3;++$a){$sq+=[math]::Pow($ray[$a+3]-$ray[$a],2)}
+        $range=[math]::Sqrt($sq)
+        if($range -lt 1 -or $range -gt 220.03 -or [math]::Abs($range-[double]$distance) -gt .07){throw "Invalid Flux event range f=$f"}
+        $reach=[math]::Min(135.,$range)
+        $span=[math]::Min(38.,.34*$reach)
+        $matched=$false
+        foreach($frame in $f,($f+1)){
+            foreach($arc in $arcs){
+                if($arc -cnotmatch "REEL fluxArc f=$frame engine=$($clock+$frame) at=($v) size=($n),($n)\s*$"){continue}
+                $point=[double[]]($Matches[1] -split ',')
+                # Recover time from the measured taper. Compare the forward
+                # and transverse components of the actual curved sweep.
+                $size=[double]$Matches[3]/3.
+                $t=(1.-$size)/.42
+                if($t -lt -.001 -or $t -gt 1.001 -or [math]::Abs([double]$Matches[2]-.90*$span*$size) -gt .03){continue}
+                $along=$sq=0.
+                for($a=0;$a -lt 3;++$a){
+                    $delta=$point[$a]-$ray[$a]
+                    $along+=$delta*($ray[$a+3]-$ray[$a])/$range
+                    $sq+=$delta*$delta
+                }
+                $bend=4.*$t*(1.-$t)
+                $radial=$span*[math]::Sqrt([math]::Pow(2.*$t-1.,2)+[math]::Pow(.24*$bend,2))
+                if([math]::Abs($along-.73*$reach-.85*$span*$bend) -lt .1 -and
+                   [math]::Abs([math]::Sqrt([math]::Max(0.,$sq-$along*$along))-$radial) -lt .1){$matched=$true;break}
+            }
+            if($matched){break}
+        }
+        if(!$matched){throw "Missing registered Flux sweep f=$f"}
+        if($hit -eq '1'){$ownerHits[$f]=$true}
+        ++$paths
+        ++$casts[$f]
+    }
+    if($casts.Values -contains 0){throw 'Missing owner sweep on accepted Flux swing'}
+    # Watched damage must have a matching owner hit. Other opponents can
+    # also be struck, so an owner hit need not have a watched callback.
+    foreach($contact in $contacts){
+        if($contact -cnotmatch "REEL fluxContact f=(\d+) life=$Life "){throw 'Malformed Flux contact callback'}
+        $f=[int]$Matches[1]
+        if(!$ownerHits.ContainsKey($f)){throw "Missing owner hit for watched Flux contact f=$f"}
+    }
+    " actor=$actor turns=$turns contacts=$($contacts.Count) ownerSweeps=$paths maxAngleError=$peakError gripSamples=270 dumps=5 minRotorCm=$minRotor minGuardCm=$minGuard maxHandleCm=$maxHandle"
+}
+
 function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false){
     # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
-    $mesh=@('SM_Pulse158','SM_Tide','SM_Nova',$null,'SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
+    $mesh=@('SM_Pulse158','SM_Tide','SM_Nova','SM_Flux158','SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
     if($Playlist -eq 'Instagib'){$mesh='SM_LanceSleeve'}
     if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
@@ -1101,6 +1238,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $wisp=$circuit -and $Key -eq 8
     $vault=$circuit -and $Key -eq 3
     $duet=$circuit -and $Key -eq 1
+    $flux=$Playlist -eq 'ArenaDM' -and $Key -eq 4
+    if($flux){$hands=1}
     if($circuit){
         if((!$vault -and !$wisp -and !$duet) -or $Cycle){throw 'Expected Duet, Vault or Wisp for Circuit surface evidence'}
         $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}else{'SM_Vault158'}
@@ -1109,7 +1248,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -1237,6 +1376,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     }
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
+        elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
         elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
     if($OwnerOptics){$optics+=Measure-OwnerOptics $Log $Playlist $life $frames}
@@ -1436,6 +1576,7 @@ foreach($mode in $Modes){
     if($OwnerGripStudy){$argv+='-OwnerGripStudy'}
     if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
     if($duetSurface){$argv+='-ReelDuetSurface','-PulseProof'}
+    if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}
     if($Knife){$argv+='-ReelKnife'}

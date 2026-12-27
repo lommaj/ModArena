@@ -576,6 +576,14 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
+    if (Inputs.bFlux)
+    {
+        // Oppose the fingertips along the ribbed stem below the rear control.
+        SetDelta(14, FVector::ForwardVector, 28.f);
+        SetDelta(14, FVector::UpVector, 20.f);
+        SetDelta(15, FVector::UpVector, 26.5f);
+        SetDelta(16, FVector::UpVector, 22.f);
+    }
     if (Inputs.bPulse)
     {
         // Curl through the open D loop instead of crossing its front wall.

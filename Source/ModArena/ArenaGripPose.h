@@ -48,6 +48,7 @@ struct FArenaGripInputs
     bool bVault = false;
     bool bVortex = false;
     bool bPulse = false;
+    bool bFlux = false;
     bool bGlacier = false;
     bool bVeil = false;
     bool bSaltDeagle = false;

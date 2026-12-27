@@ -173,7 +173,7 @@ struct FMeshTree
 // Optional, bounded diagnostic for solving local wrist corrections. A study can
 // continue past a penetration, but must still fail the take at the final sample.
 static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshComponent* Body,UPoseableMeshComponent& Right,
-                       UPoseableMeshComponent& Left,int32 Frame,const FMinimalViewInfo* View)
+                       UPoseableMeshComponent* Left,int32 Frame,const FMinimalViewInfo* View)
 {
     FString Folder;
     if(!FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Folder) || FPaths::IsRelative(Folder)) return false;
@@ -284,10 +284,73 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
         return Count==Skin.Num();
     };
     if(!Hardware(TEXT("body"),*Body) || !Hardware(TEXT("rotor"),Drum) ||
-       !Hand(TEXT("right"),Right) || !Hand(TEXT("left"),Left)) return false;
+       !Hand(TEXT("right"),Right) || (Left && !Hand(TEXT("left"),*Left))) return false;
     Json+=TEXT("}");
     const FString Path=Folder/FString::Printf(TEXT("%sGrip-%03d.json"),View?TEXT("Owner"):TEXT("Vortex"),Frame);
     return FFileHelper::SaveStringToFile(Json,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+// Flux has no second grip. Sample the actual dressed hand, including the
+// sleeve, against both the fixed guard and the turning wheel in every pose.
+static bool MeasureFlux(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Wheel,
+                        int32 Frame,const FMinimalViewInfo& View)
+{
+    static FMeshTree Moving,Fixed;
+    const auto* Root=Body.GetAttachParent();
+    if(!Root || Wheel.GetAttachParent()!=Root || Body.GetOwner()!=&Hero || Wheel.GetOwner()!=&Hero ||
+       !Body.IsRegistered() || !Body.IsVisible() || Body.bHiddenInGame || !Body.GetStaticMesh() ||
+       !Wheel.IsRegistered() || !Wheel.IsVisible() || Wheel.bHiddenInGame || !Wheel.GetStaticMesh() ||
+       Body.GetStaticMesh()->GetName()!=TEXT("SM_Flux158") || Wheel.GetStaticMesh()->GetName()!=TEXT("SM_Flux158_Action") ||
+       !Moving.Prepare(Wheel.GetStaticMesh()) || !Fixed.Prepare(Body.GetStaticMesh())) return false;
+    UPoseableMeshComponent* Hand=nullptr;
+    for(USceneComponent* Child:Root->GetAttachChildren()){
+        auto* Candidate=Cast<UPoseableMeshComponent>(Child);
+        if(!Candidate || !Candidate->IsVisible() || Candidate->bHiddenInGame) continue;
+        if(Candidate->ComponentHasTag(TEXT("ArenaSupportGrip"))) return false;
+        if(!Candidate->ComponentHasTag(TEXT("ArenaGrip"))) continue;
+        if(Hand) return false;
+        Hand=Candidate;
+    }
+    FResult Rotor,Guard,Handle;
+    if(!Hand || Hand->GetOwner()!=&Hero || !Hand->IsRegistered() || !Hand->bOnlyOwnerSee || Hand->bOwnerNoSee ||
+       Hand->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson || !Hand->GetSkinnedAsset() ||
+       !ArenaView::MatchesCharacterGrip(Hand,false) || !Moving.Check(*Hand,Wheel,Rotor) ||
+       !Fixed.Check(*Hand,Body,Guard) || !Guard.Faces || Guard.Faces!=Rotor.Faces) return false;
+    // Select only the vertical rubber stem and its side ribs. Proximity
+    // to the knuckle guard alone does not mean that anyone holds the tool.
+    static FMeshTree Stem;
+    if(Stem.Mesh.Get()!=Fixed.Mesh.Get() || Stem.VertexData!=Fixed.VertexData){
+        Stem.Faces.Reset();
+        for(const FTriangle& Face:Fixed.Faces){
+            const auto& B=Face.Box;
+            if(B.Min.X>=-4.31 && B.Max.X<=.31 && B.Min.Y>=-2.01 && B.Max.Y<=2.01 &&
+               B.Max.Z<-6.35 && B.Min.Z>-13.96) Stem.Faces.Add(Face);
+        }
+        if(Stem.Faces.IsEmpty()) return false;
+        Stem.Nodes.Reset();
+        Stem.Build(Stem.Nodes.AddDefaulted(),0,Stem.Faces.Num());
+        Stem.Mesh=Fixed.Mesh;
+        Stem.VertexData=Fixed.VertexData;
+    }
+    if(!Stem.Check(*Hand,Body,Handle)) return false;
+    UE_LOG(LogTemp,Display,TEXT("FLUX_HANDLE f=%d gapCm=%.6f"),Frame,FMath::Sqrt(Handle.GapSq));
+    UE_LOG(LogTemp,Display,TEXT("FLUX_GRIP f=%d engine=%llu hand=%s faces=%d rotorCm=%.6f guardCm=%.6f rotorHits=%d guardHits=%d"),
+        Frame,uint64(GFrameCounter),*Hand->GetSkinnedAsset()->GetName(),Guard.Faces,
+        FMath::Sqrt(Rotor.GapSq),FMath::Sqrt(Guard.GapSq),Rotor.Hits,Guard.Hits);
+    const bool Seated=!Rotor.Hits && !Guard.Hits && Handle.GapSq<=.25*.25;
+    if(!FParse::Param(FCommandLine::Get(),TEXT("FluxGripStudy"))) return Seated;
+    static int32 Last=INDEX_NONE,Samples=0,Blocked=0,Dumps=0;
+    if(Frame<=Last) Samples=Blocked=Dumps=0;
+    Last=Frame;
+    ++Samples;
+    Blocked+=int32(!Seated);
+    if(Frame==45 || Frame==60 || Frame==65 || Frame==71 || Frame==83){
+        if(!WriteStudy(Wheel,&Body,*Hand,nullptr,Frame,&View)) return false;
+        ++Dumps;
+    }
+    if(Frame<299) return true;
+    UE_LOG(LogTemp,Display,TEXT("FLUX_GRIP_STUDY samples=%d blocked=%d dumps=%d"),Samples,Blocked,Dumps);
+    return Frame==299 && Samples==270 && Dumps==5 && !Blocked;
 }
 
 static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame,
@@ -331,7 +394,7 @@ static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const US
     BlockedR+=int32(Right.Hits!=0 || RightFixed.Hits!=0);
     BlockedL+=int32(Left.Hits!=0 || LeftFixed.Hits!=0);
     if(Frame==1 || Frame==45 || Frame==(Glacier?58:63) || Frame==70 || Frame==83){
-        if(!WriteStudy(Drum,&Body,*RightHand,*LeftHand,Frame,View)) return false;
+        if(!WriteStudy(Drum,&Body,*RightHand,LeftHand,Frame,View)) return false;
         ++Dumps;
     }
     // Frame zero may show the previous equipment during a cold switch.

@@ -70,6 +70,100 @@ def wheel_wear(mat):
     rub(edge.outputs[0],.03,.26,(4.25,3.65,3.26),.63)
 
 
+def contact_finish(mat, part):
+    """Local wear in centimeters. Shared normals follow the surface grain."""
+    tree=mat.node_tree
+    link=tree.links.new
+    node=tree.nodes.new
+    pos=next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    shader=next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    bump=next(n for n in tree.nodes if n.type=='BUMP')
+    split=node('ShaderNodeSeparateXYZ')
+    link(pos,split.inputs[0])
+    x,y,z=split.outputs
+    def op(kind,a,b=None):
+        n=node('ShaderNodeMath')
+        n.operation=kind
+        for i,arg in enumerate((a,b)):
+            if isinstance(arg,(int,float)):
+                n.inputs[i].default_value=arg
+            elif arg is not None:
+                link(arg,n.inputs[i])
+        return n.outputs[0]
+    def ramp(src,a,b):
+        n=node('ShaderNodeMapRange')
+        n.inputs['From Min'].default_value=a
+        n.inputs['From Max'].default_value=b
+        link(src,n.inputs['Value'])
+        return n.outputs[0]
+    def noise(coord,scale):
+        n=node('ShaderNodeTexNoise')
+        n.inputs['Scale'].default_value=scale
+        n.inputs['Detail'].default_value=3.
+        link(coord,n.inputs[0])
+        return n.outputs['Fac']
+    def mix(key,mask,color,mode='MIX'):
+        port=shader.inputs[key]
+        old=port.links[0].from_socket if port.is_linked else (port.default_value,)*3
+        link(forge.make_mix_rgba(tree.nodes,tree.links,mask,old,color,mode),port)
+    def delta(a,b): return op('ABSOLUTE',op('SUBTRACT',a,b))
+    def mul(a,b): return op('MULTIPLY',a,b)
+    def add(a,b): return op('ADD',a,b)
+    def relief(height,amount,depth):
+        link(height,bump.inputs['Height'])
+        bump.inputs['Strength'].default_value=amount
+        bump.inputs['Distance'].default_value=depth
+    base=bump.inputs['Height'].links[0].from_socket
+    edge=op('ABSOLUTE',y)
+    if part=='tread':
+        # A lathe leaves continuous rings across the axle, interrupted by
+        # local flats. Keep the bearing and unpolished spokes separate.
+        lines=noise(add(y,mul(noise(pos,.87),.026)),5.8)
+        polish=ramp(edge,.84,1.285)
+        steel=add(mul(lines,.52),.69)
+        mix('Base Color',.9,steel,'MULTIPLY')
+        mix('Roughness',.64,add(.142,mul(lines,.243)))
+        mix('Roughness',polish,(.208,)*3)
+        relief(add(mul(base,.12),lines),.245,.022)
+    elif part=='grip':
+        # Continue the 1.116 cm side rib pitch around the exposed heel.
+        wrap=mul(ramp(x,-3.58,-4.18),mul(ramp(z,-5.88,-6.57),ramp(z,-14.04,-13.33)))
+        phase=add(z,add(7.24,mul(y,.315)))
+        ridge=op('COSINE',mul(phase,2.*np.pi/1.116))
+        crest=mul(wrap,ramp(ridge,-.19,.76))
+        mix('Base Color',crest,(.014,.017,.019))
+        mix('Roughness',crest,(.41,)*3)
+        relief(add(mul(base,.033),crest),.86,.074)
+    elif part=='cap':
+        rim=ramp(edge,2.19,2.53)
+        step=delta(x,5.49)
+        groove=ramp(step,.129,.039)
+        scuff=op('MAXIMUM',rim,ramp(step,.55,.11))
+        exposed=ramp(add(noise(pos,2.43),mul(scuff,.206)),.695,.749)
+        mix('Base Color',exposed,(.17,.144,.106))
+        mix('Metallic',exposed,(.78,)*3)
+        mix('Roughness',exposed,(.31,)*3)
+        mix('Base Color',groove,(.037,.032,.026))
+        relief(op('SUBTRACT',mul(base,.76),add(mul(exposed,.31),groove)),.79,.039)
+    elif part=='fork':
+        # Small impacts on raised paint close to the three housing fixings.
+        near=0.
+        for sx,sz in ((.309,-3.88),(9.76,-1.05),(9.76,-4.49)):
+            dx,dz=delta(x,sx),delta(z,sz)
+            near=op('MAXIMUM',near,ramp(add(mul(dx,dx),mul(dz,dz)),.98,.07))
+        # Protect the broad fork faces. Wear follows the two sloping rails.
+        height=delta(z,Z)
+        inner=delta(height,add(.86,mul(-.0625,op('SUBTRACT',x,9.58))))
+        outer=delta(height,add(2.431,mul(-.142,op('SUBTRACT',x,10.24))))
+        shoulder=ramp(op('MINIMUM',inner,outer),.22,.035)
+        lip=op('MAXIMUM',near,mul(ramp(x,10.33,12.7),add(.23,mul(.72,shoulder))))
+        wear=ramp(add(noise(pos,3.03),mul(lip,.139)),.71,.78)
+        mix('Base Color',wear,(.28,.226,.179))
+        mix('Metallic',wear,(.77,)*3)
+        mix('Roughness',wear,(.36,)*3)
+        relief(op('SUBTRACT',base,mul(wear,.5)),.4,.042)
+
+
 def palette():
     forge.MAT_DEFS.update({
         'Arctic': ((.128,.332,.357),.35,.31,.47,(.78,.67,.52),2,(1,6,2),(0,0,0),0,.066,'paint'),
@@ -82,14 +176,19 @@ def palette():
         'Witness': ((1.,.382,.015),.31,.21,.38,(1.,.81,.56),2,(2,3,2),(.73,.088,.004),.32,.031,'paint'),
         'Cerulean': ((.041,.746,.81),.16,.21,.33,(.16,.86,.96),1,(1,1,1),(.013,.854,1.),1.9,.006,'glass'),
     })
+    forge.MAT_DEFS['Tread']=forge.MAT_DEFS['Graphite']
     mats = forge.build_procedural_materials(GLOW,3)
     # Chip the deck where it steps up to the fork. The inset lettering,
     # orange sector and cyan inlays stay independent of the painted faces.
     finish(mats['Ivory'],enamel=True,span=13.,offset=(.22,.53,.34),amount=.98,seams=(5.49,))
-    finish(mats['Arctic'],enamel=True,span=11.,offset=(.48,.18,.51),amount=.9)
+    finish(mats['Arctic'],enamel=True,span=11.,offset=(.48,.18,.51),amount=.64)
     finish(mats['Graphite'],span=14.,offset=(.62,.44,.17),amount=.93)
     finish(mats['Silver'],span=10.,offset=(.25,.78,.61),amount=.74)
     wheel_wear(mats['Graphite'])
+    finish(mats['Tread'],span=12.,amount=.68)
+    wheel_wear(mats['Tread'])
+    for key,part in [('Tread','tread'),('Ivory','cap'),('Rubber','grip'),('Arctic','fork')]:
+        contact_finish(mats[key],part)
     return mats
 
 
@@ -99,7 +198,7 @@ def disc(b, y, depth, outer, inner, mat, n=64, bevel=.049, segments=1):
 
 def wheel(a):
     # Blunt contact edge, three curved openings and a clear bearing at center.
-    disc(a,0,2.74,8.,6.89,'Graphite',80,.17,3)
+    disc(a,0,2.74,8.,6.89,'Tread',80,.17,3)
     disc(a,0,2.79,7.86,7.52,'Silver',80,.082,2)
     disc(a,0,2.19,7.24,6.21,'Tire',72,.105,2)
     disc(a,0,2.71,2.36,.79,'Graphite',48,.14,2)
@@ -262,7 +361,7 @@ def render(objs, folder):
     bpy.ops.object.camera_add()
     cam = scene.camera = bpy.context.object
     cam.data.clip_start = .1
-    scene.render.resolution_percentage = 75 if STUDY else 100
+    scene.render.resolution_percentage = 100
     scene.render.resolution_x,scene.render.resolution_y = 1280,720
     shader = next(n for n in bpy.data.materials['Ion'].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
     for key,eye,target,lens,scale in [
@@ -275,7 +374,7 @@ def render(objs, folder):
             ('pulse',(3,37,14),(19,0,-4),43,None),
             ('underside',(20,-49,-27),(11,0,-5),42,None),
             ('play-pulse',None,None,0,None)]:
-        if STUDY and key in ('front','rear','detail','play-pulse'):
+        if STUDY and key=='front':
             continue
         active = key in ('pulse','play-pulse')
         objs[1].matrix_world = spin(-180 if key=='underside' else (120 if active else 0))
@@ -392,6 +491,39 @@ def audit():
     return report
 
 
+def save_motion(wheel):
+    """Preview the stock contact, recovery and optional heavy rule in Blender."""
+    scene=bpy.context.scene
+    scene.render.fps=60
+    scene.frame_start,scene.frame_end=0,65
+    scene.render.filepath='//motion/flux-'
+    # Use an axle object so interpolation also preserves the pivot between samples.
+    axle=bpy.data.objects.new('Flux bearing',None)
+    scene.collection.objects.link(axle)
+    axle.location=(X,0,Z)
+    wheel.parent=axle
+    wheel.location=(-X,0,-Z)
+    shader=next(n for n in bpy.data.materials['Ion'].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    lamp=shader.inputs['Emission Strength']
+    for frame,title in [(0,'Idle'),(5,'Primary'),(26,'Recovered'),(37,'Heavy override'),(58,'Recovered')]:
+        scene.timeline_markers.new(title,frame=frame)
+    def turn(t):
+        age=min(1.,max(0.,t/(.34*60.)))
+        tail=max(0.,(age-.84)/.16)
+        return (age-.08*tail*tail)/.92
+    for f in range(scene.frame_end+1):
+        angle=120.*turn(f-5)+360.*turn(f-37)
+        axle.rotation_euler.y=radians(angle)
+        axle.keyframe_insert(data_path='rotation_euler',index=1,frame=f)
+        # Illustrative lamp only. In play, the actor supplies the hit cue.
+        lamp.default_value=1.4+4.3*max(0.,1.-min(abs(f-6),abs(f-38))/10.)
+        lamp.keyframe_insert(data_path='default_value',frame=f)
+    for f,deg in ((26,120.),(58,480.),(0,0.)):
+        scene.frame_set(f)
+        assert np.max(np.abs(np.array(wheel.matrix_world)-np.array(spin(deg))))<.0001
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'FluxMotion.blend'),compress=True)
+
+
 def main():
     if '--audit' in sys.argv:
         audit()
@@ -409,6 +541,7 @@ def main():
     objs = meshes()
     source = measure(objs)
     if STUDY:
+        bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'FluxStudy.blend'),compress=True)
         render(objs,folder)
         return
     forge.unwrap_combined_uv0(objs)
@@ -431,8 +564,10 @@ def main():
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+    bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'FluxBaked.blend'),compress=True)
     render(objs,folder)
+    save_motion(objs[1])
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):
