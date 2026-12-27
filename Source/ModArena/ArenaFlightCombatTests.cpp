@@ -116,6 +116,52 @@ bool FArenaFlightCombatTest::RunTest(const FString&)
         TestEqual(TEXT("No floating mark on miss"),HammerArt->ActivePulseMarksForTest(),0);
     }
 #endif
+    // Strike an incoming guided missile, then look away. A parry transfers
+    // damage ownership but cannot leave either player steering the warhead.
+    Reset();
+    const FVector Defender=Start+Aim*430.;
+    Target->SetActorLocation(Defender);
+    auto* DefenderPC=World->SpawnActor<AArenaTeamController>();
+    if(!DefenderPC) return false;
+    auto* DefenderCard=Target->Scorecard();
+    DefenderPC->Possess(Target);
+    Target->SetPlayerState(DefenderCard);
+    DefenderPC->SetControlRotation((-Aim).Rotation());
+    Fire(Crown,true);
+    const uint32 Missile=Shooter->GuidedMissileId;
+    if(!TestTrue(TEXT("Crown entered guided view"),Missile && Views.Num()==1 && Views[0].Id==Missile)) return false;
+    Mode->TickCores(.15f);
+    Mode->AppendCoreOrbs();
+    if(!TestTrue(TEXT("Incoming Crown in parry range"),Views.Num()==1 &&
+        FVector::Dist(Views[0].Location,Defender)<260. && Views[0].Velocity.X>0.)) return false;
+    const FVector Contact=Views[0].Location;
+    // The same attack facing away cannot break the pilot's link.
+    Mode->PlayCore(Target,ImpactHammer,true,Defender,Aim);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Crown behind the defender retains guidance"),Shooter->GuidedMissileId==Missile &&
+        Views.Num()==1 && Views[0].Id==Missile && Views[0].Velocity.X>0.);
+    TestTrue(TEXT("Hammer alternate dispatched"),Mode->PlayCore(Target,ImpactHammer,true,Defender,-Aim));
+    Mode->AppendCoreOrbs();
+    if(Views.Num()==1) AddInfo(FString::Printf(TEXT("Hammer redirect id=%u initial=%u owner=%d guide=%u speedX=%.2f atX=%.2f contactX=%.2f"),
+        Views[0].Id,Missile,Views[0].LaunchPlayer,Shooter->GuidedMissileId,Views[0].Velocity.X,Views[0].Location.X,Contact.X));
+    TestTrue(TEXT("Parry releases the original camera"),Shooter->GuidedMissileId==0);
+    TestTrue(TEXT("Parry keeps the same missile without a fresh launch"),Views.Num()==1 && Views[0].Id==Missile &&
+        Views[0].LaunchPlayer==INDEX_NONE && FVector(Views[0].Location).Equals(Contact,.01) &&
+        Views[0].Velocity.X<0. && (Views[0].StyleFlags&1) && !Target->GuidedMissileId);
+    DefenderPC->SetControlRotation(FRotator(0,90,0));
+    Mode->TickCores(.05f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Parried Crown follows the deflection, not the defender camera"),Views.Num()==1 &&
+        Views[0].Id==Missile && Views[0].Location.X<Contact.X-50. && FMath::Abs(Views[0].Location.Y-Contact.Y)<.01);
+    const int32 BeforeReturn=Shooter->Health;
+    Mode->TickCores(.15f);
+    Mode->AppendCoreOrbs();
+    TestTrue(TEXT("Reflected Crown reaches the original shooter and retires"),
+        Shooter->Health<BeforeReturn && Views.IsEmpty() && !Shooter->GuidedMissileId && !Target->GuidedMissileId);
+    DefenderPC->UnPossess();
+    // The transient world owns both controllers until teardown.
+    Target->SetPlayerState(DefenderCard);
+
     Check(TEXT("Duet"),Duet,false,22,0);
     Check(TEXT("Duet head"),Duet,false,22,0,true);
     Check(TEXT("Duet alt"),Duet,true,20,0);

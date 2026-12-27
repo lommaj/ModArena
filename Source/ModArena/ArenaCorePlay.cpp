@@ -84,6 +84,8 @@ struct FCircuitOrb
     uint32 Life=0;
     int32 BeaconOwner=INDEX_NONE;
     uint32 NetId=0;
+    bool bGuidanceLost=false;
+    bool bParryPending=false;
 #if WITH_EDITOR
     uint32 ReelRoot=0; // Retain the original cast across its delayed droplets.
 #endif
@@ -543,6 +545,16 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
                         const double Speed=FMath::Max(800.,Orb.Path.Velocity.Size());
                         Orb.Path.Velocity=Aim.GetSafeNormal()*Speed;
                         // A parry is a change of course, never another muzzle launch.
+                        // Release only the displaced pilot. Changing damage credit
+                        // must not give the defender a steering link to the Crown.
+                        if(Orb.Path.Kind==CircuitPlay::Crown && Orb.Path.Alternate){
+                            if(auto* Pilot=Cast<AArenaRunner>(Orb.Owner.Get()); Pilot && Pilot->GuidedMissileId==Orb.NetId){
+                                Pilot->GuidedMissileId=0;
+                                Pilot->ForceNetUpdate();
+                            }
+                            Orb.bGuidanceLost=true;
+                        }
+                        Orb.bParryPending=true;
                         Orb.Exit.Player=INDEX_NONE;
                         Orb.Exit.Pose.Reset();
                         Orb.Exit.Finished=true;
@@ -1309,7 +1321,7 @@ void AArenaMode::TickCores(float Dt)
                     if(!Match->ActiveFalls.IsEmpty() && !Orb.Visual.IsValid()) Orb.EnsureVisual(*this);
                     const FVector From=P.At;
                     FVector Guide=FVector::ZeroVector;
-                    if(P.Kind==CircuitPlay::Crown && P.Alternate){
+                    if(P.Kind==CircuitPlay::Crown && P.Alternate && !Orb.bGuidanceLost){
                         if(Source->GetController()) Guide=Source->GetControlRotation().Vector();
                         else{
                             const int32 Bot=Guides.IndexOfByKey(Source);
@@ -1437,7 +1449,7 @@ bool AArenaState::HasDeployedBeacon(int32 SourceId) const
 void AArenaMode::SyncOrbsToState() const
 {
     if(!Match) return;
-    struct FDesc { uint32 Id; FVector At,Vel; float Gravity; uint8 Kind; bool Field; uint8 StyleFlags; int32 BeaconOwner=INDEX_NONE; FVector BeaconNormal=FVector::UpVector; int32 LaunchPlayer=INDEX_NONE; };
+    struct FDesc { uint32 Id; FVector At,Vel; float Gravity; uint8 Kind; bool Field; uint8 StyleFlags; int32 BeaconOwner=INDEX_NONE; FVector BeaconNormal=FVector::UpVector; int32 LaunchPlayer=INDEX_NONE; bool bParried=false; };
     TArray<FDesc,TInlineAllocator<16>> Active;
     const float GravityScale=Match->Rules.EffectiveGravity()/2.05f;
     for(const auto& O:Orbs){
@@ -1455,7 +1467,7 @@ void AArenaMode::SyncOrbsToState() const
             Active.Add({Orb.NetId,Orb.PresentationAt(CoreSim->Carry),Orb.Field?FVector::ZeroVector:Orb.Velocity,Grav,Orb.Kind,Orb.Field,Flags,
                 INDEX_NONE,FVector::UpVector,Orb.Bounces || Orb.Field?INDEX_NONE:Orb.Exit.Player});
         }
-        for(const auto& Orb:CoreSim->Circuit){
+        for(auto& Orb:CoreSim->Circuit){
             float Grav=0.f;
             if(!Orb.Path.Field){
                 if(Orb.Path.Kind==CircuitPlay::Vault) Grav=-980.f*GravityScale;
@@ -1465,7 +1477,8 @@ void AArenaMode::SyncOrbsToState() const
             }
             const uint8 Flags=uint8((Orb.Path.Alternate?1:0)|(Orb.Path.Shard?2:0));
             Active.Add({Orb.NetId,Orb.Path.At,Orb.Path.Field?FVector::ZeroVector:Orb.Path.Velocity,Grav,Orb.Path.Kind,Orb.Path.Field,Flags,Orb.BeaconOwner,Orb.BeaconNormal(),
-                Orb.Path.Bounces || Orb.Path.Field || Orb.Path.Returning?INDEX_NONE:Orb.Exit.Player});
+                Orb.Path.Bounces || Orb.Path.Field || Orb.Path.Returning?INDEX_NONE:Orb.Exit.Player,Orb.bParryPending});
+            Orb.bParryPending=false;
         }
     }
     auto& List=Match->OrbPositions;
@@ -1504,7 +1517,8 @@ void AArenaMode::SyncOrbsToState() const
             // Keep server-local Location fresh for host proofs without dirtying network state.
             Found->Location=D.At;
             const FVector Pred=Found->PredictAt(Now);
-            const bool Diverged=Found->Field!=D.Field || Found->Kind!=D.Kind || Found->StyleFlags!=D.StyleFlags ||
+            // A parry reverses velocity before positional divergence is measurable.
+            const bool Diverged=D.bParried || Found->Field!=D.Field || Found->Kind!=D.Kind || Found->StyleFlags!=D.StyleFlags ||
                 (Found->LaunchPlayer!=INDEX_NONE && D.LaunchPlayer==INDEX_NONE) ||
                 Found->BeaconOwner!=D.BeaconOwner || !FVector(Found->BeaconNormal).Equals(D.BeaconNormal) ||
                 FMath::Abs(Found->Gravity-D.Gravity)>1.f ||

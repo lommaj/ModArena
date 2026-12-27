@@ -576,14 +576,25 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
     SetDelta(14, FVector::RightVector, ThumbDynamic * 0.45f);
     SetDelta(15, FVector::RightVector, ThumbDynamic * 0.55f);
     SetDelta(16, FVector::RightVector, ThumbDynamic * 0.35f);
-    if (Inputs.bMinigun || Inputs.bChorus)
+    if (Inputs.bHammer)
+    {
+        // Close around the narrowing rubber grip, retaining room to squeeze.
+        const float Curl[4]={3.75f,3.85f,5.25f,6.65f};
+        for(int32 Digit=0;Digit<4;++Digit){
+            const int32 Base=2+3*Digit;
+            SetDelta(Base, FVector::UpVector, -Curl[Digit]);
+            SetDelta(Base+1, FVector::UpVector, -Curl[Digit]);
+            SetDelta(Base+2, FVector::UpVector, -Curl[Digit]);
+        }
+    }
+    if (Inputs.bMinigun || Inputs.bChorus || Inputs.bHammer)
     {
         // Bring the Chorus index up to the rear edge of the trigger recess.
         if (Inputs.bChorus) SetDelta(3, FVector::UpVector, 4.8f);
         // Follow the backstrap below the tally, clear of the rear shell.
         SetDelta(14, FVector::ForwardVector, 25.f);
-        SetDelta(14, FVector::UpVector, 22.f);
-        SetDelta(15, FVector::UpVector, 26.f);
+        SetDelta(14, FVector::UpVector, Inputs.bHammer?18.5f:22.f);
+        SetDelta(15, FVector::UpVector, Inputs.bHammer?22.f:26.f);
         SetDelta(16, FVector::UpVector, 24.f);
     }
     if (Inputs.bFlux)
@@ -798,7 +809,8 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     const bool bChime = Form == EForm::Chime || bCloseGrip || bPump;
     const bool bSlide = Form == EForm::Veil || Form == EForm::Deagle;
     // Oppose the four fingertips to the thumb across the two slide flats.
-    const float Idle = bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.f : 13.5f;
+    const bool bHammerPost = Form==EForm::ImpactHammer && bLeftHand;
+    const float Idle = bHammerPost ? 16.1f : bChime ? -4.f : bWideForend ? 10.5f : bNarrowForend ? 16.f : 13.5f;
     const bool bVault = bLeftHand && Form == EForm::Vault;
     const float Cup = bVault ? 15.8f + .7f * FMath::Clamp(Pressure, 0.f, 1.f)
         : (bSlide ? FMath::Lerp(Idle, Form == EForm::Veil ? -2.4f : -4.f, ReloadGrip)
@@ -814,7 +826,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(1, FVector::ForwardVector, 4.0f * RollSign);
 
     // Index finger.
-    const float IndexCup = bVault ? Cup + 1.25f : bInjector ? Cup - 8.f : Cup;
+    const float IndexCup = bHammerPost ? Cup + 1.3f : bVault ? Cup + 1.25f : bInjector ? Cup - 8.f : Cup;
     SetDelta(2, FVector::UpVector, CurlSign * IndexCup * 0.52f);
     SetDelta(3, FVector::UpVector, CurlSign * IndexCup * 0.85f);
     SetDelta(4, FVector::UpVector, CurlSign * IndexCup * 0.62f);
@@ -832,7 +844,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(10, FVector::UpVector, CurlSign * RingCup * 0.68f);
 
     // Pinky finger.
-    const float PinkyCup = bVault ? Cup + 11.5f : bInjector ? Cup + 6.f : Form == EForm::Courier ? Cup + 4.25f : Cup;
+    const float PinkyCup = bHammerPost ? Cup + 1.55f : bVault ? Cup + 11.5f : bInjector ? Cup + 6.f : Form == EForm::Courier ? Cup + 4.25f : Cup;
     SetDelta(11, FVector::UpVector, CurlSign * PinkyCup * 0.66f);
     SetDelta(12, FVector::UpVector, CurlSign * PinkyCup * 0.90f);
     SetDelta(13, FVector::UpVector, CurlSign * PinkyCup * 0.62f);
@@ -904,7 +916,7 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         SetDelta(14, FVector::RightVector, -23.51f);
         SetDelta(14, FVector::UpVector, -38.05f);
     }
-    if ((Form == EForm::Warden || Form == EForm::Weaver) && bLeftHand)
+    if ((Form == EForm::Warden || Form == EForm::Weaver || Form == EForm::ImpactHammer) && bLeftHand)
     {
         // Close the last two fingers around the tapered forward post.
         SetDelta(8, FVector::UpVector, 3.85f * .68f);

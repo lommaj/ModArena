@@ -17,6 +17,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
+from Flux158 import configure
+from SurfaceDetail158 import finish
 from Pulse158 import fastener
 from Vortex158 import connected
 
@@ -28,6 +30,201 @@ GLOW = 'ff9125'
 SOCKETS = dict(grip_r=(2,0,-9),grip_l=(18,0,-6.5),muzzle=(42,0,0))
 SUPPORT = (19.6,.77,-10.15)  # Blender Y is opposite Unreal Y.
 STROKE = 7.8
+
+
+def worked_surface(material):
+    """Relief, finish and abrasion in local cm. Keep marks locked to their part."""
+    tree = material.node_tree
+    node,link = tree.nodes.new,tree.links.new
+    pos = next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    bsdf = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    bump = next(n for n in tree.nodes if n.type=='BUMP')
+    height = bump.inputs['Height']
+    grain_height = height.links[0].from_socket
+    xyz = node('ShaderNodeSeparateXYZ')
+    link(pos,xyz.inputs[0])
+    x,y,z = xyz.outputs
+
+    def op(kind,a,b=None):
+        n = node('ShaderNodeMath')
+        n.operation = kind
+        for i,v in enumerate((a,b)):
+            if isinstance(v,(float,int)):
+                n.inputs[i].default_value = v
+            elif v is not None:
+                link(v,n.inputs[i])
+        return n.outputs[0]
+
+    def ramp(value,start,end,lo=0.,hi=1.):
+        n = node('ShaderNodeMapRange')
+        link(value,n.inputs[0])
+        for socket,v in zip(list(n.inputs)[1:5],(start,end,lo,hi)):
+            socket.default_value = v
+        return n.outputs['Result']
+
+    def texture(axis,pits=False):
+        scale = node('ShaderNodeVectorMath')
+        scale.operation = 'MULTIPLY'
+        link(pos,scale.inputs[0])
+        scale.inputs[1].default_value = axis
+        n = node('ShaderNodeTexVoronoi' if pits else 'ShaderNodeTexNoise')
+        link(scale.outputs[0],n.inputs[0])
+        n.inputs['Scale'].default_value = 1.
+        if not pits:
+            n.inputs['Detail'].default_value = 2.
+        return n.outputs['Distance' if pits else 'Fac']
+
+    def layer(key,fac,color,blend='MIX'):
+        dest = bsdf.inputs[key]
+        original = dest.links[0].from_socket if dest.is_linked else (dest.default_value,)*3
+        link(forge.make_mix_rgba(tree.nodes,tree.links,fac,original,color,blend),dest)
+
+    def stripe(value,center,width,fade):
+        return ramp(op('ABSOLUTE',op('SUBTRACT',value,center)),fade,width)
+
+    def mul(a,b):
+        return op('MULTIPLY',a,b)
+
+    def add(a,b):
+        return op('ADD',a,b)
+
+    def radius(a,b):
+        return op('SQRT',add(mul(a,a),mul(b,b)))
+
+    def strike_marks():
+        # Pressed pockets appear in occasional clusters rather than regular rows.
+        rough = texture((1.13,1.31,1.62))
+        dents = ramp(texture((1.12,1.04,1.06),True),.17,.055)
+        return mul(dents,ramp(rough,.46,.61))
+
+    if material.name=='Chrome':
+        # Long axial scoring and a narrow oil witness beyond the wiper.
+        # Keep the reflective band between the ferrule and the face bright.
+        draw = texture((.087,7.4,7.4))
+        rotary = texture((9.4,.22,.22))
+        polish = stripe(x,31.1,3.8,5.6)
+        score = mul(polish,ramp(draw,.641,.72))
+        oil = stripe(add(x,mul(draw,.23)),26.61,.052,.46)
+        layer('Base Color',polish,ramp(draw,.30,.69,1.13,1.56),'MULTIPLY')
+        layer('Base Color',oil,(.205,.121,.072))
+        layer('Metallic',polish,(.723,)*3)
+        layer('Base Color',score,(.117,.111,.098))
+        layer('Roughness',1.,ramp(draw,.268,.74,.123,.258))
+        layer('Roughness',score,(.35,)*3)
+        layer('Roughness',oil,(.172,)*3)
+        relief = add(mul(draw,.136),add(mul(rotary,.033),mul(score,-.53)))
+        bump.inputs['Strength'].default_value = .42
+        bump.inputs['Distance'].default_value = .023
+    elif material.name=='Steel':
+        # The striking rim is peened. Its side catches transferred oxide while
+        # contact at the lip strips the finish and burnishes exposed edges.
+        rim = ramp(x,37.,38.)
+        lip = ramp(x,40.85,41.39)
+        grain = texture((6.7,.33,.33))
+        pits = mul(rim,strike_marks())
+        oxide = mul(rim,ramp(texture((1.5,1.8,1.8)),.536,.73))
+        layer('Base Color',rim,ramp(grain,.29,.71,.51,1.09),'MULTIPLY')
+        layer('Base Color',oxide,(.176,.092,.047))
+        layer('Roughness',oxide,(.452,)*3)
+        layer('Base Color',lip,(.58,.527,.445))
+        layer('Roughness',lip,(.227,)*3)
+        layer('Base Color',pits,(.056,.029,.015))
+        layer('Roughness',pits,(.64,)*3)
+        relief = add(mul(grain,.17),mul(pits,-1.42))
+    elif material.name=='Taxi':
+        # Paint chips fan out from the screw shoulders and taper off beyond
+        # the washer seats. Renewed primer shows under the exposed yellow.
+        halo = 0.
+        for cx,cz in ((3.44,4.),(19.41,4.),(18.201,.483)):
+            dist = radius(op('SUBTRACT',x,cx),op('SUBTRACT',z,cz))
+            halo = op('MAXIMUM',halo,ramp(dist,.996,.248))
+        halo = mul(halo,ramp(op('ABSOLUTE',y),3.,4.54))
+        fleck = texture((2.83,2.4,3.24))
+        wear = add(fleck,mul(halo,.33))
+        primer = ramp(wear,.716,.789)
+        exposed = ramp(wear,.803,.876)
+        layer('Base Color',primer,(.131,.071,.044))
+        layer('Roughness',primer,(.521,)*3)
+        layer('Base Color',exposed,(.532,.435,.294))
+        layer('Metallic',exposed,(.86,)*3)
+        layer('Roughness',exposed,(.252,)*3)
+        relief = mul(primer,-.65)
+    elif material.name in ('Bronze','Burnt'):
+        # Warmer rubbed ridges on the casting contrast with the recessed web.
+        skin = texture((1.64,2.9,6.15))
+        outer = ramp(op('ABSOLUTE',y),3.83,4.34)
+        ledge = mul(outer,ramp(z,-.76,-1.28))
+        rubbed = mul(ledge,ramp(skin,.62,.76))
+        dots = mul(ramp(texture((2.6,2.6,2.6),True),.215,.055),ramp(skin,.43,.63))
+        layer('Base Color',rubbed,(.235,.113,.073))
+        layer('Roughness',rubbed,(.246,)*3)
+        layer('Base Color',dots,(.024,.013,.009))
+        layer('Roughness',dots,(.626,)*3)
+        relief = add(mul(skin,.13),mul(dots,-.79))
+        bump.inputs['Distance'].default_value = .024
+    elif material.name=='Char':
+        # Satin turning on the end bell and backing plate. Leave the black
+        # shoulder around the amber eye clean, with a narrow rubbed lip.
+        bell = ramp(x,2.,-.5)
+        rear = ramp(x,36.,37.)
+        track = texture((6.8,.36,.36))
+        rubbed = mul(stripe(x,-4.79,.135,.44),ramp(track,.33,.61))
+        grain = add(bell,rear)
+        layer('Base Color',grain,ramp(track,.29,.74,.82,1.59),'MULTIPLY')
+        layer('Roughness',grain,ramp(track,.23,.74,1.24,.69),'MULTIPLY')
+        layer('Base Color',rubbed,(.142,.129,.111))
+        relief = mul(grain,mul(track,.23))
+    elif material.name=='Gold':
+        # Heat-darkened copper at the shoulder of the diamond. Leave the
+        # high center of the stamped gold edge bright and worn by impact.
+        face = ramp(x,41.,41.7)
+        island = texture((1.67,1.13,1.17))
+        temper = mul(face,ramp(add(x,mul(island,.19)),42.165,41.995))
+        dirt = mul(face,ramp(island,.632,.768))
+        layer('Base Color',temper,(.57,.194,.037))
+        layer('Base Color',dirt,(.195,.085,.033))
+        layer('Roughness',dirt,(.466,)*3)
+        grain_height = mul(grain_height,.49)
+        relief = mul(dirt,-.427)
+    elif material.name=='Black':
+        # Dark stamping face, shallow impact scars and a compressed outer band.
+        # The lightning badge on the body shares this slot and stays clean.
+        face = ramp(x,41.,41.7)
+        outer = mul(face,ramp(radius(y,z),4.2,6.95))
+        pits = mul(face,strike_marks())
+        scratches = mul(face,ramp(texture((1.,1.4,9.43)),.674,.75))
+        layer('Base Color',face,(.024,.023,.023))
+        layer('Metallic',face,(.39,)*3)
+        layer('Base Color',outer,(.063,.049,.044))
+        layer('Roughness',outer,(.321,)*3)
+        layer('Base Color',pits,(.206,.136,.08))
+        layer('Base Color',scratches,(.112,.103,.095))
+        # At 2K, the generic micrograin aliases into bright flecks on the
+        # impact plate. Keep stamp scars and rib edges on a separate scale.
+        grain_height = mul(grain_height,.13)
+        relief = mul(add(pits,mul(scratches,.44)),-.46)
+        bump.inputs['Strength'].default_value = .53
+        # Raised grip cheek, the only low flat patch on either side. Create
+        # a narrow moulded border with a repeated cut texture within it.
+        across = op('SUBTRACT',x,mul(z,.266))
+        panel = mul(ramp(z,-4.99,-5.18),ramp(x,6.,4.))
+        center = mul(stripe(across,3.32,.832,.91),stripe(z,-8.49,2.92,3.03))
+        ribs = op('COSINE',mul(add(z,mul(across,.71)),tau/.414))
+        tread = mul(center,ramp(ribs,-.73,.21))
+        layer('Base Color',panel,(.024,.027,.033))
+        layer('Base Color',mul(panel,tread),(.057,.061,.066))
+        layer('Roughness',panel,ramp(tread,.06,.96,.706,.395))
+        relief = add(relief,mul(panel,add(mul(center,-.27),mul(tread,.75))))
+    else:
+        # Fine stipple on the exposed grip ribs. Avoid a wet sheen on rubber.
+        grip = mul(ramp(z,-5.,-6.),ramp(x,27.,22.))
+        dots = texture((3.64,3.64,3.64),True)
+        relief = mul(grip,ramp(dots,.398,.155))
+        layer('Base Color',relief,(.042,.046,.051))
+        layer('Roughness',relief,(.49,)*3)
+        bump.inputs['Distance'].default_value = .041
+        bump.inputs['Strength'].default_value = .41
+    link(add(grain_height,relief),height)
 
 
 def palette():
@@ -42,8 +239,14 @@ def palette():
         'Black': ((.077,.071,.087),.14,.46,.58,(.136,.134,.125),5,(1,2,4),(0,0,0),0,.058,'grip'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for name in ('Taxi','Gold','Bronze','Burnt','Steel','Char'):
-        studio.scuff(mats[name],(.62,.59,.53) if name=='Taxi' else (.59,.53,.48))
+    finish(mats['Taxi'],enamel=True,span=17.,offset=(.17,.14,.33),amount=.64)
+    finish(mats['Bronze'],span=14.,offset=(.71,.23,.44),amount=.54)
+    finish(mats['Burnt'],span=19.,offset=(.28,.19,.65),amount=.41)
+    finish(mats['Steel'],span=13.,offset=(.22,.74,.56),amount=.46)
+    finish(mats['Char'],span=17.,offset=(.19,.27,.34),amount=.36)
+    finish(mats['Gold'],span=16.,offset=(.32,.73,.21),amount=.34)
+    for name in ('Chrome','Steel','Taxi','Bronze','Burnt','Black','Char','Gold','BlackRubber'):
+        worked_surface(mats[name])
     return mats
 
 
@@ -162,12 +365,67 @@ def pose_camera(camera,alternate=False):
     camera.data.lens=18/tan(radians(37))
 
 
+def cycle(time):
+    """Full-speed mechanism and nominal world LED waveform from FMechanism."""
+    age = min(1.,max(0.,time/.36))
+    def ease(t):
+        u = min(1.,max(0.,t))
+        return u*u*(3.-2.*u)
+    travel = STROKE*(ease(age/.27)-ease((age-.34)/.66))
+    return travel,2.6+5.4*(1.-age)**2 if time>=0. else 2.6
+
+
+def lamp(body):
+    mat = body.data.materials['Ion']
+    shader = next(n for n in mat.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    return shader.inputs['Emission Strength']
+
+
+def save_motion(objs,filename):
+    # Preserve neutral unparented FBXs. Only the portable study carries keys.
+    # Model the lunge through relative camera travel so the fixed grips stay
+    # in collector space. Omit movement bob and any contact FX.
+    body,pad = objs
+    scene = bpy.context.scene
+    scene.frame_start,scene.frame_end = 0,72
+    scene.render.fps,scene.render.fps_base = 60,1.
+    cam = scene.camera
+    pose_camera(cam,True)
+    eye,forward,up = camera_basis()
+    signal = lamp(body)
+    for f,label in ((0,'Ready'),(6,'Primary'),(12,'Compressed'),(28,'Extended'),
+                    (35,'Alternate'),(41,'Compressed'),(57,'Extended'),(58,'Ready')):
+        scene.timeline_markers.new(label,frame=f)
+    data = []
+    for f in range(scene.frame_end+1):
+        t = (f-(6 if f<35 else 35))/60.
+        travel,value = cycle(t)
+        lunge = sin(t*tau/.17) if 0.<=t<=.085 else 0.
+        cam.location = eye-(forward*5.5+up*.6)*lunge/.96
+        cam.keyframe_insert(data_path='location',frame=f)
+        pad.location = (-travel,0,0)
+        pad.keyframe_insert(data_path='location',frame=f,index=0)
+        signal.default_value = value
+        signal.keyframe_insert(data_path='default_value',frame=f)
+        data.append(dict(frame=f,travel_cm=travel,front_cm=42.-travel,signal=value,lunge_cm=lunge*5.5))
+    for f in (0,6,9,12,13,21,28,35,41,42,57,72,0):
+        scene.frame_set(f)
+        front = pad.matrix_world @ Vector(SOCKETS['muzzle'])
+        assert abs(front.x-data[f]['front_cm'])<.0001
+        assert abs(signal.default_value-data[f]['signal'])<.0001
+        assert body.matrix_world==Matrix.Identity(4)
+    assert abs(data[12]['front_cm']-34.2)<.0001 and data[57]['front_cm']==42.
+    (ROOT/('study' if STUDY else 'review')/'motion.json').write_text(json.dumps(data,indent=2))
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/filename),compress=True)
+
+
 def render(objs,folder):
     sc = bpy.context.scene
     sc.world = bpy.data.worlds.new('ImpactHammer studio')
     sc.world.color = (.044,.068,.115)
     sc.cycles.use_denoising = True
-    sc.cycles.samples = 6 if STUDY else 18
+    sc.cycles.samples = 9 if STUDY else 16
     for eye,size,power,rgb in [
             ((35,36,47),37,45000,(1.,.9,.81)), ((27,-35,21),30,62000,(.64,.82,1.)),
             ((-35,16,14),23,21000,(.96,.98,1.)), ((13,18,-48),27,13000,(.82,.93,1.)),
@@ -183,9 +441,11 @@ def render(objs,folder):
     cam.data.clip_start = .1
     sc.render.resolution_percentage = 100
     sc.render.resolution_x,sc.render.resolution_y = 1280,720
-    emission = next(n for n in bpy.data.materials['Ion'].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
-    level = emission.inputs['Emission Strength']
+    level = lamp(objs[0])
     for key,eye,target,lens,scale in [
+            ('contact',(78,29,12),(35,0,-.5),51,None),
+            ('casting',(-5,38,9),(10.4,0,.7),56,None),
+            ('rod',(26,30,8),(30,0,.2),53,None),
             ('side',(18,145,-5),(18,0,-5),0,58),
             ('pickup',(-29,69,21),(16,0,-5.8),42,None),
             ('play',None,None,0,None),('legacy',None,None,0,None),
@@ -195,17 +455,24 @@ def render(objs,folder):
             ('glance',(-54,29,13),(9,0,-1),40,None),
             ('detail',(3,49,21),(24,0,-1),50,None),
             ('pulse',(3,49,21),(24,0,-1),50,None),
-            ('play-pulse',None,None,0,None),('play-sun',None,None,0,None)]:
-        if STUDY and key in ('glance','opposite','play-pulse','play-sun'):
-            continue
-        active = key in ('pulse','play-pulse')
-        objs[1].matrix_world = Matrix.Translation((-STROKE if active else 0.,0,0))
-        level.default_value = 5.1 if active else 2.6
+            ('under',(5,46,-42),(14,0,-5.),41,None),
+            ('play-pulse',None,None,0,None),('play-return',None,None,0,None),
+            ('play-shade',None,None,0,None),('play-sun',None,None,0,None)]:
+        time = {'pulse':.1,'play-pulse':.1,'play-return':.25}.get(key,-1.)
+        travel,level.default_value = cycle(time)
+        objs[1].matrix_world = Matrix.Translation((-travel,0,0))
         if eye is None:
             pose_camera(cam,key!='legacy')
         else:
             forge.point_camera(cam,eye,target,lens,scale)
+        if key=='play-shade':
+            for lamp_obj in sc.objects:
+                if lamp_obj.type=='LIGHT':
+                    lamp_obj.data.energy *= .23
         if key=='play-sun':
+            for lamp_obj in sc.objects:
+                if lamp_obj.type=='LIGHT':
+                    lamp_obj.data.energy /= .23
             sc.world.color = (.47,.61,.83)
             bpy.ops.object.light_add(type='SUN')
             sun = bpy.context.object
@@ -215,7 +482,9 @@ def render(objs,folder):
         sc.render.filepath = str(folder/(key+'.png'))
         bpy.ops.render.render(write_still=True)
     objs[1].matrix_world = Matrix.Identity(4)
-    level.default_value = 3
+    level.default_value = 2.6
+    sc.world.color = (.044,.068,.115)
+    sun.hide_render = True
 
 
 def measure(objs,exported=False):
@@ -339,24 +608,23 @@ def main():
         return
     if '--review' in sys.argv:
         bpy.ops.wm.open_mainfile(filepath=str(ROOT/'ImpactHammerBaked.blend'))
-        forge.configure_cycles(bpy.context.scene,samples=8,use_gpu=True)
+        configure()
         render([bpy.data.objects['SM_'+NAME+suffix] for suffix in ('','_Action')],ROOT/'review')
         return
     folder = ROOT/('study' if STUDY else 'review')
-    for d in (folder,ROOT/'fbx',ROOT/'textures'):
+    for d in ((folder,) if STUDY else (folder,ROOT/'fbx',ROOT/'textures')):
         d.mkdir(parents=True,exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    sc.unit_settings.system = 'METRIC'
-    sc.unit_settings.scale_length = .01
-    bpy.context.preferences.filepaths.save_version = 0
-    forge.configure_cycles(sc,samples=8,use_gpu=True)
+    configure()
     objs = make_meshes()
     source = measure(objs)
     if STUDY:
-        bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'ImpactHammerStudy.blend'),compress=True)
-        if '--fit' not in sys.argv:
+        (ROOT/'study.json').write_text(json.dumps(source,indent=2,allow_nan=False))
+        if '--fit' in sys.argv:
+            bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'ImpactHammerStudy.blend'),compress=True)
+        else:
             render(objs,folder)
+            save_motion(objs,'ImpactHammerStudy.blend')
         return
     forge.unwrap_combined_uv0(objs)
     # Guarantee a full moat on both sides of every island in a shared bake.
@@ -373,8 +641,10 @@ def main():
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+    bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'ImpactHammerBaked.blend'),compress=True)
     render(objs,folder)
+    save_motion(objs,'ImpactHammerMotion.blend')
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):

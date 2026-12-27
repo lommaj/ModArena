@@ -152,7 +152,9 @@ struct FReel
     bool Beacon() const { return Circuit && FocusKey==CircuitPlay::Translocator+1; }
     bool Close() const { return Hammer() || (!Circuit && FocusKey==FluxKey); }
     bool FluxSurface() const { return !Circuit && FocusKey==FluxKey && !SurfaceArena.IsEmpty(); }
-    int32 Reach() const { return Hammer()?CircuitPlay::Rule(CircuitPlay::ImpactHammer).Range:ArenaCatalog::Base[FluxKey-1].BotRange; }
+    bool HammerSurface() const { return Hammer() && !SurfaceArena.IsEmpty(); }
+    bool ContactSurface() const { return FluxSurface() || HammerSurface(); }
+    int32 Reach() const { return Hammer()?CircuitPlay::Rule(CircuitPlay::ImpactHammer,AltHold).Range:ArenaCatalog::Base[FluxKey-1].BotRange; }
     enum class EDisc : uint8 { Ready, Launch, Airborne, Deployed, Recall, Returned, Recovered };
     EDisc Disc=EDisc::Ready;
     uint32 DiscId=0,DiscLife=0;
@@ -277,7 +279,7 @@ struct FReel
     bool ChorusSurface() const { return Circuit && FocusKey==CircuitPlay::Chorus+1 && !SurfaceArena.IsEmpty(); }
     bool MinigunSurface() const { return Circuit && FocusKey==CircuitPlay::Minigun+1 && !SurfaceArena.IsEmpty(); }
     bool RotarySurface() const { return ChorusSurface() || MinigunSurface(); }
-    bool Walking=false,Collected=false;
+    bool Walking=false,Collected=false,Strafing=false,Leap=false;
     int32 PairSamples=0,LastPairPose=INDEX_NONE;
     FVector DropAt=FVector::ZeroVector;
     TWeakObjectPtr<UStaticMeshComponent> DropBody,DropSlide;
@@ -448,6 +450,7 @@ struct FReel
            (RotaryHold() && !ReadDrum(Hero)) ||
            ((BioHold() || RocketHold()) && !LoadDisplay(Hero,Gear))){++Stray;return false;}
         BeforeAmmo=Gear.Charges(FocusKey-1);
+        if(HammerSurface()) return Frame>=60 && Frame<200;
         if(RotarySurface()) return Frame>=45 && Frame<189;
         if(PairedHold()){
             if(!ReadPair(Hero,Gear,PC)){
@@ -485,6 +488,14 @@ struct FReel
 
     void ReleaseFocus()
     {
+        if(Leap){
+            if(auto* PC=FocusController.Get()) Press(*PC,EKeys::SpaceBar,false);
+            Leap=false;
+        }
+        if(Strafing){
+            if(auto* PC=FocusController.Get()) Press(*PC,EKeys::D,false);
+            Strafing=false;
+        }
         if(Walking){
             if(auto* PC=FocusController.Get()) Press(*PC,EKeys::W,false);
             Walking=false;
@@ -549,6 +560,8 @@ struct FReel
             BeforeAmmo-Ammo==(Accepted?2:6) && !Source->CircuitTrigger.LoadedCount &&
             (Accepted==2 || (Gear && Count==(Accepted?2:6) && Gear->LoadCue().Count==Count &&
                 !Gear->LoadCue().Grenades && Gear->LoadCue().Released)):
+            HammerSurface() && AltHold?ArmedLife==AltLife && BeforeAmmo==-1 && Ammo==-1 &&
+            PC->IsInputKeyDown(EKeys::RightMouseButton) && !PC->IsInputKeyDown(EKeys::LeftMouseButton):
             !AltHold || (ArmedLife==AltLife && PC->IsInputKeyDown(EKeys::RightMouseButton)==Held &&
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
             (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
@@ -556,7 +569,7 @@ struct FReel
             // Both loaded Wisp volleys have already issued Feedback. The
             // grenade's ordinary ServerPulse callback precedes Feedback.
             (SurfaceArena.IsEmpty() || (WispSurface()?(Accepted==2?Physical:Source->Cue==(Heavy?5:4)):
-                (PairedHold() || (RotarySurface() && AltHold))?Physical:
+                (PairedHold() || ((RotarySurface() || HammerSurface()) && AltHold))?Physical:
                 VaultSurface()?Source->Cue==5:
                 PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
@@ -716,6 +729,7 @@ struct FReel
             if(!Contacts) Why=Hammer()?TEXT("missing watched Hammer contact"):TEXT("missing watched Flux contact");
         }
         if(AltHold && (PairedHold()?Accepted!=26 || PairSamples!=26 || !Collected || Beams!=0:
+            HammerSurface()?Accepted!=7 || Beams!=0:
             RocketHold()?Accepted!=3 || PreviousCells!=0:
             RotaryHold()?Accepted!=44 || DrumSamples!=181 || Beams!=0:
             BioHold()?Accepted!=2 || PreviousCells!=0:Beams!=Accepted || Beams<30))
@@ -744,7 +758,8 @@ struct FReel
             const auto* Board=World.GetGameState<AArenaState>();
             if(!Board || Board->Layout!=SurfaceArena || Board->FreeRun || Seconds!=5 ||
                (SurfaceArena!=TEXT("Spillway") && SurfaceArena!=TEXT("PumpHouse")) ||
-               FocusKey<1 || (FocusKey>9 && (FocusKey!=CircuitPlay::Minigun+1 || !ArenaCatalog::IsCircuit(Board))) ||
+               FocusKey<1 || (FocusKey>9 && ((FocusKey!=CircuitPlay::Minigun+1 && FocusKey!=CircuitPlay::ImpactHammer+1) ||
+               !ArenaCatalog::IsCircuit(Board))) ||
                World.GetNetMode()!=NM_Standalone) return false;
         }
         AltHold=FParse::Param(FCommandLine::Get(),TEXT("ReelAlternateHold"));
@@ -765,14 +780,17 @@ struct FReel
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
             if(!RailSurface && State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
+            if(HammerSurface() && (State->BotSlots!=1 || ArenaAim::Mode(State)!=ArenaAim::EMode::Alternate || !State->Rules.IntervalsMS.IsEmpty() ||
+               !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) ||
+               !FParse::Param(FCommandLine::Get(),TEXT("HammerGripStudy")))) return false;
             if(FluxSurface() && (ArenaAim::Mode(State)!=ArenaAim::EMode::Zoom || !State->Rules.IntervalsMS.IsEmpty() ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("FluxGripStudy")))) return false;
             if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface() &&
-               !((DuetSurface() || RotarySurface()) && (Sustained!=AltHold))):!Sustained)) return false;
+               !((DuetSurface() || RotarySurface() || HammerSurface()) && (Sustained!=AltHold))):!Sustained)) return false;
             if(RotarySurface() && (!FParse::Param(FCommandLine::Get(),MinigunSurface()?TEXT("MinigunGripStudy"):TEXT("ChorusGripStudy")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) || !State->Rules.IntervalsMS.IsEmpty())) return false;
-            if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
+            if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && !HammerSurface() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             const auto Rows=ArenaCatalog::Rows(Pack);
             if((!Circuit && !RailSurface && Pack!=TEXT("arena")) || FocusKey>Rows.Num()) return false;
@@ -1446,11 +1464,11 @@ struct FReel
         return true;
     }
 
-    bool SampleFlux(AArenaState& State,AArenaRunner& Hero,APlayerController& PC,
+    bool SampleContact(AArenaState& State,AArenaRunner& Hero,APlayerController& PC,
                     const UStaticMeshComponent& Body,const UStaticMeshComponent& Wheel,const FLinearColor& Signal) const
     {
         auto Reject=[this](const TCHAR* Gate){
-            UE_LOG(LogTemp,Display,TEXT("REEL fluxMismatch f=%d gate=%s"),CaptureFrame,Gate);
+            UE_LOG(LogTemp,Display,TEXT("REEL %sMismatch f=%d gate=%s"),Hammer()?TEXT("hammer"):TEXT("flux"),CaptureFrame,Gate);
             return false;
         };
         const auto* Root=Body.GetAttachParent();
@@ -1459,8 +1477,9 @@ struct FReel
            !Body.GetRelativeTransform().Equals(FTransform::Identity,.001) || Body.IsCollisionEnabled() ||
            Wheel.IsCollisionEnabled() || !Body.DoesSocketExist(TEXT("Muzzle"))) return Reject(TEXT("mount"));
         FString Fixed,Moving;
-        if(ArenaReelTextures::Resident(Body,TEXT("Flux158"),&Fixed)<2048 ||
-           ArenaReelTextures::Resident(Wheel,TEXT("Flux158"),&Moving)<2048) return Reject(TEXT("atlas"));
+        const FString Asset=Hammer()?TEXT("ImpactHammer158"):TEXT("Flux158");
+        if(ArenaReelTextures::Resident(Body,Asset,&Fixed)<2048 ||
+           ArenaReelTextures::Resident(Wheel,Asset,&Moving)<2048) return Reject(TEXT("atlas"));
         const UPoseableMeshComponent* Grip=nullptr;
         for(USceneComponent* Child:Root->GetAttachChildren()){
             if(!Child) continue;
@@ -1485,6 +1504,49 @@ struct FReel
         if(!Grip || !Grip->IsVisible() || Grip->bHiddenInGame || !Grip->IsRegistered() || Grip->IsCollisionEnabled() ||
            !Grip->bOnlyOwnerSee || Grip->bOwnerNoSee || Grip->GetComponentScale().Y<=0. ||
            !ArenaView::MatchesCharacterGrip(Grip,false)) return Reject(TEXT("actor grip"));
+        if(Hammer()){
+            // The fixed socket marks the relaxed contact plane. Follow the
+            // actual moving LOD0 diamond in the owner's view.
+            const auto& Piston=Wheel.GetRelativeTransform();
+            const auto* Data=Wheel.GetStaticMesh()->GetRenderData();
+            if(!Data || Data->LODResources.IsEmpty() || !Piston.IsValid() ||
+               !Piston.GetRotation().IsIdentity(.001) || !Piston.GetScale3D().Equals(FVector::OneVector,.001) ||
+               !Body.GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation().Equals(FVector(42,0,0),.01) ||
+               !Piston.GetLocation().Equals(FVector(Piston.GetLocation().X,0,0),.001)) return Reject(TEXT("piston"));
+            const auto& VB=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+            if(!VB.GetVertexData()) return Reject(TEXT("head vertices"));
+            FBox2D Diamond(ForceInit);
+            for(uint32 I=0;I<VB.GetNumVertices();++I){
+                const FVector P(VB.VertexPosition(I));
+                if(P.X>42.01) return Reject(TEXT("strike plane"));
+                if(FMath::Abs(P.X-42.)<.005) Diamond+=FVector2D(P.Y,P.Z);
+            }
+            if(!Diamond.bIsValid || Diamond.GetSize().GetMin()<3.9 ||
+               !Diamond.GetCenter().IsNearlyZero(.01)) return Reject(TEXT("pad center"));
+            const FVector Front=Piston.TransformPosition(FVector(42.,Diamond.GetCenter().X,Diamond.GetCenter().Y));
+            const auto& CameraView=PC.PlayerCameraManager->GetCameraCacheView();
+            const FVector Tip=CameraView.TransformWorldToFirstPerson(Body.GetComponentTransform().TransformPosition(Front),false);
+            const FVector Pad=CameraView.Rotation.UnrotateVector(Tip-CameraView.Location);
+            if(Pad.X<=10. || CameraView.FOV<=0.f || CameraView.FOV>=180.f) return Reject(TEXT("projection"));
+            const double Scale=.5*Width/(FMath::Tan(FMath::DegreesToRadians(.5*CameraView.FOV))*Pad.X);
+            UE_LOG(LogTemp,Display,TEXT("REEL hammerView f=%d engine=%llu life=%u round=%d shell=%s head=%s tipCm=%.5f x=%.3f y=%.3f signal=%.5f,%.5f,%.5f lmb=%d rmb=%d hp=%d"),
+                CaptureFrame,uint64(GFrameCounter),ArmedLife,SurfaceRound,*Fixed,*Moving,Front.X,Pad.Y*Scale,-Pad.Z*Scale,
+                Signal.R,Signal.G,Signal.B,int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),
+                int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),int32(Hero.Health));
+            // Recover the surface point from the actual 1..4 cm compression mark.
+            for(const auto* Part:TInlineComponentArray<UStaticMeshComponent*>(&State)){
+                if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame || Part->IsCollisionEnabled() ||
+                   Part->GetStaticMesh()!=State.Sphere.Get()) continue;
+                const FVector Size=Part->GetComponentScale()*100.;
+                if(FMath::Abs(Size.X-3.)>.001 || Size.Y<1.2 || Size.Y>2.11 || FMath::Abs(Size.Y-Size.Z)>.001) continue;
+                auto* Paint=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+                if(!Paint || !Paint->K2_GetVectorParameterValue(TEXT("Tint")).Equals(FLinearColor(1.f,.32f,.06f),.001f)) continue;
+                const FVector Surface=Part->GetComponentLocation()-Part->GetForwardVector()*2.5;
+                UE_LOG(LogTemp,Display,TEXT("REEL hammerMark f=%d engine=%llu hit=%.5f,%.5f,%.5f width=%.5f"),
+                    CaptureFrame,uint64(GFrameCounter),Surface.X,Surface.Y,Surface.Z,Size.Y);
+            }
+            return true;
+        }
         const FVector Hub(20.,0.,-3.84);
         const auto& Pose=Wheel.GetRelativeTransform();
         if(!Pose.IsValid() || !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
@@ -1569,7 +1631,7 @@ struct FReel
                 if(CaptureFrame>=32 && ArmWidth<2048) return Stop(TEXT("Missing or undersized character arm maps"));
                 ++Sleeves;
             }
-            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || FluxSurface() || RotarySurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || ContactSurface() || RotarySurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
@@ -1577,7 +1639,7 @@ struct FReel
                 ++Actions;
                 if(Duet && Stock->GetAttachParent()) Slides[int32(Stock->GetAttachParent()->GetRelativeLocation().Y<0.)]=Stock;
                 Stroke=Stock->GetRelativeLocation();
-                if(OwnerOptics || FluxSurface()) Drum=Stock;
+                if(OwnerOptics || ContactSurface()) Drum=Stock;
                 if(Vortex || VaultSurface() || WispSurface() || RotarySurface()){
                     Drum=Stock;
                     const auto& Pose=Stock->GetRelativeTransform();
@@ -1646,12 +1708,22 @@ struct FReel
             if(!ArenaVortexGripProof::MeasureChorus(*Hero,*Body,*Drum,CaptureFrame,PC->PlayerCameraManager->GetCameraCacheView()))
                 return Stop(TEXT("invalid Chorus grip geometry"));
         }
+        if(HammerSurface() && CaptureFrame>=30){
+            if(Item.Form!=ArenaCatalog::EForm::ImpactHammer || Gear->ConfirmedSlot()!=CircuitPlay::ImpactHammer ||
+               Gear->DisplaySlot()!=CircuitPlay::ImpactHammer || Gear->Charges(CircuitPlay::ImpactHammer)!=-1 ||
+               Hands!=2 || Collectors!=1 || Actions!=1 || !Body || !Drum || !PC->PlayerCameraManager ||
+               Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector || Hero->HasteTime>0.f)
+                return Stop(TEXT("invalid Hammer owner assembly"));
+            if(!SampleContact(*State,*Hero,*PC,*Body,*Drum,Signal)) return Stop(TEXT("invalid Hammer pose"));
+            if(!ArenaVortexGripProof::MeasureHammer(*Hero,*Body,*Drum,CaptureFrame,PC->PlayerCameraManager->GetCameraCacheView()))
+                return Stop(TEXT("invalid Hammer grip geometry"));
+        }
         if(FluxSurface() && CaptureFrame>=30){
             if(Item.Form!=ArenaCatalog::EForm::Flux || Gear->ConfirmedSlot()!=FluxKey-1 || Gear->DisplaySlot()!=FluxKey-1 ||
                Hands!=1 || Collectors!=1 || Actions!=1 || !Body || !Drum || !PC->PlayerCameraManager ||
                Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector || Hero->HasteTime>0.f)
                 return Stop(TEXT("invalid Flux owner assembly"));
-            if(!SampleFlux(*State,*Hero,*PC,*Body,*Drum,Signal)) return Stop(TEXT("invalid Flux pose"));
+            if(!SampleContact(*State,*Hero,*PC,*Body,*Drum,Signal)) return Stop(TEXT("invalid Flux pose"));
             if(!ArenaVortexGripProof::MeasureFlux(*Hero,*Body,*Drum,CaptureFrame,PC->PlayerCameraManager->GetCameraCacheView()))
                 return Stop(TEXT("invalid Flux grip geometry"));
         }
@@ -1892,7 +1964,7 @@ struct FReel
         if(Knife) return FilmKnife(*World,*Mode,*State,*Hero,*PC,Dt);
         const double Now=World->GetTimeSeconds();
         CaptureFrame=Frame;
-        if(!Ice && !FluxSurface() && Hero->Health<400) Hero->Health=500;
+        if(!Ice && !ContactSurface() && Hero->Health<400) Hero->Health=500;
         if(Hero->bMenu) Press(*PC,EKeys::Escape,true),Press(*PC,EKeys::Escape,false);
 
         USkeletalMeshComponent* Live=LiveMesh(*Mode);
@@ -1966,7 +2038,9 @@ struct FReel
                 ArmedLife=Gear->InventoryLife();
                 if(FocusKey) NextKey=0.;
                 int32 Granted=0;
-                if(FluxSurface()) Granted=Gear->Grant(FluxKey-1)?1:0;
+                if(HammerSurface()){
+                    if(Gear->Charges(CircuitPlay::ImpactHammer)!=-1) return Stop(TEXT("missing Hammer starter"));
+                }else if(FluxSurface()) Granted=Gear->Grant(FluxKey-1)?1:0;
                 else for(uint8 Slot=0;Slot<ArenaCatalog::MaxSlots;++Slot) Granted+=Gear->Grant(Slot)?1:0;
                 UE_LOG(LogTemp,Display,TEXT("REEL armed f=%d life=%u granted=%d"),Frame,ArmedLife,Granted);
             }
@@ -2002,7 +2076,9 @@ struct FReel
             }
             const FRotator Want=(Aim-Hero->Eyes->GetComponentLocation()).Rotation();
             const FRotator Turned=FMath::RInterpTo(PC->GetControlRotation(),Want,Dt,14.f);
-            PC->SetControlRotation(Turned);
+            // After the last primary strike keep the current look direction
+            // so the sidestep continues straight instead of orbiting a body.
+            if(!HammerSurface() || AltHold || Frame<205) PC->SetControlRotation(Turned);
             const double Error=FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Turned.Vector()|Want.Vector(),-1.,1.)));
             const bool Sighted=LostSince<0.;
             if(CloseTake && Live){
@@ -2021,19 +2097,35 @@ struct FReel
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
         // The charge proof owns both button edges and checks its display through frame 299.
-        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() ||
+        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() || (HammerSurface() && AltHold) ||
             DuetSurface() || (RotarySurface() && AltHold) || (Frame>=60 && Frame<200);
         // Isolate the starter's sustained input from interruptions caused by
         // the camera director losing a target or following an elimination.
         if((OwnerOptics && !RailCycle) || RotarySurface()) Fire=true;
-        if(FluxSurface()){
-            // Close the real spawn gap using ordinary forward input. The
-            // camera tracks the live target and stays put during recovery.
+        if(ContactSurface()){
+            // Close the real spawn gap using ordinary forward input.
             const bool ApproachTarget=Live && LostSince<0. && Frame>=8 && Frame<200 &&
                 FVector::Dist2D(Hero->GetActorLocation(),FluxCenter(*Live))>145.;
             if(Walking!=ApproachTarget){
                 Walking=ApproachTarget;
                 Press(*PC,EKeys::W,Walking);
+            }
+            // Dodge the respawned opponent's return fire, then settle for the
+            // final recovery. Leave the opening engagement and HP unchanged.
+            if(HammerSurface()){
+                const bool Dodge=Frame>=(AltHold?149:127) && Frame<(AltHold?262:238);
+                const bool Jump=!AltHold && Frame>=206 && Frame<211;
+                const bool Edge=Dodge!=Strafing || Leap!=Jump;
+                if(Dodge!=Strafing){
+                    Strafing=Dodge;
+                    Press(*PC,EKeys::D,Strafing);
+                }
+                if(Leap!=Jump){
+                    Leap=Jump;
+                    Press(*PC,EKeys::SpaceBar,Leap);
+                }
+                if(Edge)
+                    UE_LOG(LogTemp,Display,TEXT("REEL hammerDodge f=%d right=%d jump=%d"),Frame,int32(Strafing),int32(Leap));
             }
             Fire=true;
         }
@@ -2131,7 +2223,7 @@ void ObserveKnifePulse(const ACharacter* Source)
 {
     // PresentPulse invokes this immediately before the authoritative
     // PULSE_SEND and the local draw. Exclude bot shots in the same tick.
-    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface() || ActiveReel->FluxSurface() || ActiveReel->RotarySurface()) &&
+    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface() || ActiveReel->ContactSurface() || ActiveReel->RotarySurface()) &&
        !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
        Source==ActiveReel->FocusOwner.Get())
         UE_LOG(LogTemp,Display,TEXT("REEL ownerRay f=%d engine=%llu"),ActiveReel->CaptureFrame,uint64(GFrameCounter));
@@ -2213,7 +2305,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
     else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) || FParse::Param(Args,TEXT("ReelDuetSurface")) ||
             FParse::Param(Args,TEXT("FluxGripStudy")) || FParse::Param(Args,TEXT("ChorusGripStudy")) ||
-            FParse::Param(Args,TEXT("MinigunGripStudy")) ||
+            FParse::Param(Args,TEXT("MinigunGripStudy")) || FParse::Param(Args,TEXT("HammerGripStudy")) ||
             (FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold"))))
         Reel.KnifeTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::SurfacePost);
     else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))

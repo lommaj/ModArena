@@ -19,7 +19,7 @@ param(
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
     [switch]$Sustain,
-    # Circuit 1 paired pickup + primary + alternate, 3 auto + manual, 4 continuous beam, 8 fan + tight + grenades, 11 rotary overdrive.
+    # Circuit 1 paired pickup + primary + alternate, 3 auto + manual, 4 continuous beam, 8 fan + tight + grenades, 10 Hammer surface sweep, 11 rotary overdrive.
     [switch]$AlternateHold,
     [double]$Exposure=1.6,
     # Modern Strike, fixed five-second exercise via keyboard and mouse.
@@ -41,6 +41,7 @@ $railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $Wea
 $loadSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -in 3,8 -and $AlternateHold -and !$Sustain
 $duetSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 1 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
+$hammerSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 10 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $miniSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 11 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
@@ -49,8 +50,8 @@ if($RailCycle){
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
     if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
-       (!$duetSurface -and !$chorusSurface -and !$miniSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
-        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4 or 11.'
+       (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
+        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11.'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -60,8 +61,8 @@ if($Knife -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'Salt' -or $Seconds -ne 5 -
     throw 'Knife requires -Modes Salt -Seconds 5 alone'
 }
 if($Sustain -and !$WeaponKey){throw 'Sustain needs a WeaponKey'}
-if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or $WeaponKey -notin 1,3,4,8,11)){
-    throw 'AlternateHold requires Circuit WeaponKey 1, 3, 4, 8 or 11 without Sustain'
+if($AlternateHold -and ($Sustain -or $Modes[0] -ne 'Circuit' -or (!$hammerSurface -and $WeaponKey -notin 1,3,4,8,11))){
+    throw 'AlternateHold requires Circuit WeaponKey 1, 3, 4, 8, 10 (SurfaceArena only) or 11 without Sustain'
 }
 $root=Split-Path -Parent $PSScriptRoot
 $urls=@{
@@ -76,6 +77,8 @@ $urls=@{
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
 if($SurfaceArena){$urls[$Modes[0]]=$urls[$Modes[0]] -replace '\?Arena=[^?]+',"?Arena=$SurfaceArena"}
+# A stock one-opponent match leaves room to film the recovery at normal HP.
+if($hammerSurface){$urls.Circuit+='?BotSlots=1'}
 
 # The regular take verifier checks frame files and the side stream. In this
 # mode also require a fresh selection, accepted primary presses in Live,
@@ -148,7 +151,7 @@ function Assert-KnifeReel([string]$Log,[int]$Count){
 
 function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous,[string]$Playlist='ArenaDM',[bool]$Alt=$false){
     $circuit=$Playlist -eq 'Circuit'
-    if($Alt -and (!$circuit -or  $Key -notin 1,3,4,8,11 -or $Continuous)){throw 'Unsupported alternate hold'}
+    if($Alt -and (!$circuit -or $Key -notin 1,3,4,8,10,11 -or $Continuous)){throw 'Unsupported alternate hold'}
     $rotary=$Alt -and $Key -eq 11
     $bio=$Alt -and $Key -eq 3
     $hammer=$circuit -and $Key -eq 10
@@ -297,11 +300,12 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     if($rockets.Count){throw "Unexpected rocket input in $Log"}
     if(!$Alt -and ($buttons.Count -or $ammo.Count -or $beam.Count -or $cells.Count)){throw "Unexpected alternate in $Log"}
     if($Alt){
-        $edges=if($bio){@(30,0,180,230)}elseif($chorusSurface -or $miniSurface){@(45,189)}else{@(30,174)}
+        $edges=if($bio){@(30,0,180,230)}elseif($hammer){@(60,200)}elseif($chorusSurface -or $miniSurface){@(45,189)}else{@(30,174)}
         if($buttons.Count -ne $edges.Count -or $ammo.Count -ne $shots.Count -or
            ($bio -and ($shots.Count -ne 2 -or $beam.Count -or $cells.Count -ne 12)) -or
            ($rotary -and ($shots.Count -ne 44 -or $drum.Count -ne 181 -or $beam.Count -or $cells.Count -or $Count -lt 211)) -or
-           (!$bio -and !$rotary -and ($shots.Count -lt 30 -or $beam.Count -ne $shots.Count -or $cells.Count)) -or
+           ($hammer -and ($shots.Count -ne 7 -or $beam.Count -or $cells.Count -or $Count -ne 300)) -or
+           (!$bio -and !$rotary -and !$hammer -and ($shots.Count -lt 30 -or $beam.Count -ne $shots.Count -or $cells.Count)) -or
            (Select-String -LiteralPath $Log -Pattern 'REEL refill ' -Quiet)){
             throw "Incomplete alternate hold in $Log"
         }
@@ -316,8 +320,9 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             if(!$edges[$j]){$edges[$j]=[int]$Matches[1]}
             if($edges[$j] -ne [int]$Matches[1]){throw "Incorrect hold duration in $Log"}
         }
-        $remaining=if($bio){24}elseif($rotary){60}else{45}
-        $interval=if($rotary){3.3}else{3.9}
+        $remaining=if($bio){24}elseif($rotary){60}elseif($hammer){-1}else{45}
+        $interval=if($rotary){3.3}elseif($hammer){22.8}else{3.9}
+        $stepFrames=if($hammer){22,23}else{3,4}
     }
     if(($circuit -and $items.Count -ne $shots.Count) -or (!$circuit -and $items.Count) -or
        (!$beacon -and $phases.Count) -or ($beacon -and ($shots.Count -ne 2 -or $phases.Count -ne 4)) -or
@@ -342,7 +347,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         if($Alt -and ($Matches[2] -ne $life -or
            ($bio -and ((!$index -and ($frame -lt 113 -or $frame -gt 115 -or $edges[1] -ne $frame+1)) -or ($index -and $frame -ne 230))) -or
            (!$bio -and ((!$index -and $frame -ne $edges[0]) -or $frame -ge $edges[1] -or
-             ($index -and (($frame-$previous) -notin 3,4)) -or [Math]::Abs(($frame-$edges[0])-$interval*$index) -gt 1.01)))){
+             ($index -and (($frame-$previous) -notin $stepFrames)) -or [Math]::Abs(($frame-$edges[0])-$interval*$index) -gt 1.01)))){
             throw "Unexpected alternate timing or life in $Log"
         }
         $previous=$frame
@@ -358,7 +363,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         }
         if($Alt){
             $spend=$ammo[$index]
-            $after=$remaining-$(if($bio){@(3,2)[$index]}else{1})
+            $after=$remaining-$(if($bio){@(3,2)[$index]}elseif($hammer){0}else{1})
             $next=if($index+1 -lt $shots.Count){$shots[$index+1]}else{$end[0]}
             if($spend.LineNumber -le $item.LineNumber -or $spend.LineNumber -ge $next.LineNumber -or
                $spend.Line -cnotmatch "REEL alternate f=$frame life=$life rmb=$held ammo=$remaining remaining=$after\s*$"){
@@ -372,6 +377,10 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
                    (!$index -and ($release.LineNumber -le $spend.LineNumber -or $release.LineNumber -ge $buttons[2].LineNumber)) -or
                    ($index -and ($release.LineNumber -ge $shot.LineNumber -or $press.LineNumber -ge $release.LineNumber))){
                     throw "Out of order Vault hold in $Log"
+                }
+            }elseif($hammer){
+                if($buttons[0].LineNumber -ge $shot.LineNumber -or $buttons[1].LineNumber -le $spend.LineNumber){
+                    throw "Hammer sweep outside held input in $Log"
                 }
             }elseif($rotary){
                 if($buttons[0].LineNumber -ge $shot.LineNumber -or $buttons[1].LineNumber -le $spend.LineNumber -or
@@ -480,7 +489,8 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     }
     if($melee){
         $kind=if($hammer){'hammer'}else{'flux'}
-        $damage=if($hammer){110}else{55}
+        $damage=if($hammer -and $Alt){35}elseif($hammer){110}else{55}
+        $reachMm=if($hammer -and $Alt){2600}else{2200}
         # A valid swing can miss. Require damage to the subject from that
         # exact accepted shot, even if another bot also landed a hit.
         $contact=@(Select-String -LiteralPath $Log -Pattern "REEL $($kind)Contact ")
@@ -500,7 +510,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             $frame=[int]$Matches[1]
             if($frame -le $previous -or !$accepted.ContainsKey($frame) -or $accepted[$frame][1] -ne $Matches[2] -or
                $hit.LineNumber -le $accepted[$frame][0] -or $hit.LineNumber -ge $total[0].LineNumber -or
-               [int]$Matches[3] -gt 2200 -or [int]$Matches[3] -le 0 -or [int]$Matches[5] -ge [int]$Matches[4]){
+               [int]$Matches[3] -gt $reachMm -or [int]$Matches[3] -le 0 -or [int]$Matches[5] -ge [int]$Matches[4]){
                 throw "Invalid $label contact at line $($hit.LineNumber) in $Log"
             }
             $previous=$frame
@@ -1420,6 +1430,195 @@ function Measure-ChorusSurface([string]$Log,[int]$Life,[bool]$Link){
     " turns=$fired linked=$([int]$Link) maxAngleError=$worst gripSamples=270 dumps=5 minClearPx=$minClear minFlashPx=$minFlash maxFlashGapPx=$maxFlash $paths"
 }
 
+function Measure-HammerSurface([string]$Log,[int]$Life,[bool]$Sweep){
+    $lines=Get-Content -LiteralPath $Log
+    $bots=@($lines -cmatch 'TEAMAI start ')
+    $dodge=@($lines -cmatch 'REEL hammerDodge ')
+    $edges=if($Sweep){'149 right=1 jump=0','262 right=0 jump=0'}else{
+        '127 right=1 jump=0','206 right=1 jump=1','211 right=1 jump=0','238 right=0 jump=0'
+    }
+    if($bots.Count -ne 1 -or $bots[0] -cnotmatch 'TEAMAI start map=(Spillway|PumpHouse) mode=DM bots=1 ' -or
+       $dodge.Count -ne $edges.Count){throw 'Expected one live opponent and a held strafe after contact'}
+    for($i=0;$i -lt $edges.Count;++$i){
+        if($dodge[$i] -cnotmatch "REEL hammerDodge f=$($edges[$i])\s*$"){throw 'Incorrect Hammer strafe or jump input'}
+    }
+    $views=@($lines -cmatch 'REEL hammerView ')
+    $shots=@($lines -cmatch 'REEL shot ')
+    $contacts=@($lines -cmatch 'REEL hammerContact ')
+    $marks=@($lines -cmatch 'REEL hammerMark ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'HAMMER_GRIP_STUDY ')
+    $armed=@($lines -cmatch 'REEL armed ')
+    $counts=Get-RecordedGrip $Log
+    $period=if($Sweep){22.8}else{28.8}
+    $reach=if($Sweep){260}else{220}
+    $expected=[int][math]::Ceiling(140./$period)
+    if($views.Count -ne 270 -or $grips.Count -ne 270 -or $shots.Count -ne $expected -or !$contacts.Count -or
+       $armed.Count -ne 1 -or $armed[0] -cnotmatch "REEL armed f=0 life=$Life granted=0\s*$" -or
+       $summary.Count -ne 1 -or $summary[0] -cnotmatch 'HAMMER_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
+       ($lines -cmatch 'REEL refill |EXIT mesh view=owner |REEL (barrel|beam|approach) ')){throw 'Incomplete Hammer starter, contacts or grips'}
+    $casts=@{}
+    for($i=0;$i -lt $shots.Count;++$i){
+        if($shots[$i] -cnotmatch "REEL shot f=(\d+) key=10 slot=9 display=9 life=$Life held=1 heavy=$([int]$Sweep) valid=1\s*$"){throw 'Invalid Hammer strike'}
+        $f=[int]$Matches[1]
+        if((!$i -and $f -ne 60) -or $f -ge 200 -or [math]::Abs($f-60-$period*$i) -gt 1.01){throw "Wrong Hammer cadence f=$f"}
+        $casts.Add($f,0)
+    }
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    $pattern="REEL hammerView f=(\d+) engine=(\d+) life=$Life round=(\d+) shell=$maps head=$maps tipCm=($n) x=($n) y=($n) signal=($v) lmb=([01]) rmb=([01]) hp=[1-9]\d*\s*$"
+    $last=-100
+    $maxError=$maxRight=$maxLeft=0.
+    $cycles=0
+    $tips=@{}
+    $screen=@{}
+    for($f=30;$f -lt 300;++$f){
+        if($views[$f-30] -cnotmatch $pattern){throw "Missing Hammer head, shell maps or signal f=$f"}
+        if($f -eq 30){$clock=[long]$Matches[2]-30; $round=$Matches[3]}
+        $held=$f -ge 60 -and $f -lt 200
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or $round -ne $Matches[3] -or
+           [math]::Abs([double]$Matches[5]) -ge 640 -or [math]::Abs([double]$Matches[6]) -ge 360 -or
+           [int]$Matches[8] -ne [int]($held -and !$Sweep) -or [int]$Matches[9] -ne [int]($held -and $Sweep)){
+            throw "Wrong Hammer view or held input f=$f"
+        }
+        $tips[$f]=[double]$Matches[4]
+        $screen[$f]=[double[]]@($Matches[5],$Matches[6])
+        # At 1280x720 keep the pad center at least 100 px down and right
+        # of aim by radial distance. The rim can come closer.
+        $xy=$screen[$f]
+        if($xy[0] -le 0 -or $xy[1] -le 0 -or $xy[0]*$xy[0]+$xy[1]*$xy[1] -lt 10000){
+            throw "Hammer face crossed the aim lane f=$f"
+        }
+        $band=[double[]]($Matches[7] -split ',')
+        if($casts.ContainsKey($f)){$last=$f}
+        # Both inputs deliver an immediate strike. The physical piston then
+        # compresses and returns over .36 s, independently of cooldown.
+        $age=($f-$last+1)/21.6
+        $push=[math]::Min(1.,$age/.27)
+        $back=[math]::Min(1.,[math]::Max(0.,($age-.34)/.66))
+        $tip=42.-7.8*($push*$push*(3.-2.*$push)-$back*$back*(3.-2.*$back))
+        $maxError=[math]::Max($maxError,[Math]::Abs($tips[$f]-$tip))
+        if($maxError -gt .01){throw "Wrong Hammer face position f=$f expected=$tip actual=$($tips[$f])"}
+        if($f-$last -eq 21){++$cycles}
+        # Gain includes a slow idle oscillation. Both modes still peak on
+        # the accepted strike and settle during each piston return.
+        $elapsed=$f-$last
+        if($band[0] -lt 1.7 -or $band[0] -gt 15. -or [math]::Abs($band[1]-.28315*$band[0]) -gt .001 -or
+           [math]::Abs($band[2]-.0185*$band[0]) -gt .001 -or (!$elapsed -and $band[0] -lt 8.) -or
+           ($elapsed -ge 1 -and $elapsed -le 12 -and $band[0] -ge $previousGain) -or
+           ($elapsed -ge 12 -and $band[0] -gt 3.8) -or
+           (($f -lt 60 -or $f -ge 245) -and ($band[0] -lt 2.5 -or $band[0] -gt 3.))){
+            throw "Wrong Hammer charge ring f=$f"
+        }
+        $previousGain=$band[0]
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$($clock+$f) rotor=10408 right=$($counts.right.faces) left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[2] -le 0 -or [double]$Matches[1] -gt 1. -or [double]$Matches[2] -gt 1. -or
+           [double]$Matches[3] -le 0 -or [double]$Matches[4] -le 0){throw "Invalid Hammer hand clearance f=$f"}
+        $maxRight=[math]::Max($maxRight,[double]$Matches[3])
+        $maxLeft=[math]::Max($maxLeft,[double]$Matches[4])
+        if($maxRight -ge .5 -or $maxLeft -ge .5){throw "Unseated Hammer hands f=$f"}
+    }
+    if($cycles -ne $expected){throw 'Incomplete Hammer piston cycles'}
+    # Reproject the moving face from the five posed readbacks. The fixed
+    # 42 cm socket alone cannot establish that the head actually traveled.
+    foreach($f in 35,60,65,74,82){
+        $path=Join-Path (Split-Path -Parent $Log) ('OwnerGrip-{0:D3}.json' -f $f)
+        $study=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if($study.frame -ne $f -or $study.engine -ne $clock+$f -or $study.mesh -cne 'SM_ImpactHammer158' -or
+           $study.body.v.Count -ne 16368 -or $study.rotor.v.Count -ne 7400 -or
+           $study.right.v.Count -ne $counts.right.vertices -or $study.left.v.Count -ne $counts.left.vertices -or
+           $study.body.f.Count -ne 21124 -or $study.rotor.f.Count -ne 10408 -or
+           $study.right.f.Count -ne $counts.right.faces -or $study.left.f.Count -ne $counts.left.faces -or
+           $null -eq $study.pistonCm -or [Math]::Abs(42.+$study.pistonCm-$tips[$f]) -gt .001){
+            throw "Incorrect Hammer grip assembly or travel in $path"
+        }
+        $front=[double]::NegativeInfinity
+        foreach($vertex in $study.rotor.v){$front=[math]::Max($front,[double]$vertex[0])}
+        if([math]::Abs($front-$tips[$f]) -gt .001 -or $study.camera.Count -ne 4 -or
+           $study.fov -lt 80 -or $study.fov -gt 125){throw "Invalid sampled Hammer head f=$f"}
+        $point=[double[]]@(0.,0.,0.)
+        foreach($i in 0..2){
+            $origin=$study.camera[0][$i]
+            $point[$i]=$origin+$front*($study.camera[1][$i]-$origin)
+        }
+        if($point[0] -le 10.){throw "Hammer face behind camera f=$f"}
+        $scale=640./([math]::Tan([Math]::PI*$study.fov/360.)*$point[0])
+        if([math]::Abs($point[1]*$scale-$screen[$f][0]) -gt .01 -or
+           [math]::Abs(-$point[2]*$scale-$screen[$f][1]) -gt .01){throw "Mismatched Hammer projection f=$f"}
+    }
+    # Owner sends are synchronous on the solo authority. Other players may
+    # hit the same target during this tick, so match the actual contact point.
+    $events=@($lines -cmatch 'REEL ownerRay |PULSE_(SEND|RECV|DROP) ')
+    $hits=@{}
+    for($i=0;$i -lt $events.Count;++$i){
+        if($events[$i] -cnotmatch 'REEL ownerRay '){continue}
+        if($events[$i] -cnotmatch 'REEL ownerRay f=(\d+) engine=(\d+)\s*$'){throw 'Malformed Hammer owner marker'}
+        $f=[int]$Matches[1]
+        if(!$casts.ContainsKey($f) -or $casts[$f] -ne 0 -or [long]$Matches[2] -ne $clock+$f -or $i+2 -ge $events.Count -or
+           $events[$i+1] -cnotmatch "PULSE_SEND style=9 alt=$([int]$Sweep) distance=($n) contact=([01]) dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){
+            throw "Missing or extra Hammer owner event f=$f"
+        }
+        $distance=$Matches[1]; $hit=$Matches[2]; $xyz=$Matches[3]
+        if($events[$i+2] -cnotmatch "PULSE_RECV action=impacthammer type=contact style=9 alt=$([int]$Sweep) distance=$([regex]::Escape($distance)) contact=$hit reduced=0 xyz=$([regex]::Escape($xyz)) posed=1\s*$"){
+            throw "Missing Hammer contact or stray firearm event f=$f"
+        }
+        $ray=[double[]]($xyz -split ',')
+        $sq=0.
+        foreach($j in 0..2){$sq+=[Math]::Pow($ray[$j+3]-$ray[$j],2)}
+        $range=[Math]::Sqrt($sq)
+        if($range -lt 1 -or $range -gt $reach+.03 -or [Math]::Abs($range-[double]$distance) -gt .07 -or
+           ($hit -eq '0' -and [math]::Abs($range-$reach) -gt .03)){throw "Invalid Hammer sweep length f=$f"}
+        ++$casts[$f]
+        if($hit -eq '0'){continue}
+        $hits.Add($f,@{range=$range;vertical=[Math]::Abs($ray[5]-$ray[2]);ray=$ray})
+        foreach($age in 1..3){
+            $frame=$f+$age-1
+            $matched=0
+            foreach($mark in $marks){
+                if($mark -cnotmatch "REEL hammerMark f=$frame engine=$($clock+$frame) hit=($v) width=($n)\s*$"){continue}
+                $point=[double[]]($Matches[1] -split ',')
+                if([math]::Abs([double]$Matches[2]-2.1*(1.-.42*$age/(60.*.065))) -gt .001){continue}
+                $error=0.
+                foreach($j in 0..2){$error+=[math]::Pow($point[$j]-$ray[$j+3],2)}
+                if($error -lt .02*.02){++$matched}
+            }
+            if($matched -ne 1){throw "Missing or duplicate Hammer compression mark f=$frame"}
+        }
+    }
+    if($casts.Values -contains 0){throw 'Missing owner Hammer strike'}
+    # A miss must not mint an extra floating compression mark. Allow the
+    # opponent's real contacts too, including partial marks at take edges.
+    $received=@($events -cmatch 'PULSE_RECV action=impacthammer type=contact style=9 alt=[01] distance=\S+ contact=1 ')
+    if($marks.Count -gt 3*$received.Count){throw 'Orphan Hammer compression mark'}
+    # One fresh unarmored runner on a flat approach. Around sweeps between
+    # actor centers, whereas its marked ray ends on the 34 cm radius capsule.
+    $damage=if($Sweep){35}else{110}
+    foreach($contact in $contacts){
+        if($contact -cnotmatch "REEL hammerContact f=(\d+) life=$Life subject=[1-9]\d* target=\S+ rangeMm=(\d+) base=$damage before=(\d+) after=(\d+)\s*$"){
+            throw 'Malformed Hammer contact callback'
+        }
+        $f=[int]$Matches[1]
+        if(!$hits.ContainsKey($f) -or $hits[$f].vertical -gt .02 -or
+           [Math]::Abs(.1*[int]$Matches[2]-$hits[$f].range-34.) -gt .07){
+            throw "Hammer marker does not match target capsule f=$f"
+        }
+        if([int]$Matches[4] -ne [Math]::Max(0,[int]$Matches[3]-$damage)){
+            throw "Hammer damage does not match unarmored target f=$f"
+        }
+        # Around starts at actor center for a confirmed pawn contact. A miss
+        # or wall strike uses the eye trace and does not enter this check.
+        $surface=@($lines -cmatch "REEL surface f=$f ")
+        if($surface.Count -ne 1 -or $surface[0] -cnotmatch " eye=X=($n) Y=($n) Z=($n) fov=" -or
+           [math]::Abs([double]$Matches[1]-$hits[$f].ray[0]) -gt .01 -or
+           [math]::Abs([double]$Matches[2]-$hits[$f].ray[1]) -gt .01 -or
+           [math]::Abs([double]$Matches[3]-66.-$hits[$f].ray[2]) -gt .01){
+            throw "Hammer contact did not start at the owner's center f=$f"
+        }
+    }
+    " strikes=$expected contacts=$($contacts.Count) markedHits=$($hits.Count) cycles=$cycles maxPistonErrorCm=$maxError gripSamples=270 dumps=5 maxRightCm=$maxRight maxLeftCm=$maxLeft"
+}
+
 function Measure-FluxSurface([string[]]$Lines,[int]$Life){
     # The contact callback in Assert-FocusedReel proves the watched HP loss.
     # Independently test the physical index, including accepted misses.
@@ -1565,18 +1764,19 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $vault=$circuit -and $Key -eq 3
     $duet=$circuit -and $Key -eq 1
     $chorus=$circuit -and $Key -eq 4
+    $hammer=$circuit -and $Key -eq 10
     $mini=$circuit -and $Key -eq 11
     $flux=$Playlist -eq 'ArenaDM' -and $Key -eq 4
     if($flux){$hands=1}
     if($circuit){
-        if((!$vault -and !$wisp -and !$duet -and !$chorus -and !$mini) -or $Cycle){throw 'Expected Duet, Vault, Chorus, Minigun or Wisp for Circuit surface evidence'}
-        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($mini){'SM_Minigun158'}else{'SM_Vault158'}
+        if((!$vault -and !$wisp -and !$duet -and !$chorus -and !$hammer -and !$mini) -or $Cycle){throw 'Expected Duet, Vault, Chorus, Hammer, Minigun or Wisp for Circuit surface evidence'}
+        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($hammer){'SM_ImpactHammer158'}elseif($mini){'SM_Minigun158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
     $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -1705,6 +1905,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
         elseif($chorus){Measure-ChorusSurface $Log $life $AlternateHold.IsPresent}
+        elseif($hammer){Measure-HammerSurface $Log $life $AlternateHold.IsPresent}
         elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
@@ -1907,6 +2108,7 @@ foreach($mode in $Modes){
     if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
     if($duetSurface){$argv+='-ReelDuetSurface','-PulseProof'}
     if($chorusSurface){$argv+='-ChorusGripStudy','-PulseProof'}
+    if($hammerSurface){$argv+='-HammerGripStudy','-PulseProof'}
     if($miniSurface){$argv+='-MinigunGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}

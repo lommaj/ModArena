@@ -49,7 +49,9 @@ struct FTake
     double Start=0.,ReadyAt=0.,Launch=FPlatformTime::Seconds();
     bool Host=false,Reduced=false,Done=false,Voted=false,Selected=false,Pressed=false,Released=false;
     bool Vault=false,Wisp=false,Vortex=false,Collecting=false,Charging=false,PrimeSeen=false,FullSeen=false;
-    bool Duet=false,Paired=false,Chorus=false,Minigun=false;
+    bool Duet=false,Paired=false,Chorus=false,Minigun=false,Hammer=false;
+    uint32 TargetLife=0;
+    double TargetReady=0.;
     FVector Home;
     double LastAngle=0.;
     int32 LoadPeak=0,Settled=0;
@@ -60,10 +62,10 @@ struct FTake
     FVector ObserverStart,Stride,PreviousRoot,PreviousTip;
     double StrafeTime=0.;
 
-    bool Circuit() const { return Vault || Wisp || Chorus || Minigun; }
+    bool Circuit() const { return Vault || Wisp || Chorus || Minigun || Hammer; }
     bool Launcher() const { return Circuit() || Vortex; }
-    uint8 Slot() const { return Minigun?uint8(CircuitPlay::Minigun):Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
-    FKey SlotKey() const { return Minigun?EKeys::Hyphen:Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
+    uint8 Slot() const { return Hammer?uint8(CircuitPlay::ImpactHammer):Minigun?uint8(CircuitPlay::Minigun):Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
+    FKey SlotKey() const { return Hammer?EKeys::Zero:Minigun?EKeys::Hyphen:Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
 
     void Stop(const TCHAR* Reason)
     {
@@ -218,6 +220,103 @@ struct FTake
         }
     }
 
+    // Foundry Circuit's east Mega Health pickup keeps the second client alive
+    // through both stock hits. No health grant, damage call or forced trigger.
+    void StageHammer(AArenaState& S,AArenaRunner& Hero,AArenaRunner& Guest)
+    {
+        const auto* Pool=S.FindComponentByClass<UArenaGearPool>();
+        const auto* Mask=FindFProperty<FByteProperty>(UArenaGearPool::StaticClass(),TEXT("PowerupMask"));
+        if(!Pool || !Mask) return Stop(TEXT("missing powerup state"));
+        const bool Fresh=(Mask->GetPropertyValue_InContainer(Pool)&4)!=0;
+        const FVector Pad(880,0,76);
+        if(!Collecting){
+            if(!Fresh || Guest.Health!=100) return Stop(TEXT("Mega Health not fresh"));
+            Home=Hero.GetActorLocation();
+            Collecting=true;
+            Guest.SetActorLocation(Pad+FVector(0,0,16),false,nullptr,ETeleportType::TeleportPhysics);
+            Guest.ForceNetUpdate();
+            ReadyAt=S.GetWorld()->GetTimeSeconds()+3.;
+            return;
+        }
+        if(Fresh && Guest.Health==100 && S.GetWorld()->GetTimeSeconds()<ReadyAt) return;
+        if(Fresh || Guest.Health!=200 || FVector::Dist(Guest.GetActorLocation(),Pad)>112.)
+            return Stop(TEXT("Mega Health not consumed"));
+        UE_LOG(LogTemp,Display,TEXT("REMOTE mega id=%d life=%u before=100 after=%d pad=2"),
+            Guest.Scorecard()->GetPlayerId(),Guest.Wounds.Life,Guest.Health);
+        Collecting=false;
+        TargetLife=Guest.Wounds.Life;
+        Key(*S.GetWorld()->GetFirstPlayerController(),SlotKey(),true);
+        UE_LOG(LogTemp,Display,TEXT("REMOTE input Zero down"));
+        PlaceTarget(Guest);
+    }
+
+    void PlaceTarget(AArenaRunner& Guest)
+    {
+        // The first hit causes real knockback. Restage only the target once
+        // between settled actions. Keep the host and the side camera fixed.
+        const FVector At=Home+FRotator(0.,Aim.Yaw,0.).Vector()*211.;
+        Guest.SetActorLocation(At,false,nullptr,ETeleportType::TeleportPhysics);
+        Guest.ForceNetUpdate();
+        TargetReady=Guest.GetWorld()->GetTimeSeconds()+.60;
+        if(!Accepted) ReadyAt=TargetReady;
+        UE_LOG(LogTemp,Display,TEXT("REMOTE stage n=%d guest=%d life=%u hp=%d at=%.3f,%.3f,%.3f"),
+            Accepted+1,Guest.Scorecard()->GetPlayerId(),Guest.Wounds.Life,Guest.Health,At.X,At.Y,At.Z);
+    }
+
+    void FireHammer(APlayerController& PC,AArenaRunner& Hero,AArenaRunner& Guest,UArenaGear& Gear)
+    {
+        const bool Alt=Accepted==1;
+        const FKey Button=Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+        const auto& Rule=CircuitPlay::Rule(Slot(),Alt);
+        const double Now=Hero.GetWorld()->GetTimeSeconds();
+        if(!Hero.GetActorLocation().Equals(Home,1.) || Hero.HasteTime>0 || Hero.QuadTime>0 ||
+           Guest.Wounds.Life!=TargetLife || Gear.Charges(Slot())!=-1){
+            UE_LOG(LogTemp,Display,TEXT("REMOTE mismatch root=%.3f haste=%.2f quad=%.2f life=%u supply=%d"),
+                FVector::Dist(Hero.GetActorLocation(),Home),Hero.HasteTime,Hero.QuadTime,Guest.Wounds.Life,Gear.Charges(Slot()));
+            return Stop(TEXT("unexpected Hammer motion, life or supply"));
+        }
+        if(Hero.LastAccepted!=Deadline){
+            const int32 Lost=Health-Guest.Health;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE damage n=%d lost=%d clock=%.6f"),Accepted+1,Lost,Now);
+            if(!Pressed || Released || Hero.LastAccepted<=Deadline ||
+               Lost<Rule.Value || Lost>Rule.Value+1 || Guest.Health<=0)
+                return Stop(TEXT("wrong Hammer contact damage"));
+            Deadline=Hero.LastAccepted;
+            ++Accepted;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=%d deadline=%.6f alt=%d target=%d lifeHit=%u before=%d after=%d delay=%d"),
+                Accepted,Id,Life,int32(Slot()),Deadline,int32(Alt),Guest.Scorecard()->GetPlayerId(),TargetLife,
+                Health,Guest.Health,int32(Rule.DelayMS));
+            if(!Mark(Alt?TEXT("secondHit"):TEXT("firstHit"))) return Stop(TEXT("Hammer hit signal"));
+            Key(PC,Button,false);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),Alt?TEXT("RMB"):TEXT("LMB"));
+            Released=Alt;
+            Pressed=false;
+        }else if(!Pressed && !Released){
+            if(Alt && !Charging){
+                if(!Seen(TEXT("charge")) || Now<Deadline+.75 || !Guest.GetVelocity().IsNearlyZero(2.)) return;
+                Charging=true;
+                PlaceTarget(Guest);
+                return;
+            }
+            if((!Alt && !Seen(TEXT("fire"))) || Now<TargetReady || Guest.ProtectedNow()) return;
+            const FVector Center=Hero.GetActorLocation(),At=Guest.GetActorLocation();
+            const double Range=FVector::Dist(Center,At);
+            const FCollisionQueryParams Q(SCENE_QUERY_STAT(RemoteHammer),false,&Hero);
+            FHitResult Hit;
+            const FVector StartEye=Hero.Eyes->GetComponentLocation();
+            if(Range<205. || Range>218. || FVector::DotProduct(Aim.Vector(),(At-Center).GetSafeNormal())<.98 ||
+               !Hero.GetWorld()->LineTraceSingleByChannel(Hit,Center,At,ECC_Visibility,Q) || Hit.GetActor()!=&Guest ||
+               Hero.GetWorld()->LineTraceTestByChannel(StartEye,StartEye+Aim.Vector()*160.,ECC_Visibility,Q))
+                return Stop(TEXT("Hammer target range, aim or sight"));
+            Health=Guest.Health;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE sweep n=%d range=%.3f from=%.3f,%.3f,%.3f hit=%.3f,%.3f,%.3f trigger=%.6f"),
+                Accepted+1,Range,Center.X,Center.Y,Center.Z,Hit.ImpactPoint.X,Hit.ImpactPoint.Y,Hit.ImpactPoint.Z,Now);
+            Key(PC,Button,true);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),Alt?TEXT("RMB"):TEXT("LMB"));
+            Pressed=true;
+        }
+    }
+
     void FireCircuit(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
     {
         if(Hero.LastAccepted!=Deadline){
@@ -346,6 +445,7 @@ struct FTake
                 Host?TEXT("host"):TEXT("observer"),*S->Playlist,Id,Life,Guest->Scorecard()->GetPlayerId());
             if(Host){
                 if(!Wall(*W,*Hero,*Guest)) return Stop(TEXT("no safe wall"));
+                if(Hammer) return StageHammer(*S,*Hero,*Guest);
                 if(Launcher()) return VisitPad(*S,*Hero,*Gear);
                 PC->SetControlRotation(Aim);
                 Key(*PC,EKeys::One,true);
@@ -353,10 +453,11 @@ struct FTake
             }
         }
         if(Hero!=Shooter.Get() || Guest!=Other.Get() || Hero->Scorecard()->GetPlayerId()!=Id ||
-           Hero->Wounds.Life!=Life || Hero->Health<=0 || Guest->Health<Health || Guest->Frozen ||
+           Hero->Wounds.Life!=Life || Hero->Health<=0 || (Hammer?Guest->Health<=0:Guest->Health<Health) || Guest->Frozen ||
            Hero->Frozen || S->Winner>=0) return Stop(TEXT("life or target changed"));
         if(!Host) return;
         if(Collecting){
+            if(Hammer) return StageHammer(*S,*Hero,*Guest);
             VisitPad(*S,*Hero,*Gear);
             if(!Done && !Collecting){
                 Key(*PC,SlotKey(),true);
@@ -377,6 +478,7 @@ struct FTake
             if(!Mark(TEXT("aim"))) return Stop(TEXT("aim signal"));
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
+        if(Hammer) return FireHammer(*PC,*Hero,*Guest,*Gear);
         if(Duet) return FirePair(*PC,*Hero,*Gear);
         if(Chorus || Minigun) return FireBursts(*PC,*Hero,*Gear);
         if(Circuit()) return FireCircuit(*PC,*Hero,*Gear);
@@ -614,7 +716,7 @@ struct FTake
         if(!S || W->GetNetMode()!=NM_Client || !G || !Guest || !Guest->Eyes || !Guest->IsLocallyControlled() ||
            Guest->bReduced!=Reduced || !Pawn->Scorecard() || Pawn->Scorecard()->GetPlayerId()!=Id ||
            Pawn->IsLocallyControlled() || Pawn->Wounds.Life!=Life || S->Warmup>0 || S->bLobbyOpen ||
-           S->Winner>=0 || Guest->Frozen || Guest->Health<Health || Pawn->Frozen || Pawn->Health<=0)
+           S->Winner>=0 || Guest->Frozen || (Hammer?Guest->Health<=0:Guest->Health<Health) || Pawn->Frozen || Pawn->Health<=0)
             return Stop(TEXT("invalid remote state"));
         auto& World=*W;
         auto& Hero=*Pawn;
@@ -674,7 +776,7 @@ struct FTake
         const FVector Stroke=Action->GetRelativeLocation();
         const FVector Head=Rig->GetBoneLocation(TEXT("head"));
         const FVector Grip=Rig->GetBoneLocation(Socket);
-        const FVector Tip=Item.Form==ArenaCatalog::EForm::Sleeve?
+        FVector Tip=Item.Form==ArenaCatalog::EForm::Sleeve?
             Action->GetComponentTransform().TransformPosition(Moving?
                 Stock->GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation():ArenaView::Muzzle(Item.Form)):
             Stock->GetSocketLocation(TEXT("Muzzle"));
@@ -709,11 +811,52 @@ struct FTake
            Rig->bHiddenInGame || Stock->bHiddenInGame || Action->bHiddenInGame || Mount->bHiddenInGame ||
            !Mount->GetComponentTransform().TransformPosition(FVector(62.,0.,-1.)).Equals(Tip,.01)))
             return Stop(TEXT("invalid Minigun bore"));
+        if(Hammer){
+            if(Item.Form!=ArenaCatalog::EForm::ImpactHammer || Socket!=TEXT("hand_r") || Rig->bHiddenInGame ||
+               Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))) || Rig->GetBoneIndex(TEXT("hand_l"))==INDEX_NONE ||
+               Mount->bHiddenInGame || Stock->bHiddenInGame || Action->bHiddenInGame || Gear.RemoteFlashTime()!=0.f ||
+               Gear.RemoteFlashSection()!=INDEX_NONE || !S->OrbPositions.IsEmpty() || !S->RemoteOrbs.IsEmpty())
+                return Stop(TEXT("Hammer visibility, flash or flight"));
+            const auto& Fixed=Stock->GetComponentTransform();
+            const auto& Piston=Action->GetComponentTransform();
+            const auto* Data=Action->GetStaticMesh()->GetRenderData();
+            if(!Data || Data->LODResources.IsEmpty()) return Stop(TEXT("missing Hammer head"));
+            const auto& VB=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+            if(!VB.GetVertexData() || !VB.GetNumVertices()) return Stop(TEXT("missing Hammer vertices"));
+            FBox Face(ForceInit);
+            for(uint32 I=0;I<VB.GetNumVertices();++I){
+                const FVector V(VB.VertexPosition(I));
+                if(V.X>=41.989) Face+=V;
+            }
+            if(!Face.IsValid || !Face.GetCenter().Equals(FVector(42.,0.,0.),.015) || Face.Max.X>42.015 ||
+               !Fixed.TransformPosition(FVector(42.,0.,0.)).Equals(Tip,.01) ||
+               !Fixed.GetRotation().Equals(Piston.GetRotation(),.001) || !Fixed.GetScale3D().Equals(Piston.GetScale3D(),.001) ||
+               !Stroke.Equals(FVector(Stroke.X,0.,0.),.001) || Stroke.X>.001 || Stroke.X< -7.801)
+                return Stop(TEXT("invalid Hammer striking face"));
+            // Project the moving solid face, not the resting socket.
+            Tip=Piston.TransformPosition(Face.GetCenter());
+            const FVector Local=Fixed.InverseTransformPosition(Tip);
+            const FVector Palm=Rig->GetSocketTransform(Socket).TransformPosition(ArenaGripPose::HandPalmLocalOffset());
+            const FVector Support=Rig->GetSocketTransform(TEXT("hand_l")).TransformPosition(ArenaGripPose::SupportPalmLocalOffset());
+            const double Rear=FVector::Distance(Palm,Fixed.TransformPosition(FVector(2.,0.,-9.)));
+            const double Front=FVector::Distance(Support,Fixed.TransformPosition(FVector(18.,0.,-6.5)));
+            if(Rear>.05 || Front>.1 || !Local.Equals(FVector(42.+Stroke.X,0.,0.),.02))
+                return Stop(TEXT("invalid Hammer grip or stroke"));
+            if(Preroll>=30){
+                const FVector Root=Rig->GetComponentLocation();
+                if(!Frame){ Home=Root; TargetLife=Guest->Wounds.Life; }
+                if(!Root.Equals(Home,1.) || Guest->Wounds.Life!=TargetLife)
+                    return Stop(TEXT("Hammer shooter moved or target respawned"));
+                UE_LOG(LogTemp,Display,TEXT("REMOTE hammer f=%d engine=%llu rear=%.5f support=%.5f face=%.5f guest=%d life=%u hp=%d move=%.4f flash=%d orbs=%d"),
+                    Frame,uint64(GFrameCounter),Rear,Front,Local.X,Guest->Scorecard()->GetPlayerId(),TargetLife,
+                    Guest->Health,FVector::Dist(Root,Home),Gear.RemoteFlashSection(),S->OrbPositions.Num());
+            }
+        }
         // Vortex has a rocket jet but no separate translucent flash card.
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
         if(Moving && Item.Form!=ArenaCatalog::EForm::Pulse && Gear.RemoteFlashSection()!=INDEX_NONE)
             return Stop(TEXT("unexpected rail flash"));
-        if(Item.Form==ArenaCatalog::EForm::Pulse || (Circuit() && Preroll>=30)){
+        if(Item.Form==ArenaCatalog::EForm::Pulse || (Circuit() && !Hammer && Preroll>=30)){
             // Remaining time is decremented after the section is shown.
             // Probe the rendered card itself, even on a long frame.
             const int32 Section=Gear.RemoteFlashSection();
@@ -786,6 +929,21 @@ struct FTake
                         Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*320.+FVector::UpVector*23.;
                         if(Clear()) return true;
                     }
+                    return false;
+                }
+                if(Hammer){
+                    const FVector Strike=Guest->GetActorLocation()-Forward*34.;
+                    Look=FMath::Lerp(Head,Strike,.52);
+                    for(double Angle:{90.,-90.,84.,-84.,96.,-96.})
+                        for(double Range:{260.,245.,230.,280.,300.,320.,350.}){
+                            Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*Range+FVector::UpVector*12.;
+                            if(!Clear() || Span<220.) continue;
+                            const FVector2D UV=Pixel(Strike);
+                            if(UV.X<80 || UV.X>Width-80 || UV.Y<86 || UV.Y>Height-86) continue;
+                            FCollisionQueryParams Q(SCENE_QUERY_STAT(RemoteHammerView),false,&Hero);
+                            Q.AddIgnoredActor(Guest);
+                            if(!World.LineTraceTestByChannel(Eye,Strike,ECC_Visibility,Q)) return true;
+                        }
                     return false;
                 }
                 if(Minigun){
@@ -917,6 +1075,7 @@ struct FTake
             Viewer->GetPlayerViewPoint(ViewEye,Facing);
             if(!ViewEye.Equals(Eye,.1) || !Facing.Vector().Equals((Look-Eye).GetSafeNormal(),.001) ||
                S->RemoteOrbs.Num()!=S->OrbPositions.Num()) return Stop(TEXT("launch observer mismatch"));
+            if(Hammer) RecordGlint(*S);
             if(Minigun){
                 if(!S->OrbPositions.IsEmpty()) return Stop(TEXT("unexpected Minigun projectile"));
                 RecordGlint(*S);
@@ -1010,6 +1169,11 @@ struct FTake
             if(Frame>=480) Stop(TEXT("missing Vortex recovery"));
             return;
         }
+        if(Hammer){
+            const bool Confirmed=Seen(Charging?TEXT("secondHit"):TEXT("firstHit"));
+            const bool Cued=Reduced?Accepted==0:Accepted==(Charging?2:1);
+            Settled=Confirmed && Cued && Stroke.IsNearlyZero(.001)?Settled+1:0;
+        }
         if(Circuit()){
             if(!Charging && Settled>=6){
                 if(!Mark(TEXT("charge"))) return Stop(TEXT("charge signal"));
@@ -1017,7 +1181,7 @@ struct FTake
                 Settled=0;
             }
             if(Charging && Settled>=15 && Frame>=120)
-                return Stop(SeenFlights.Num()!=(Minigun?0:Wisp?9:Chorus?4:2)?TEXT("missing Circuit proxies"):TEXT("complete"));
+                return Stop(SeenFlights.Num()!=((Hammer || Minigun)?0:Wisp?9:Chorus?4:2)?TEXT("missing Circuit proxies"):TEXT("complete"));
             if(Frame>=480) Stop(TEXT("missing Circuit recovery"));
             return;
         }
@@ -1036,6 +1200,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Wisp=FParse::Param(Args,TEXT("RemoteWisp"));
     Take.Vortex=FParse::Param(Args,TEXT("RemoteVortex"));
     Take.Duet=FParse::Param(Args,TEXT("RemoteDuet"));
+    Take.Hammer=FParse::Param(Args,TEXT("RemoteHammer"));
     Take.Minigun=FParse::Param(Args,TEXT("RemoteMinigun"));
     Take.Chorus=FParse::Param(Args,TEXT("RemoteChorus"));
     Take.Moving=FParse::Param(Args,TEXT("RemoteMoving"));

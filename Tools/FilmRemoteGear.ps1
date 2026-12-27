@@ -1,9 +1,9 @@
 #requires -Version 7.4
-# A rendered listen host fires at a wall. A second local client films its
-# replicated copy of the host. No target swapping or local shot injection.
+# A second local client films its replicated copy of the listen host.
+# Hammer stages the guest as the contact target. Ranged tests aim at a wall.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN','HAMMER')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -22,10 +22,11 @@ $wisp=$Mode -eq 'WISP'
 $duet=$Mode -eq 'DUET'
 $chorus=$Mode -eq 'CHORUS'
 $minigun=$Mode -eq 'MINIGUN'
-$circuit=$vault -or $wisp -or $chorus -or $minigun
+$hammer=$Mode -eq 'HAMMER'
+$circuit=$vault -or $wisp -or $chorus -or $minigun -or $hammer
 $vortex=$Mode -eq 'VORTEX'
-$launcher=($circuit -and !$minigun) -or $vortex
-if($Moving -and ($launcher -or $duet -or $minigun)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
+$launcher=($circuit -and !$minigun -and !$hammer) -or $vortex
+if($Moving -and ($launcher -or $duet -or $minigun -or $hammer)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
 $movement=if($Moving){'-moving'}else{''}
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
@@ -63,6 +64,7 @@ if(!$CheckOnly){
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
             if($chorus){$opts+='-RemoteChorus'}
+            if($hammer){$opts+=@('-RemoteHammer','-CircuitProof')}
             if($minigun){$opts+='-RemoteMinigun'}
             if($vortex){$opts+='-RemoteVortex'}
             if($Moving){$opts+='-RemoteMoving'}
@@ -106,12 +108,12 @@ if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent
 }
 $want=if($minigun){16}elseif($chorus){12}elseif($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
 $expected=if($Reduced -and !$duet -and !$chorus){0}else{$want}
-$mesh=@{MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
-$action=@{MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
-$playlist=if($launcher -or $duet -or $minigun){'DM'}else{$Mode}
+$mesh=@{HAMMER='SM_ImpactHammer158';MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{HAMMER='impacthammer';MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$playlist=if($launcher -or $duet -or $minigun -or $hammer){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
-$maxFrames=if($duet){360}elseif($launcher -or $minigun){480}else{120}
+$maxFrames=if($duet){360}elseif($launcher -or $minigun -or $hammer){480}else{120}
 $minSpan=if($duet){100}else{170}
 if($count -lt 120 -or $count -gt $maxFrames){throw 'Incomplete capture'}
 $source=[regex]::Match($server,"REMOTE ready role=host mode=$playlist id=(\d+) life=(\d+) guest=(\d+)")
@@ -125,7 +127,7 @@ if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=
    ($server+$client) -match 'PULSE_DROP|Fatal error:|Ensure condition failed'){
     throw 'Peer identity, input or completion mismatch'
 }
-$slot=if($minigun){10}elseif($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
+$slot=if($hammer){9}elseif($minigun){10}elseif($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
 $accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=$slot deadline=(\d+\.\d+)")
 $sent=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=\d distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
 $received=[regex]::Matches($client,"PULSE_RECV action=$action type=\w+ style=(\d+) alt=\d distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+)")
@@ -191,7 +193,7 @@ foreach($row in $rows){
     $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
-if(!$launcher -and !$duet -and !$minigun -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if(!$launcher -and !$duet -and !$minigun -and !$hammer -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
 if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
@@ -428,7 +430,7 @@ if($launcher){
     foreach($obj in $objects.Values){
         if(!$obj.mesh -or $obj.trail -ne (!$Reduced -and !$chorus)){throw "Missing $Mode mesh or incorrect first trail state"}
     }
-}elseif(!$duet -and !$minigun -and $Mode -ne 'DM'){
+}elseif(!$duet -and !$minigun -and !$hammer -and $Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
     if($draw.Count -ne 1 -or $client -notmatch "REMOTE origin id=$id life=$life delta="){throw 'Missing first rendered beam'}
     $parts=$draw[0].Groups
@@ -438,7 +440,7 @@ if($launcher){
     $endError=Get-PeerDistance $parts[2].Value.Split(',') $to[3..5]
     Write-Host "First beam frame $($pose.f) gap $gap cm, end error $endError cm"
     if($gap -gt .5 -or $endError -gt .05){throw 'Remote beam missed its visible lip or original impact'}
-}elseif(!$duet){
+}elseif(!$duet -and !$hammer){
     # Pair the trace base with its actual posed tick, before the glint advances.
     $origins=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
     $draws=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_DRAW span=[01] length=[\d.]+ path=[\d.]+ valid=1 origin=([-\d.,]+)')
@@ -453,7 +455,7 @@ if($launcher){
     if($gap -gt .5){throw "Remote Pulse missed the animated lip by $gap cm"}
 }
 $flashes=0
-if($Mode -eq 'DM' -or $circuit){
+if($Mode -eq 'DM' -or ($circuit -and !$hammer)){
     $cards=[regex]::Matches($client,'REMOTE flash f=(\d+) visible=(\d) radial=([.\d]+) near=([.\d-]+) far=([.\d-]+)')
     if($cards.Count -ne $count){throw 'Incomplete flash visibility record'}
     $show=$false
@@ -494,6 +496,217 @@ if($Reduced){
 }elseif(!$launcher -and !$minigun -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
+if($hammer){
+    # No barrel discharge. The only allowed pulse geometry is the three cm
+    # compression mark on the actual target, in both effects presets.
+    $cleared=[regex]::Matches($client,'PULSE_CLEAR visible=0 pool=1 stop=0\b')
+    $mega=[regex]::Match($server,"REMOTE mega id=$guest life=(\d+) before=100 after=200 pad=2\b")
+    $victimLife=$mega.Groups[1].Value
+    $swings=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=9 deadline=([\d.]+) alt=(\d) target=$guest lifeHit=$victimLife before=(\d+) after=(\d+) delay=(\d+)")
+    $stages=[regex]::Matches($server,"REMOTE stage n=(\d+) guest=$guest life=$victimLife hp=(\d+) at=([-\d.,]+)")
+    $sweeps=[regex]::Matches($server,'REMOTE sweep n=(\d+) range=([\d.]+) from=([-\d.,]+) hit=([-\d.,]+) trigger=([\d.]+)')
+    $damage=[regex]::Matches($server,'REMOTE damage n=(\d+) lost=(\d+) clock=([\d.]+)')
+    $marks=[regex]::Matches($client,'REMOTE draw span=1 start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)')
+    $samples=[regex]::Matches($client,"REMOTE hammer f=(\d+) engine=(\d+) rear=([\d.]+) support=([\d.]+) face=([\d.]+) guest=$guest life=$victimLife hp=(\d+) move=([\d.]+) flash=-1 orbs=0\b")
+    $atlas=[regex]::Matches($client,'REMOTE atlas f=(\d+) body=(\d+) rotor=(\d+)')
+    $inputs=[regex]::Matches($server,'REMOTE input (\w+ (?:down|up))')
+    if(!$mega.Success -or !$victimLife -or $cleared.Count -ne 2 -or $swings.Count -ne 2 -or $stages.Count -ne 2 -or
+       $sweeps.Count -ne 2 -or $damage.Count -ne 2 -or $marks.Count -ne 2 -or
+       $samples.Count -ne $count -or $atlas.Count -ne $count -or
+       ($inputs|ForEach-Object{$_.Groups[1].Value}) -join '/' -cne 'Zero down/Zero up/LMB down/LMB up/RMB down/RMB up' -or
+       [regex]::Matches($server,'REMOTE accepted ').Count -ne 2 -or
+       [regex]::Matches($server,'PULSE_SEND ').Count -ne 2 -or
+       [regex]::Matches($client,'PULSE_RECV ').Count -ne 2 -or
+       [regex]::Matches($client,'REMOTE draw ').Count -ne 2 -or
+       [regex]::Matches($client,'PULSE_DRAW ').Count -ne 2 -or
+       [regex]::Matches($client,'PULSE_DRAW span=1 length=3\.00 path=3\.00 valid=1\b').Count -ne 2 -or
+       [regex]::Matches($client,'REMOTE hammer ').Count -ne $count -or
+       [regex]::Matches($client,'PULSE_RECV action=impacthammer .+ posed=1\b').Count -ne 2 -or
+       [regex]::Matches($server,'CIRCUIT cast ').Count -ne 2 -or
+       ($client+$server) -match 'REMOTE (?:pickup|proxy|origin|glint|flash) |EXIT mesh |BEAM_DRAW |PULSE_DRAW span=0'){
+        throw 'Missing Hammer staging, hits, cues or poses, or unexpected ranged effects'
+    }
+    # Use the same stationary 1280x720, 48 degree view to reproject the
+    # registered impact and each posed striking face from world coordinates.
+    function Get-HammerPixel($Record, [double[]]$Point){
+        [double[]]$eyePoint=$Record.eye.Split(',')
+        [double[]]$lookPoint=$Record.look.Split(',')
+        $lensRange=Get-PeerDistance $eyePoint $lookPoint
+        if($lensRange -lt 1 -or $Point.Count -ne 3){throw 'Invalid Hammer projection inputs'}
+        $axis=foreach($k in 0..2){($lookPoint[$k]-$eyePoint[$k])/$lensRange}
+        $horizontal=[math]::Sqrt($axis[0]*$axis[0]+$axis[1]*$axis[1])
+        if($horizontal -lt .001){throw 'Invalid Hammer camera orientation'}
+        $offset=foreach($k in 0..2){$Point[$k]-$eyePoint[$k]}
+        $along=($offset[0]*$axis[0]+$offset[1]*$axis[1])/$horizontal
+        $depth=$along*$horizontal+$offset[2]*$axis[2]
+        if(![double]::IsFinite($depth) -or $depth -lt 10){throw 'Hammer sample behind near plane'}
+        $focal=640./([math]::Tan([math]::PI*24/180)*$depth)
+        640.+$focal*($offset[1]*$axis[0]-$offset[0]*$axis[1])/$horizontal
+        360.-$focal*($horizontal*$offset[2]-$along*$axis[2])
+    }
+    $previousHP=200
+    $markError=0.
+    $minSeparation=1.e6
+    $swingFrames=@()
+    for($i=0;$i -lt 2;++$i){
+        $n=$i+1
+        $hit=$swings[$i].Groups
+        $placement=$stages[$i].Groups
+        $sweep=$sweeps[$i].Groups
+        $dmg=$damage[$i].Groups
+        $mark=$marks[$i].Groups
+        $before=[int]$hit[4].Value
+        $after=[int]$hit[5].Value
+        $cost=@(110,35)[$i]
+        $delay=@(480,380)[$i]
+        $stamp=[double]$hit[2].Value
+        # Each isolated tap starts a fresh server cadence. The authority
+        # subtracts its stock 10 ms tolerance. Damage is sampled next tick.
+        $trigger=[double]$sweep[5].Value
+        $now=[double]$dmg[3].Value
+        if([int]$placement[1].Value -ne $n -or [int]$sweep[1].Value -ne $n -or [int]$hit[1].Value -ne $n -or
+           [int]$dmg[1].Value -ne $n -or [int]$hit[3].Value -ne $i -or [int]$hit[6].Value -ne $delay -or
+           $now -lt $trigger -or $now -ge $stamp -or [math]::Abs($stamp-$trigger-.001*$delay+.010) -gt .0001 -or
+           $before -gt [int]$placement[2].Value -or [int]$placement[2].Value -gt $previousHP -or
+           ($i -and $before -ne $previousHP) -or (!$i -and $before -lt 180) -or
+           $before-$after -ne [int]$dmg[2].Value -or $after -le 0 -or
+           $before-$after -lt $cost -or $before-$after -gt $cost+(1-$i) -or
+           $stages[$i].Index -gt $sweeps[$i].Index -or $sweeps[$i].Index -gt $sent[$i].Index -or
+           $sent[$i].Index -gt $swings[$i].Index -or
+           $sent[$i].Value -notmatch "style=9 alt=$i " -or
+           $received[$i].Value -notmatch "type=contact style=9 alt=$i " -or
+           $cues[$i].Value -notmatch " alt=$i " -or
+           $server -notmatch "CIRCUIT cast slot=9 alt=$i lanes=1 steps=0\b"){
+            throw "Missing Hammer input, deadline, target damage or action for swing $n"
+        }
+        $previousHP=$after
+        $pose=$seen[$mark[3].Value]
+        $engineTag=[long]$mark[3].Value%1000
+        if($client -notmatch "\[\s*$engineTag\]LogTemp: Display: PULSE_RECV action=impacthammer type=contact style=9 alt=$i " -or
+           $client -notmatch "\[\s*$engineTag\]LogTemp: Display: REMOTE draw span=1 .* engine=$($mark[3].Value)\b" -or
+           $marks[$i].Index -ge $cleared[$i].Index -or ($i -and $cleared[0].Index -ge $marks[1].Index)){
+            throw "Missing registered Hammer mark or cleanup on swing $n"
+        }
+        $range=[double]$sweep[2].Value
+        $begin=$sweep[3].Value.Split(',')
+        $surface=$sweep[4].Value.Split(',')
+        foreach($packet in $sent[$i],$received[$i]){
+            $coords=$packet.Groups[2].Value.Split(',')
+            if($coords.Count -ne 6 -or $packet.Value -notmatch '\bdistance=(\d+\.\d+)\b' -or
+               [math]::Abs([double]$Matches[1]-(Get-PeerDistance $coords[0..2] $coords[3..5])) -gt .15){
+                throw "Incorrect Hammer packet distance on swing $n"
+            }
+        }
+        $wire=$sent[$i].Groups[2].Value.Split(',')
+        $localHit=$received[$i].Groups[2].Value.Split(',')[3..5]
+        $startMark=$mark[1].Value.Split(',')
+        $endMark=$mark[2].Value.Split(',')
+        $at=$placement[3].Value.Split(',')
+        if(!$pose -or [int]$pose.f -lt 30 -or [int]$pose.f -ge $count-14 -or
+           $range -lt 205 -or $range -gt 218 -or [math]::Abs((Get-PeerDistance $begin $at)-211.) -gt .05 -or
+           [math]::Abs((Get-PeerDistance $begin $surface)-($range-34.)) -gt .3 -or
+           (Get-PeerDistance $begin $wire[0..2]) -gt .04 -or (Get-PeerDistance $surface $wire[3..5]) -gt .04 -or
+           [math]::Abs((Get-PeerDistance $startMark $endMark)-3.) -gt .02 -or
+           [math]::Abs((Get-PeerDistance $startMark $localHit)-1.) -gt .04 -or
+           [math]::Abs((Get-PeerDistance $endMark $localHit)-4.) -gt .04 -or
+           [math]::Abs((Get-PeerDistance $begin $endMark)-($range-38.)) -gt .4){
+            throw "Incorrect Hammer contact point or compression mark for swing $n"
+        }
+        # Check that the short mark is projected inside the stationary
+        # 48 degree view. The physical piston and the 2.2/2.6 m gameplay
+        # sweep do not coincide. Report their separation, not a muzzle gap.
+        $screenX,$screenY=Get-HammerPixel $pose $startMark
+        if($screenX -lt 8 -or $screenX -gt 1272 -or $screenY -lt 8 -or $screenY -gt 712){
+            throw "Hammer contact outside the observer crop on swing $n"
+        }
+        $minSeparation=[math]::Min($minSeparation,(Get-PeerDistance $localHit $pose.tip.Split(',')))
+        $markError=[math]::Max($markError,(Get-PeerDistance $surface $localHit))
+        $swingFrames+=[int]$pose.f
+    }
+    if($swingFrames[1]-$swingFrames[0] -lt 6){throw 'Hammer contacts not separated'}
+    $prior=0
+    $age=1.
+    $rearGap=$supportGap=$maxMove=0.
+    $peaks=@(0.,0.)
+    $hpDrops=@()
+    $atRest=0
+    for($i=0;$i -lt $count;++$i){
+        $clock=($lastEngine-$count+1+$i).ToString()
+        $pose=$seen[$clock]
+        $h=$samples[$i].Groups
+        $a=$atlas[$i].Groups
+        [double[]]$stroke=$pose.stroke.Split(',')
+        $x=-$stroke[0]
+        $dt=[double]$pose.dt
+        $hp=[int]$h[6].Value
+        $faceX,$faceY=Get-HammerPixel $pose $pose.tip.Split(',')
+        if($pose.tipPx -notmatch '^(-?\d+\.\d+),(-?\d+\.\d+)$' -or
+           [math]::Abs($faceX-[double]$Matches[1]) -gt .02 -or [math]::Abs($faceY-[double]$Matches[2]) -gt .02 -or
+           $faceX -lt 48 -or $faceX -gt 1232 -or $faceY -lt 64 -or $faceY -gt 656){
+            throw "Incorrect Hammer face projection at $i"
+        }
+        if(!$i){$fixedEye=$pose.eye; $fixedLook=$pose.look; $lastHP=$hp}
+        if([int]$h[1].Value -ne $i -or $h[2].Value -ne $clock -or [int]$a[1].Value -ne $i -or
+           [int]$a[2].Value -lt 1024 -or [int]$a[3].Value -lt 1024 -or
+           $pose.socket -cne 'hand_r' -or [double]$pose.flash -ne 0 -or [double]$h[3].Value -gt .05 -or [double]$h[4].Value -gt .1 -or
+           [double]$h[7].Value -gt 1 -or $fixedEye -ne $pose.eye -or $fixedLook -ne $pose.look -or
+           [math]::Abs([double]$h[5].Value+$x-42.) -gt .02 -or $stroke.Count -ne 3 -or
+           [math]::Abs($stroke[1])+[math]::Abs($stroke[2]) -gt .001 -or $dt -le 0 -or
+           ($i -and [math]::Abs([double]$pose.t-$previousTime-$dt) -gt .00001) -or
+           $hp -gt $lastHP -or $hp -lt $previousHP -or (!$i -and $hp -lt 180)){
+            throw "Incorrect Hammer mount, atlas, life or face position at $i"
+        }
+        $previousTime=[double]$pose.t
+        $rearGap=[math]::Max($rearGap,[double]$h[3].Value)
+        $supportGap=[math]::Max($supportGap,[double]$h[4].Value)
+        $maxMove=[math]::Max($maxMove,[double]$h[7].Value)
+        if($lastHP-$hp -gt 1){
+            $s=$hpDrops.Count
+            if($s -ge 2 -or [math]::Abs($i-$swingFrames[$s]) -gt 6 -or
+               $hp -ne [int]$swings[$s].Groups[5].Value -or
+               [math]::Abs($lastHP-[int]$swings[$s].Groups[4].Value) -gt 1){
+                throw "Unmatched replicated Hammer damage at $i"
+            }
+            $hpDrops+=$i
+        }
+        $lastHP=$hp
+        $cycle=[int]$pose.seq
+        if($cycle -ne $prior){
+            if($cycle -ne $prior+1 -or $atRest -lt 6 -or [math]::Abs($i-$swingFrames[$prior]) -gt 4){
+                throw "Hammer cue without corresponding contact at $i"
+            }
+            $age=0.
+        }
+        # Independent 360 ms spring slide from the rendered tick sequence.
+        $age=[math]::Min(1.,$age+$dt/.36)
+        $open=[math]::Min(1.,$age/.27)
+        $close=[math]::Max(0.,($age-.34)/.66)
+        $distance=7.8*($open*$open*(3.-2.*$open)-$close*$close*(3.-2.*$close))
+        $power=2.6+5.4*(1.-$age)*(1.-$age)
+        if([math]::Abs($x-$distance) -gt .002 -or
+           (Get-PeerDistance $pose.signal.Split(',') @($power,($power*.28315),($power*.0185))) -gt .002){
+            throw "Hammer spring or signal mismatch at $i, expected $distance cm and $power"
+        }
+        if($cycle){$peaks[$cycle-1]=[math]::Max($peaks[$cycle-1],$x)}
+        if($age -eq 1.){++$atRest}else{$atRest=0}
+        $prior=$cycle
+    }
+    if($hpDrops.Count -ne 2 -or $lastHP -ne $previousHP -or $atRest -lt 15 -or
+       (!$Reduced -and [math]::Min($peaks[0],$peaks[1]) -lt 7.4)){
+        throw 'Missing Hammer damage, peak compression or settled tail'
+    }
+    $summary.Remove('muzzleErrorCm')
+    $summary.hits=2
+    $summary.primaryTravelCm=$peaks[0]
+    $summary.alternateTravelCm=$peaks[1]
+    $summary.contactErrorCm=$markError
+    $summary.minFaceToImpactCm=$minSeparation
+    $summary.maxRearGapCm=$rearGap
+    $summary.maxSupportGapCm=$supportGap
+    $summary.maxShooterMotionCm=$maxMove
+    $summary.targetRestaged=$true
+    $summary.finalHP=$previousHP
+}
 if($duet){
     if($server -notmatch "(?s)REMOTE duetDrop owner=$id victim=$guest dual=0 drops=1\b.*REMOTE duetPickup owner=$id dual=1 drops=0\b.*REMOTE ready role=host" -or
        [regex]::Matches($server,'REMOTE accepted ').Count -ne 4 -or
