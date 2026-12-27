@@ -19,6 +19,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
 from Flux158 import configure, screw
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Chorus158'
@@ -28,6 +29,98 @@ PIVOT = Vector((29.,0.,Z))
 SOCKETS = dict(grip_r=(2.,0.,-9.),grip_l=(19.,0.,-6.5),muzzle=(46.5,0.,Z))
 GLOW = '53ffb6'
 ION = (.086,1.,.47)
+
+
+def worked_finish(material):
+    """Surface wear in the rest frame of each component, dimensions in cm."""
+    tree = material.node_tree
+    node, link = tree.nodes.new, tree.links.new
+    pos = next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    bsdf = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    bump = next(n for n in tree.nodes if n.type=='BUMP').inputs['Height']
+    xyz = node('ShaderNodeSeparateXYZ')
+    link(pos,xyz.inputs[0])
+    x,y,z = xyz.outputs
+
+    def op(kind,a,b=None):
+        n = node('ShaderNodeMath')
+        n.operation = kind
+        for index,v in enumerate((a,b)):
+            if isinstance(v,float):
+                n.inputs[index].default_value = v
+            elif v is not None:
+                link(v,n.inputs[index])
+        return n.outputs[0]
+
+    def ramp(a,start,end,lo=0.,hi=1.):
+        n = node('ShaderNodeMapRange')
+        link(a,n.inputs[0])
+        for socket,value in zip(list(n.inputs)[1:5],(start,end,lo,hi)):
+            socket.default_value = value
+        return n.outputs['Result']
+
+    def grain(axis):
+        scale = node('ShaderNodeVectorMath')
+        scale.operation = 'MULTIPLY'
+        link(pos,scale.inputs[0])
+        scale.inputs[1].default_value = axis
+        noise = node('ShaderNodeTexNoise')
+        link(scale.outputs[0],noise.inputs[0])
+        noise.inputs['Scale'].default_value = 1.
+        noise.inputs['Detail'].default_value = 3.
+        return noise.outputs['Fac']
+
+    def layer(key,fac,color,blend='MIX'):
+        dest = bsdf.inputs[key]
+        link(forge.make_mix_rgba(tree.nodes,tree.links,fac,dest.links[0].from_socket,color,blend),dest)
+
+    if material.name=='Silver':
+        # Long draw marks in the exposed steel faces. Leave the screw heads alone.
+        brush = grain((.31,6.6,5.8))
+        fin = op('MULTIPLY',ramp(z,1.,1.6),ramp(x,25.,24.))
+        layer('Base Color',fin,ramp(brush,.30,.70,.51,1.36),'MULTIPLY')
+        layer('Roughness',fin,ramp(brush,.30,.70,1.53,.61),'MULTIPLY')
+        # The metal under the guide shroud must not outshine either idle bank.
+        seat = ramp(x,32.,33.85)
+        layer('Base Color',seat,(.12,.148,.173),'MULTIPLY')
+        layer('Roughness',seat,(.43,)*3)
+        relief = op('MULTIPLY',fin,op('MULTIPLY',brush,.64))
+    elif material.name=='Copper':
+        # Circumferential tool grain with a polished shoulder beside each window row.
+        grain_x = grain((6.1,.55,.55))
+        edge = op('ABSOLUTE',op('SUBTRACT',x,29.))
+        rim = ramp(op('ABSOLUTE',op('SUBTRACT',edge,3.25)),.49,.18)
+        rub = op('MULTIPLY',rim,ramp(grain_x,.29,.75,.18,.88))
+        layer('Base Color',.58,ramp(grain_x,.31,.7,.51,1.48),'MULTIPLY')
+        layer('Base Color',rub,(.88,.42,.195))
+        layer('Roughness',rub,(.196,)*3)
+        relief = op('MULTIPLY',grain_x,.42)
+    elif material.name=='Graphite':
+        # Recessed ceramic seats where each bank meets the graphite guide.
+        bank = op('ABSOLUTE',op('SUBTRACT',z,Z))
+        lip = ramp(op('ABSOLUTE',op('SUBTRACT',bank,2.247)),1.81,.96)
+        seat = op('MULTIPLY',lip,ramp(x,32.9,33.75))
+        layer('Base Color',seat,(.003,.005,.007))
+        layer('Roughness',seat,(.48,)*3)
+        relief = op('MULTIPLY',seat,-.28)
+    else:
+        # Pigment loss on the upper panels and the edge of the removable aft dome.
+        speck = grain((2.8,4.3,4.8))
+        shoulder = ramp(z,.14,1.65)
+        rear = ramp(x,-4.71,-5.54)
+        seam = ramp(op('ABSOLUTE',op('SUBTRACT',x,2.96)),.62,.09)
+        exposed = op('MAXIMUM',rear,op('MAXIMUM',seam,op('MULTIPLY',shoulder,.47)))
+        wear = op('ADD',speck,op('MULTIPLY',exposed,.125))
+        primer = ramp(wear,.682,.736)
+        polish = ramp(wear,.751,.795)
+        layer('Base Color',primer,(.18,.101,.079))
+        layer('Base Color',polish,(.48,.398,.345))
+        layer('Metallic',polish,(.85,)*3)
+        layer('Roughness',primer,(.53,)*3)
+        layer('Roughness',polish,(.27,)*3)
+        relief = op('MULTIPLY',primer,-.35)
+        bump.node.inputs['Distance'].default_value = .030
+    link(op('ADD',bump.links[0].from_socket,relief),bump)
 
 
 def palette():
@@ -45,8 +138,16 @@ def palette():
         'Tally': ((1.,.637,.143),.44,.19,.38,(1.,.82,.56),2,(2,3,1),(1.,.496,.056),1.185,.026,'glass'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
+    finish(mats['Garnet'],enamel=True,span=16.,offset=(.35,.57,.11),amount=.75)
+    finish(mats['Merlot'],enamel=True,span=13.,offset=(.63,.54,.28),amount=.62)
+    finish(mats['Copper'],span=16.,offset=(.36,.73,.29),amount=.67)
+    finish(mats['Edge'],span=9.,amount=.48)
+    finish(mats['Graphite'],span=14.,offset=(.13,.54,.62),amount=.79)
+    finish(mats['Silver'],span=15.,offset=(.59,.26,.51),amount=.43)
+    finish(mats['Rubber'],span=7.,amount=.074)
+    finish(mats['Tread'],span=6.,amount=.115)
     for key in ('Garnet','Merlot','Copper','Graphite','Silver'):
-        studio.scuff(mats[key],(.49,.31,.21) if key!='Silver' else (.487,.495,.521))
+        worked_finish(mats[key])
     return mats
 
 
@@ -210,12 +311,82 @@ def spin(deg):
     return Matrix.Translation(PIVOT) @ Matrix.Rotation(radians(deg),4,'X') @ Matrix.Translation(-PIVOT)
 
 
+def split_banks(body):
+    mesh = body.data
+    upper = mesh.materials.find('Ion')
+    assert upper >= 0
+    lower = mesh.materials[upper].copy()
+    lower.name = 'IonLower'
+    mesh.materials.append(lower)
+    for poly in mesh.polygons:
+        if poly.material_index==upper and poly.center.z<Z:
+            poly.material_index = len(mesh.materials)-1
+
+
+def banks(body):
+    return [next(n for n in body.data.materials[name].node_tree.nodes
+                 if n.type=='BSDF_PRINCIPLED').inputs['Emission Strength']
+            for name in ('Ion','IonLower')]
+
+
+# Two primary shots followed by four ticks of the sustained link.
+SHOTS = [(4/60.,0),(4/60.+.11,1)]+[(26/60.+.065*i,2) for i in range(4)]
+
+
+def pose(frame):
+    t = frame/60.
+    angle = 0.
+    strength = [.42,.42]
+    for index,(time,bank) in enumerate(SHOTS):
+        if t < time:
+            break
+        age = t-time
+        period = .065 if bank==2 else .11
+        u = min(1.,age/(.95*period))
+        angle = -90.*(index+u*(2.-u))  # UE +X turn, Y reflected for Blender
+        remaining,fade = (.16,.05) if bank==2 else (.10,.08)
+        power = 2.7*min(1.,max(0.,(remaining-age)/fade))
+        strength = [.42+(power if bank in (i,2) else 0.) for i in range(2)]
+    return angle,strength
+
+
+def save_motion(objs,filename):
+    """Full-motion study. Sample FMechanism::TurnDegrees and SyncBanks at 60 Hz."""
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end, scene.render.fps = 0, 54, 60
+    scene.render.filepath = '//motion/chorus-'
+    body,rotor = objs
+    lights = banks(body)
+    axle = bpy.data.objects.new('Chorus collar axle',None)
+    scene.collection.objects.link(axle)
+    axle.location = PIVOT
+    rotor.parent = axle
+    rotor.location = -PIVOT
+    rotor.rotation_euler = (0.,0.,0.)
+    for event,(time,bank) in enumerate(SHOTS):
+        scene.timeline_markers.new(('Upper','Lower','Link')[bank]+' '+str(event+1),frame=round(time*60))
+    for frame in range(scene.frame_end+1):
+        angle,strength = pose(frame)
+        axle.rotation_euler.x = radians(angle)
+        axle.keyframe_insert(data_path='rotation_euler',index=0,frame=frame)
+        for light,value in zip(lights,strength):
+            light.default_value = value
+            light.keyframe_insert(data_path='default_value',frame=frame)
+    for frame,top,bottom in ((4,True,False),(11,False,True),(26,True,True),(54,False,False),(0,False,False)):
+        scene.frame_set(frame)
+        assert tuple(light.default_value>2. for light in lights)==(top,bottom)
+        assert (rotor.matrix_world @ PIVOT-PIVOT).length < .0001
+        if frame in (0,54):
+            assert abs(axle.rotation_euler.x-radians(-540. if frame else 0.))<.0001
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/filename),compress=True)
+
+
 def render(objs, folder):
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new('Chorus studio')
     scene.world.color = (.041,.052,.078)
     scene.cycles.use_denoising = True
-    scene.cycles.samples = 5 if STUDY else 14
+    scene.cycles.samples = 8 if STUDY else 14
     for eye,size,power,rgb in [
             ((35,36,50),39,48800,(1.,.89,.75)), ((27,-34,22),30,53500,(.58,.79,1.)),
             ((-45,24,20),24,20500,(.96,.98,1.)), ((15,18,-48),27,11500,(.82,.93,1.)),
@@ -229,28 +400,27 @@ def render(objs, folder):
     bpy.ops.object.camera_add()
     cam = scene.camera = bpy.context.object
     cam.data.clip_start = .1
-    scene.render.resolution_percentage = 75 if STUDY else 100
+    scene.render.resolution_percentage = 100
     scene.render.resolution_x,scene.render.resolution_y = 1280,720
 
     body,rotor = objs
     for key,eye,target,lens,scale in [
             ('pickup',(-38,65,19),(17,0,-5.),46,None),
             ('side',(19,130,-5.8),(19,0,-5.8),0,61),
-            ('play',None,None,0,None),
+            ('fins',(-7,24,19),(7,0,1.25),45,None),
             ('front',(116,0,-5.8),(0,0,-5.8),0,51),
             ('rear',(-79,0,-5.8),(0,0,-5.8),0,51),
             ('detail',(53,28,8),(35,0,-2.),47,None),
+            ('upper',(53,28,8),(35,0,-2.),47,None),
             ('quarter',(53,28,8),(35,0,-2.),47,None),
+            ('linked',(53,28,8),(35,0,-2.),47,None),
             ('underside',(34,-69,-38),(19,0,-6),42,None),
-            ('play-quarter',None,None,0,None)]:
-        if STUDY and key not in ('side','play','pickup','detail'):
-            continue
-        active = key in ('quarter','play-quarter')
-        rotor.matrix_world = spin(90 if active else 0)
-        if not STUDY:
-            for name in ('Ion','IonLower'):
-                shader = next(n for n in body.data.materials[name].node_tree.nodes if n.type=='BSDF_PRINCIPLED')
-                shader.inputs['Emission Strength'].default_value = 5.72 if active and name=='IonLower' else 2.1
+            ('play-quarter',None,None,0,None),
+            ('play',None,None,0,None)]:
+        angle,strength = pose({'upper':5,'quarter':10.6,'play-quarter':10.6,'linked':34}.get(key,0))
+        rotor.matrix_world = spin(angle)
+        for light,value in zip(banks(body),strength):
+            light.default_value = value
         if eye is None:
             pitch,yaw,roll = .2,-20.,-14.
             inverse = (Matrix.Rotation(radians(-yaw),3,'Z') @ Matrix.Rotation(radians(-pitch),3,'Y') @
@@ -372,7 +542,10 @@ def main():
     objs = meshes()
     source = measure(objs)
     if STUDY:
+        split_banks(objs[0])
+        (ROOT/'study.json').write_text(json.dumps(source,indent=2,allow_nan=False))
         render(objs,folder)
+        save_motion(objs,'ChorusStudy.blend')
         return
     forge.unwrap_combined_uv0(objs)
     bpy.ops.object.mode_set(mode='EDIT')
@@ -392,17 +565,13 @@ def main():
         Path(tex[key]).replace(target)
         tex[key] = str(target)
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
-    mesh = objs[0].data
-    lower = mesh.materials['Ion'].copy()
-    lower.name = 'IonLower'
-    mesh.materials.append(lower)
-    for poly in mesh.polygons:
-        if poly.material_index==1 and poly.center.z<Z:
-            poly.material_index = 2
+    split_banks(objs[0])
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+    bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'ChorusBaked.blend'),compress=True)
     render(objs,folder)
+    save_motion(objs,'ChorusMotion.blend')
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):

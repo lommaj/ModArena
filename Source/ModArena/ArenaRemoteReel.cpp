@@ -47,7 +47,7 @@ struct FTake
     double Start=0.,ReadyAt=0.,Launch=FPlatformTime::Seconds();
     bool Host=false,Reduced=false,Done=false,Voted=false,Selected=false,Pressed=false,Released=false;
     bool Vault=false,Wisp=false,Vortex=false,Collecting=false,Charging=false,PrimeSeen=false,FullSeen=false;
-    bool Duet=false,Paired=false;
+    bool Duet=false,Paired=false,Chorus=false;
     FVector Home;
     double LastAngle=0.;
     int32 LoadPeak=0,Settled=0;
@@ -58,10 +58,10 @@ struct FTake
     FVector ObserverStart,Stride,PreviousRoot,PreviousTip;
     double StrafeTime=0.;
 
-    bool Circuit() const { return Vault || Wisp; }
+    bool Circuit() const { return Vault || Wisp || Chorus; }
     bool Launcher() const { return Circuit() || Vortex; }
-    uint8 Slot() const { return Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
-    FKey SlotKey() const { return Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
+    uint8 Slot() const { return Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
+    FKey SlotKey() const { return Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
 
     void Stop(const TCHAR* Reason)
     {
@@ -185,6 +185,34 @@ struct FTake
         }
     }
 
+    // Four primary bolts, then hold the continuous link for eight real ticks.
+    // Allow the last bolt to hit and both banks to settle before switching.
+    void FireChorus(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
+    {
+        if(Hero.LastAccepted!=Deadline){
+            const int32 Ammo=Gear.Charges(Slot());
+            if(!Pressed || Released || Charging!=(Accepted>=4) || Hero.LastAccepted<=Deadline ||
+               Ammo!=CircuitPlay::Rule(Slot()).MaxCharge-Accepted-1)
+                return Stop(TEXT("unexpected Chorus debit"));
+            Deadline=Hero.LastAccepted;
+            ++Accepted;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=%d deadline=%.6f alt=%d ammo=%d"),
+                Accepted,Id,Life,int32(Slot()),Deadline,int32(Charging),Ammo);
+            if(Accepted==4 || Accepted==Goal){
+                Key(PC,Charging?EKeys::RightMouseButton:EKeys::LeftMouseButton,false);
+                UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),Charging?TEXT("RMB"):TEXT("LMB"));
+                Pressed=false;
+                Released=Charging;
+            }
+        }else if(!Pressed && !Released && (Accepted==0?Seen(TEXT("fire")):
+                 Hero.GetWorld()->GetTimeSeconds()>Deadline+.62 && Seen(TEXT("charge")))){
+            Charging=Accepted==4;
+            Key(PC,Charging?EKeys::RightMouseButton:EKeys::LeftMouseButton,true);
+            Pressed=true;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),Charging?TEXT("RMB"):TEXT("LMB"));
+        }
+    }
+
     void FireCircuit(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
     {
         if(Hero.LastAccepted!=Deadline){
@@ -221,14 +249,15 @@ struct FTake
         FHitResult SelectedHit;
         const auto* State=W.GetGameState<AArenaState>();
         FCollisionQueryParams Q(SCENE_QUERY_STAT(RemoteWall),false,&Hero);
-        for(int32 I=0;I<48;++I){
-            const FRotator R(-3.,I*7.5,0.);
+        const int32 Directions=Chorus?180:48;
+        for(int32 I=0;I<Directions;++I){
+            const FRotator R(-3.,I*360./Directions,0.);
             const FVector D=R.Vector();
             FHitResult Hit;
             // Foundry builds its solid wall panels on AArenaState with
             // BlockAllDynamic. Never accept arbitrary dynamic props or pawns.
             if(!W.LineTraceSingleByChannel(Hit,Origin,Origin+D*4000.,ECC_Visibility,Q) ||
-               Hit.Distance<500.f || !Hit.GetComponent() ||
+               Hit.Distance<500.f || (Chorus && Hit.Distance>1060.f) || !Hit.GetComponent() ||
                (Hit.GetActor()!=State && Hit.GetComponent()->GetCollisionObjectType()!=ECC_WorldStatic) ||
                FMath::Abs(Hit.ImpactNormal.Z)>.5 || FVector::DotProduct(D,Hit.ImpactNormal)>-.65 ||
                FVector::DotProduct(D,(Guest.GetActorLocation()-Origin).GetSafeNormal())>.65) continue;
@@ -304,7 +333,7 @@ struct FTake
             Life=Hero->Wounds.Life;
             if(!Host && !Seen(TEXT("aim"))){ Id=INDEX_NONE; return; }
             Shooter=Hero; Other=Guest; Health=Guest->Health;
-            Goal=Duet?4:Circuit()?2:S->Playlist=="DM"?3:1;
+            Goal=Chorus?12:Duet?4:Circuit()?2:S->Playlist=="DM"?3:1;
             Deadline=Hero->LastAccepted;
             ReadyAt=W->GetTimeSeconds()+.55;
             InitialSequence=Gear->ShotSequence();
@@ -344,6 +373,7 @@ struct FTake
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
         if(Duet) return FirePair(*PC,*Hero,*Gear);
+        if(Chorus) return FireChorus(*PC,*Hero,*Gear);
         if(Circuit()) return FireCircuit(*PC,*Hero,*Gear);
         if(Hero->LastAccepted!=Deadline){
             if(!Pressed || Released) return Stop(TEXT("unexpected shot"));
@@ -445,6 +475,30 @@ struct FTake
         }
         const bool Rest=Reduced || (Accepted==(Charging?2:1) && FMath::Abs(LastAngle-(Charging?420.:360.))<.02);
         Settled=(Charging?FullSeen:PrimeSeen) && !Load.Count && Rest?Settled+1:0;
+        return true;
+    }
+
+    bool CheckChorus(const UArenaGear& Gear,const UStaticMeshComponent& Body,
+                     const UStaticMeshComponent& Action,const FLinearColor& Upper,double HeadPx)
+    {
+        const int32 Section=Body.GetMaterialIndex(TEXT("IonLower"));
+        auto* Bank=Section<0?nullptr:Cast<UMaterialInstanceDynamic>(Body.GetMaterial(Section));
+        if(!Bank || Bank==Body.GetMaterial(Body.GetMaterialIndex(TEXT("Ion")))) return false;
+        const FLinearColor Lower=Bank->K2_GetVectorParameterValue(TEXT("Signal"));
+        const auto& Pose=Action.GetRelativeTransform();
+        const FVector Pivot(29.,0.,-2.22),Up=Pose.GetRotation().GetAxisZ();
+        const double Angle=LastAngle+FMath::FindDeltaAngleDegrees(LastAngle,FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z)));
+        const double Gap=FVector::Distance(Pose.TransformPosition(Pivot),Pivot);
+        UE_LOG(LogTemp,Display,TEXT("REMOTE chorus f=%d seq=%d beam=%d lower=%.5f,%.5f,%.5f angle=%.5f pivot=%.5f headPx=%.3f"),
+            Frame,Accepted,int32(Gear.RemoteChorusBeam()),Lower.R,Lower.G,Lower.B,Angle,Gap,HeadPx);
+        if(!Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
+           !Pose.GetScale3D().Equals(FVector::OneVector,.001) || Gap>.01 || HeadPx<160. ||
+           (Frame<30 && Accepted) || Accepted<0 || Accepted>Goal || Angle<LastAngle-.02 ||
+           Angle>(Reduced?0.:90.*Accepted)+.02 || (Accepted>4 && !Charging)) return false;
+        const bool Idle=FMath::Abs(Upper.G-.42f)<.001f && FMath::Abs(Lower.G-.42f)<.001f &&
+            FMath::Abs(Angle-LastAngle)<.001 && Gear.RemoteFlashTime()<=0.;
+        LastAngle=Angle;
+        Settled=Idle && Accepted==(Charging?Goal:4) && SeenFlights.Num()==4?Settled+1:0;
         return true;
     }
 
@@ -580,6 +634,10 @@ struct FTake
             LeftHand=Rig->GetBoneLocation(TEXT("hand_l"));
         }
         const FVector Center=Stock->Bounds.Origin;
+        if(Chorus && (Item.Form!=ArenaCatalog::EForm::Chorus || Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))) ||
+           Rig->bHiddenInGame || Stock->bHiddenInGame || Action->bHiddenInGame || Mount->bHiddenInGame ||
+           !Mount->GetComponentTransform().TransformPosition(FVector(46.5,0,-2.22)).Equals(Tip,.01)))
+            return Stop(TEXT("invalid Chorus bore"));
         // Vortex has a rocket jet but no separate translucent flash card.
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
         if(Moving && Item.Form!=ArenaCatalog::EForm::Pulse && Gear.RemoteFlashSection()!=INDEX_NONE)
@@ -772,25 +830,27 @@ struct FTake
                 if(Vault && Orb.Kind==Slot() && (Orb.StyleFlags&2) && Orb.LaunchPlayer==INDEX_NONE) continue;
                 const auto* Core=S->RemoteOrbs[I].Get();
                 const bool Alt=(Orb.StyleFlags&1)!=0;
-                if(Orb.Kind!=Slot() || Orb.LaunchPlayer!=Id || Orb.Field || Orb.StyleFlags>1 || (Alt && Vortex) ||
+                if(Orb.Kind!=Slot() || Orb.LaunchPlayer!=Id || Orb.Field || Orb.StyleFlags>1 || (Alt && (Vortex || Chorus)) ||
                    !IsValid(Core) || Core->GetOwner()!=S || !Core->GetStaticMesh() ||
-                   (!Vault && Core->GetStaticMesh()->GetName()!=(Alt?TEXT("SM_Proj_Grenade"):TEXT("SM_Proj_Rocket"))))
+                   (!Vault && !Chorus && Core->GetStaticMesh()->GetName()!=(Alt?TEXT("SM_Proj_Grenade"):TEXT("SM_Proj_Rocket"))))
                     return Stop(TEXT("wrong launcher proxy"));
                 const UProceduralMeshComponent* Trim=nullptr;
                 for(const USceneComponent* Child:Core->GetAttachChildren())
                     if(Child && Child->ComponentHasTag(TEXT("ArenaProjectileChassis"))) Trim=Cast<UProceduralMeshComponent>(Child);
-                if(!IsValid(Trim) || Trim->ComponentHasTag(TEXT("ArenaLaunchProxy"))!=Vault)
+                if(!IsValid(Trim) || Trim->ComponentHasTag(TEXT("ArenaLaunchProxy"))!=(Vault || Chorus))
                     return Stop(TEXT("wrong projectile chassis"));
-                // Vault's actual shell is the procedural component. Its carrier
-                // sphere stays hidden and does not supply the visible scale.
+                // Plasma and gel use the procedural shell's visible scale.
                 const UPrimitiveComponent* Shell=Core;
-                if(Vault) Shell=Trim;
+                if(Vault || Chorus) Shell=Trim;
+                if(Chorus && (Trim->GetNumSections()!=2 || !Trim->IsMeshSectionVisible(1) ||
+                   !Trim->GetMaterial(0) || !Trim->GetMaterial(1) || !Core->IsRegistered()))
+                    return Stop(TEXT("missing Chorus glow or core"));
                 const FVector At=Shell->GetComponentLocation(),Size=Shell->GetComponentScale();
                 const FVector2D UV=Pixel(At);
                 auto Drawn=[](const UPrimitiveComponent* C){
                     return IsValid(C) && C->IsRegistered() && C->IsVisible() && !C->bHiddenInGame && !C->bOnlyOwnerSee;
                 };
-                const bool Lit=(Vault?!Core->IsVisible() && Core->IsRegistered():Drawn(Core)) &&
+                const bool Lit=(Chorus || (Vault?!Core->IsVisible() && Core->IsRegistered():Drawn(Core))) &&
                     Drawn(Trim) && Trim->GetNumSections()>0 && Trim->IsMeshSectionVisible(0) &&
                     Trim->GetComponentScale().Equals(Size,.001) && Trim->GetComponentLocation().Equals(Core->GetComponentLocation(),.01) &&
                     UV.X>=0 && UV.X<Width && UV.Y>=0 && UV.Y<Height && !World.LineTraceTestByChannel(Eye,At,ECC_Visibility,Query);
@@ -798,7 +858,7 @@ struct FTake
                 const double Depth=(At-Eye)|Facing.Vector();
                 // Minimum projected transverse diameter of the modeled central
                 // lobe or the 12.4 cm Vortex jet. This is not a pixel count.
-                const double Diameter=(Vault?12.8*(Alt?1.35:1.):12.4)*Size.X*Focal/FMath::Max(1.,Depth);
+                const double Diameter=(Chorus?13.6:Vault?12.8*(Alt?1.35:1.):12.4)*Size.X*Focal/FMath::Max(1.,Depth);
                 if(!Wisp) UE_LOG(LogTemp,Display,TEXT("REMOTE projection f=%d id=%u gapPx=%.4f headPx=%.4f diameterPx=%.4f"),
                     Frame,uint32(Orb.Id),GapPx,HeadPx,Diameter);
                 UE_LOG(LogTemp,Display,TEXT("REMOTE proxy f=%d id=%u owner=%d alt=%d at=%.5f,%.5f,%.5f scale=%.6f visible=%d gap=%.4f engine=%llu object=%u"),
@@ -825,6 +885,8 @@ struct FTake
             return Stop(TEXT("invalid Vault meter or index"));
         if(Wisp && (Item.Form!=ArenaCatalog::EForm::Wisp || !CheckWisp(Gear,*Action,Signal)))
             return Stop(TEXT("invalid Wisp meter or drum"));
+        if(Chorus && !CheckChorus(Gear,*Stock,*Action,Signal,(Pixel(Head)-Pixel(Tip)).Size()))
+            return Stop(TEXT("invalid Chorus cue, angle or pose"));
         if(Vortex && (Item.Form!=ArenaCatalog::EForm::Vortex || !CheckVortex(*Action)))
             return Stop(TEXT("invalid Vortex drum"));
         UE_LOG(LogTemp,Display,TEXT("REMOTE frame f=%d t=%.6f dt=%.6f id=%d life=%u mesh=%s action=%s socket=%s stroke=%.5f,%.5f,%.5f signal=%.5f,%.5f,%.5f eye=%.6f,%.6f,%.6f look=%.6f,%.6f,%.6f fov=48 span=%.3f tip=%.6f,%.6f,%.6f tipPx=%.3f,%.3f gripPx=%.3f,%.3f seq=%u flash=%.5f reduced=%d clear=1 field=1 engine=%llu"),
@@ -853,7 +915,7 @@ struct FTake
                 Settled=0;
             }
             if(Charging && Settled>=15 && Frame>=120)
-                return Stop(SeenFlights.Num()!=(Wisp?9:2)?TEXT("missing Circuit proxies"):TEXT("complete"));
+                return Stop(SeenFlights.Num()!=(Wisp?9:Chorus?4:2)?TEXT("missing Circuit proxies"):TEXT("complete"));
             if(Frame>=480) Stop(TEXT("missing Circuit recovery"));
             return;
         }
@@ -872,6 +934,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Wisp=FParse::Param(Args,TEXT("RemoteWisp"));
     Take.Vortex=FParse::Param(Args,TEXT("RemoteVortex"));
     Take.Duet=FParse::Param(Args,TEXT("RemoteDuet"));
+    Take.Chorus=FParse::Param(Args,TEXT("RemoteChorus"));
     Take.Moving=FParse::Param(Args,TEXT("RemoteMoving"));
     Take.Pre=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Take,&FTake::Direct);
     Take.Post=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Take,&FTake::Capture);

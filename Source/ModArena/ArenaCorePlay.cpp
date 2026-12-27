@@ -100,18 +100,26 @@ struct FCircuitOrb
         return Path.Field && Path.Kind==CircuitPlay::Translocator ?
             Path.SurfaceNormal.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER,FVector::UpVector):FVector::UpVector;
     }
-    void Present(AArenaMode& Mode,float Dt)
+    // A pre-step remains trace needs an identity, but starting the exit
+    // here would advance the first visible flight by an extra simulation step.
+    UStaticMeshComponent* EnsureVisual(AArenaMode& Mode)
     {
-        if(Mode.GetNetMode()==NM_DedicatedServer) return;
+        if(Mode.GetNetMode()==NM_DedicatedServer) return nullptr;
         auto* Shape=Visual.Get();
         if(!Shape){
             const auto Tint=ArenaCatalog::View(Mode.Match,Path.Kind,0).Tint;
             Shape=Mode.Panel(Path.At,FVector(Path.Kind==CircuitPlay::Crown?48.:24.),Tint,11,false);
-            if(!Shape) return;
+            if(!Shape) return nullptr;
             Shape->SetStaticMesh(Mode.Match->Sphere);
             ArenaProjectileArt::Dress(Shape,Mode.Match,Path.Kind,true,Path.Field,Path.Alternate,Path.Shard,false);
             Visual=Shape;
         }
+        return Shape;
+    }
+    void Present(AArenaMode& Mode,float Dt)
+    {
+        auto* Shape=EnsureVisual(Mode);
+        if(!Shape) return;
         if(Path.Bounces || Path.Field || Path.Returning) Exit.Finished=true;
         ArenaProjectileArt::Update(Shape,Mode.Match,Path.At,Path.Velocity,Path.Kind,true,Path.Field,TrailTimer,Dt,Path.Alternate,Path.Shard,false,BeaconNormal(),&Exit);
     }
@@ -1298,7 +1306,7 @@ void AArenaMode::TickCores(float Dt)
                 }else{
                     // A new shard may already be gone by the presentation pass.
                     // Acquire its identity before the first step, including splits.
-                    if(!Match->ActiveFalls.IsEmpty() && !Orb.Visual.IsValid()) Orb.Present(*this,0.f);
+                    if(!Match->ActiveFalls.IsEmpty() && !Orb.Visual.IsValid()) Orb.EnsureVisual(*this);
                     const FVector From=P.At;
                     FVector Guide=FVector::ZeroVector;
                     if(P.Kind==CircuitPlay::Crown && P.Alternate){

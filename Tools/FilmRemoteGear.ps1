@@ -3,7 +3,7 @@
 # replicated copy of the host. No target swapping or local shot injection.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -20,7 +20,8 @@ $Mode=$Mode.ToUpperInvariant()
 $vault=$Mode -eq 'VAULT'
 $wisp=$Mode -eq 'WISP'
 $duet=$Mode -eq 'DUET'
-$circuit=$vault -or $wisp
+$chorus=$Mode -eq 'CHORUS'
+$circuit=$vault -or $wisp -or $chorus
 $vortex=$Mode -eq 'VORTEX'
 $launcher=$circuit -or $vortex
 if($Moving -and ($launcher -or $duet)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
@@ -60,6 +61,7 @@ if(!$CheckOnly){
             if($duet){$opts+='-RemoteDuet'}
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
+            if($chorus){$opts+='-RemoteChorus'}
             if($vortex){$opts+='-RemoteVortex'}
             if($Moving){$opts+='-RemoteMoving'}
             if($role -eq 'host'){$opts+="-port=$Port"}elseif($Reduced){$opts+='-RemoteReduced'}
@@ -100,10 +102,10 @@ $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
 if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent -ne ($server -match 'REMOTE strafe ')){
     throw 'Moving/stationary evidence mismatch'
 }
-$want=if($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
-$expected=if($Reduced -and !$duet){0}else{$want}
-$mesh=@{DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
-$action=@{DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$want=if($chorus){12}elseif($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
+$expected=if($Reduced -and !$duet -and !$chorus){0}else{$want}
+$mesh=@{CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
 $playlist=if($launcher -or $duet){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
@@ -121,11 +123,18 @@ if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=
    ($server+$client) -match 'PULSE_DROP|Fatal error:|Ensure condition failed'){
     throw 'Peer identity, input or completion mismatch'
 }
-$slot=if($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
+$slot=if($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
 $accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=$slot deadline=(\d+\.\d+)")
 $sent=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=\d distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
 $received=[regex]::Matches($client,"PULSE_RECV action=$action type=\w+ style=(\d+) alt=\d distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+)")
 $cues=[regex]::Matches($client,"ACTION_SOUND source=$id local=0 action=$action alt=\d samples=[1-9]\d*")
+if($chorus){
+    $sent=[regex]::Matches($server,'PULSE_SEND style=(3) alt=1 distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
+    $received=[regex]::Matches($client,"PULSE_RECV action=chorus type=arc style=(3) alt=1 distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+) posed=1")
+    if($sent.Count -ne 8 -or $received.Count -ne 8 -or [regex]::Matches($client,'PULSE_RECV action=chorus type=arc ').Count -ne 8){
+        throw "Unexpected Chorus links ($($sent.Count) sent, $($received.Count) received)"
+    }
+}
 if($accepted.Count -ne $want -or (!$launcher -and ($sent.Count -ne $want -or $received.Count -ne $want)) -or $cues.Count -ne $want){
     throw "Shot counts (confirmed, sent, received, cues): $($accepted.Count), $($sent.Count), $($received.Count), $($cues.Count)"
 }
@@ -133,7 +142,7 @@ function Get-PeerDistance([double[]]$A,[double[]]$B){
     if($A.Count -ne 3 -or $B.Count -ne 3){throw 'Bad vector'}
     [math]::Sqrt([math]::Pow($A[0]-$B[0],2)+[math]::Pow($A[1]-$B[1],2)+[math]::Pow($A[2]-$B[2],2))
 }
-for($i=0;!$launcher -and $i -lt $want;++$i){
+for($i=0;(!$launcher -or $chorus) -and $i -lt $sent.Count;++$i){
     $a=$sent[$i].Groups
     $b=$received[$i].Groups
     $from=$a[2].Value.Split(',')
@@ -187,7 +196,103 @@ $time=$last-$first
 if($seq -ne $expected -or $release -gt .05 -or $time -le 0 -or $client -match '(?:BEAM|PULSE)_DRAW .*valid=0'){
     throw 'Missing recovery, invalid geometry, or wrong action count'
 }
-if($wisp){
+if($chorus){
+    $keys=[regex]::Matches($server,'REMOTE (?:input [LR]MB (?:down|up)|accepted .+)')
+    if($server -notmatch '(?s)REMOTE pickup slot=3 before=0 after=45 pad=2\b.*REMOTE input Four down.*REMOTE input Four up.*REMOTE input LMB down' -or
+       $keys.Count -ne 16 -or $keys[0].Value -ne 'REMOTE input LMB down' -or $keys[5].Value -ne 'REMOTE input LMB up' -or
+       $keys[6].Value -ne 'REMOTE input RMB down' -or $keys[15].Value -ne 'REMOTE input RMB up'){throw 'Expected Chorus pickup and two sustained inputs'}
+    for($i=0;$i -lt $want;++$i){
+        $alt=[int]($i -ge 4)
+        $d=[double]$accepted[$i].Groups[2].Value
+        $period=if($alt){.065}else{.110}
+        if([int]$accepted[$i].Groups[1].Value -ne $i+1 -or $cues[$i].Value -notmatch " alt=$alt " -or
+           $keys[1+$i+2*$alt].Value.Trim() -ne "$($accepted[$i].Value) alt=$alt ammo=$(44-$i)" -or
+           ($i -and $i -ne 4 -and ($d-$previous -lt $period-.001 -or $d-$previous -gt $period+.04)) -or
+           ($i -eq 4 -and $d-$previous -lt .60)){throw "Incorrect Chorus primary or link cadence, debit or cue at $i"}
+        $previous=$d
+    }
+    $banks=[regex]::Matches($client,'REMOTE chorus f=(\d+) seq=(\d+) beam=([01]) lower=([-\d.,]+) angle=([-\d.]+) pivot=([\d.]+) headPx=([\d.]+)')
+    $atlases=[regex]::Matches($client,'REMOTE atlas f=(\d+) body=(\d+) rotor=(\d+)')
+    if($banks.Count -ne $count -or $atlases.Count -ne $count){throw 'Missing Chorus frame evidence'}
+    $turn=0.
+    $index=0
+    $settled=0
+    $onsets=@{}
+    $startAngle=0.
+    $ceiling=if($Reduced){1.447}else{3.121}
+    for($i=0;$i -lt $count;++$i){
+        $m=$banks[$i].Groups
+        $maps=$atlases[$i].Groups
+        $pose=$seen[[regex]::Match($rows[$i].Value,'engine=(\d+)').Groups[1].Value]
+        $n=[int]$pose.seq
+        $angle=[double]$m[5].Value
+        if([int]$maps[1].Value -ne $i -or [int]$maps[2].Value -lt 1024 -or [int]$maps[3].Value -lt 1024 -or
+           [int]$m[1].Value -ne $i -or [int]$m[2].Value -ne $n -or [int]$m[3].Value -ne [int]($n -gt 4) -or
+           [double]$m[6].Value -gt .01 -or [double]$m[7].Value -lt 160 -or $n -gt $index+1 -or ($i -lt 30 -and $n) -or
+           $angle -lt $turn-.02 -or $angle -gt 90*$n+.02 -or ($Reduced -and [math]::Abs($angle) -gt .02)){
+            throw "Invalid Chorus mount, collar, sequence or texture at $i"
+        }
+        [double[]]$top=$pose.signal.Split(',')
+        [double[]]$bottom=$m[4].Value.Split(',')
+        foreach($rgb in $top,$bottom){
+            if($rgb.Count -ne 3 -or $rgb[1] -lt .419 -or $rgb[1] -gt $ceiling -or
+               [math]::Abs($rgb[0]-.086*$rgb[1]) -gt .001 -or [math]::Abs($rgb[2]-.47*$rgb[1]) -gt .001){
+                throw "Chorus bank color or intensity at $i"
+            }
+        }
+        $idle=$top[1] -le .421 -and $bottom[1] -le .421
+        if((!$n -and !$idle) -or ($n -le 4 -and (($n%2 -and $bottom[1] -gt .421) -or (!($n%2) -and $top[1] -gt .421))) -or
+           ($n -gt 4 -and ([math]::Abs($top[1]-$bottom[1]) -gt .001 -or ($n -lt 12 -and $top[1] -lt .5)))){
+            throw "Chorus bank alternation or continuous link at $i"
+        }
+        if($n -ne $index){
+            if((!$Reduced -and $index -and $turn-$startAngle -lt 45) -or
+               [math]::Max($top[1],$bottom[1]) -lt $ceiling*.60){throw "Chorus missing index or initial bank response at $i"}
+            $startAngle=$turn
+            $onsets.Add($n,$pose)
+        }
+        if($idle -and $n -eq 12 -and [math]::Abs($angle-$turn) -lt .001){++$settled}else{$settled=0}
+        $turn=$angle
+        $index=$n
+    }
+    if($onsets.Count -ne 12 -or $settled -lt 15 -or (!$Reduced -and ($turn -lt 900 -or $turn-$startAngle -lt 45))){
+        throw "Chorus incomplete banks, recovery or rotation ($turn degrees)"
+    }
+    # Recover the rendered path from the connected segments. Draw order can
+    # wrap the effect pool. Full FX draws a second layer over the same path.
+    $bases=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
+    $draws=[regex]::Matches($client,'REMOTE draw span=1 start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)')
+    $segments=if($Reduced){4}else{8}
+    $layers=if($Reduced){1}else{2}
+    if($bases.Count -ne 8 -or $draws.Count -ne 8*$segments*$layers){throw "Expected 8 Chorus paths, got $($bases.Count) origins and $($draws.Count) spans"}
+    $beamGap=$beamEnd=0.
+    $priorEngine=0
+    for($i=0;$i -lt 8;++$i){
+        $engine=$bases[$i].Groups[1].Value
+        $pose=$seen[$engine]
+        $spans=@($draws|Where-Object {$_.Groups[3].Value -eq $engine})
+        if(!$pose -or [long]$engine -le $priorEngine -or $onsets[$i+5].engine -ne $engine -or $spans.Count -ne $segments*$layers){
+            throw "Missing linked Chorus draw on engine $engine"
+        }
+        $priorEngine=[long]$engine
+        $point=$pose.tip.Split(',')
+        $hit=$received[$i].Groups[2].Value.Split(',')[3..5]
+        for($j=0;$j -lt $segments;++$j){
+            $limit=if($j){.02}else{.5}
+            $part=@($spans|Where-Object {(Get-PeerDistance $point $_.Groups[1].Value.Split(',')) -le $limit})
+            if($part.Count -ne $layers){throw "Chorus segment $j detached on engine $engine"}
+            $next=$part[0].Groups[2].Value.Split(',')
+            if((Get-PeerDistance $point $hit)-(Get-PeerDistance $next $hit) -lt 10){throw "Short or reversed Chorus span on engine $engine"}
+            foreach($layer in $part){
+                if((Get-PeerDistance $next $layer.Groups[2].Value.Split(',')) -gt .02){throw 'Divergent Chorus link layers'}
+                if(!$j){$beamGap=[math]::Max($beamGap,(Get-PeerDistance $point $layer.Groups[1].Value.Split(',')))}
+            }
+            $point=$next
+        }
+        $beamEnd=[math]::Max($beamEnd,(Get-PeerDistance $point $hit))
+        if($beamEnd -gt .05){throw "Chorus link missed contact on engine $engine"}
+    }
+}elseif($wisp){
     if($server -notmatch "(?s)REMOTE pickup slot=7 before=0 after=16 pad=6\b.*REMOTE input Eight down.*REMOTE input Eight up.*REMOTE input LMB down.*REMOTE accepted n=1 id=$id life=$life slot=7 deadline=[\d.]+ alt=0 cells=6 ammo=10\b.*REMOTE input LMB up.*REMOTE input RMB down.*REMOTE accepted n=2 id=$id life=$life slot=7 deadline=[\d.]+ alt=1 cells=3 ammo=8\b.*REMOTE input RMB up" -or
        $cues[0].Value -notmatch ' alt=0 ' -or $cues[1].Value -notmatch ' alt=1 '){
         throw 'Missing Wisp pickup, primary fan, grenade release or remote cues'
@@ -250,7 +355,7 @@ if($launcher){
     # Pair each first visual with the socket sampled independently on that
     # engine frame. A projectile can precede the skeletal mesh's final tick.
     $proxies=[regex]::Matches($client,"REMOTE proxy f=(\d+) id=(\d+) owner=$id alt=([01]) at=([-\d.,]+) scale=([\d.]+) visible=1 gap=([\d.]+) engine=(\d+) object=(\d+)")
-    $flights=if($wisp){9}else{$want}
+    $flights=if($chorus){4}elseif($wisp){9}else{$want}
     if($proxies.Count -ne $flights){throw "Expected $flights visible first-frame $Mode meshes, got $($proxies.Count)"}
     $samples=[regex]::Matches($client,'REMOTE projection f=(\d+) id=(\d+) gapPx=([\d.]+) headPx=([\d.]+) diameterPx=([\d.]+)')
     if(!$wisp -and $samples.Count -ne $flights){throw 'Missing projected launch samples'}
@@ -265,6 +370,9 @@ if($launcher){
         $flightIds.Add($proxy[2].Value,$true)
         $pose=$seen[$proxy[7].Value]
         if(!$pose -or [int]$pose.f -lt 30 -or $proxy[1].Value -ne $pose.f){throw "$Mode proxy $i outside the take"}
+        # Bolt transforms arrive via replicated orbs, independently of the
+        # action cue. Keep each launch within half a shot of its own bank.
+        if($chorus -and [math]::Abs([double]$pose.t-[double]$onsets[$i+1].t) -gt .055){throw "Chorus bank and bolt out of sync at $i"}
         $at=[double[]]$proxy[4].Value.Split(',')
         $rendered=Get-PeerDistance $at $pose.tip.Split(',')
         $alt=($wisp -and $i -ge 6) -or ($vault -and $i -eq 1)
@@ -279,7 +387,7 @@ if($launcher){
         $depth/=Get-PeerDistance $eye $look
         if(!$wisp){
             $proj=$samples[$i].Groups
-            $diameter=if($vault){if($alt){17.28}else{12.8}}else{12.4}
+            $diameter=if($chorus){13.6}elseif($vault){if($alt){17.28}else{12.8}}else{12.4}
             $size=$diameter*[double]$proxy[5].Value*640/[math]::Tan(24*[math]::PI/180)/$depth
             if($proj[1].Value -ne $pose.f -or $proj[2].Value -ne $proxy[2].Value -or [double]$proj[3].Value -gt 36 -or
                [double]$proj[4].Value -lt 160 -or $size -lt 3 -or [math]::Abs([double]$proj[5].Value-$size) -gt .01 -or
@@ -295,13 +403,17 @@ if($launcher){
         Write-Host "$Mode observer frame $($pose.f) first visible gap $rendered cm"
         $gap=[math]::Max($gap,$rendered)
     }
-    $prefix=if($wisp){'WISP mesh view=world'}elseif($vault){'EXIT mesh view=world form=Vault'}else{'EXIT mesh view=world form=Vortex'}
+    $prefix=if($chorus){'EXIT mesh view=world form=Chorus'}elseif($wisp){'WISP mesh view=world'}elseif($vault){'EXIT mesh view=world form=Vault'}else{'EXIT mesh view=world form=Vortex'}
+    if($chorus -and [regex]::Matches($client,[regex]::Escape($prefix)).Count -ne $flights){
+        throw 'Expected exactly one Chorus exit for each visible bolt'
+    }
     foreach($event in [regex]::Matches($client,"$prefix alt=([01]) id=(\d+) engine=(\d+) visible=(\d) scale=([\d.]+) depth=([-\d.]+) gap=([\d.]+)")){
         $m=$event.Groups
         $obj=$objects[$m[2].Value]
         if(!$obj -or $obj.engine -ne $m[3].Value -or $obj.alt -ne $m[1].Value -or $m[4].Value -ne '1' -or
            [math]::Abs([double]$m[5].Value-.10) -gt .001 -or [math]::Abs([double]$m[6].Value-$obj.depth) -gt .1 -or
            [double]$m[7].Value -gt .05){throw "Invalid $Mode mesh sample $event"}
+        if($chorus -and $obj.mesh){throw 'Duplicate Chorus exit for the same bolt'}
         $obj.mesh=$true
     }
     $trail=if($wisp){'WISP'}else{'EXIT'}
@@ -312,7 +424,7 @@ if($launcher){
         $obj.trail=$true
     }
     foreach($obj in $objects.Values){
-        if(!$obj.mesh -or $obj.trail -eq $Reduced.IsPresent){throw "Missing $Mode mesh or incorrect first trail state"}
+        if(!$obj.mesh -or $obj.trail -ne (!$Reduced -and !$chorus)){throw "Missing $Mode mesh or incorrect first trail state"}
     }
 }elseif(!$duet -and $Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
@@ -359,7 +471,7 @@ if($Mode -eq 'DM' -or $circuit){
         $show=$lit
     }
     # The grenade lob deliberately suppresses the world flash.
-    $litShots=if($wisp -and !$Reduced){1}else{$expected}
+    $litShots=if($chorus){if($Reduced){0}else{4}}elseif($wisp -and !$Reduced){1}else{$expected}
     if($flashes -ne $litShots){throw "Observed $flashes mounted flashes, expected $litShots"}
 }
 if($Reduced){
@@ -575,11 +687,17 @@ if($Moving){
     Write-Host "Moving $Mode / minimum shooter step $minStep cm / minimum lip travel $minTipStepPx px / head separation $minHead px / muzzle gap <= $maxGapPx px"
 }
 if($launcher){$summary.turnDegrees=$turn; $summary.firstVisibleProxies=$flightIds.Count; $summary.renderedGapCm=$gap}
-if($vortex -or $vault){
+if($chorus){
+    $summary.beamTicks=$bases.Count
+    $summary.beamSegments=$segments
+    $summary.beamGapCm=$beamGap
+    $summary.beamEndErrorCm=$beamEnd
+}
+if($vortex -or $vault -or $chorus){
     $summary.maxGapPx=$maxPx
     $summary.minDiameterPx=$minPx
     $summary.minHeadDistancePx=$minHead
-    if(!$Reduced){$summary.minTrailAheadCm=$minTrail}
+    if(!$Reduced -and !$chorus){$summary.minTrailAheadCm=$minTrail}
 }
 if($CheckOnly){
     $saved=Get-Content -LiteralPath "$dir/receipt.json" -Raw|ConvertFrom-Json

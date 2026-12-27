@@ -40,6 +40,7 @@ if($VortexGripStudy -and (!$SurfaceArena -or $Modes.Count -ne 1 -or $Modes[0] -n
 $railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $WeaponKey -eq 1
 $loadSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -in 3,8 -and $AlternateHold -and !$Sustain
 $duetSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 1 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
+$chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
@@ -47,8 +48,8 @@ if($RailCycle){
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
     if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
-       (!$duetSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
-        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain (solo) or AlternateHold (pair) for Circuit 1.'
+       (!$duetSurface -and !$chorusSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
+        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1 or 4.'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -295,7 +296,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     if($rockets.Count){throw "Unexpected rocket input in $Log"}
     if(!$Alt -and ($buttons.Count -or $ammo.Count -or $beam.Count -or $cells.Count)){throw "Unexpected alternate in $Log"}
     if($Alt){
-        $edges=if($bio){@(30,0,180,230)}else{@(30,174)}
+        $edges=if($bio){@(30,0,180,230)}elseif($chorusSurface){@(45,189)}else{@(30,174)}
         if($buttons.Count -ne $edges.Count -or $ammo.Count -ne $shots.Count -or
            ($bio -and ($shots.Count -ne 2 -or $beam.Count -or $cells.Count -ne 12)) -or
            ($rotary -and ($shots.Count -ne 44 -or $drum.Count -ne 181 -or $beam.Count -or $cells.Count -or $Count -lt 211)) -or
@@ -339,8 +340,8 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         if($frame -le $previous -or $frame -ge $Count){throw "Invalid shot frame $frame in $Log"}
         if($Alt -and ($Matches[2] -ne $life -or
            ($bio -and ((!$index -and ($frame -lt 113 -or $frame -gt 115 -or $edges[1] -ne $frame+1)) -or ($index -and $frame -ne 230))) -or
-           (!$bio -and ((!$index -and $frame -ne 30) -or $frame -ge 174 -or
-             ($index -and (($frame-$previous) -notin 3,4)) -or [Math]::Abs(($frame-30)-$interval*$index) -gt 1.01)))){
+           (!$bio -and ((!$index -and $frame -ne $edges[0]) -or $frame -ge $edges[1] -or
+             ($index -and (($frame-$previous) -notin 3,4)) -or [Math]::Abs(($frame-$edges[0])-$interval*$index) -gt 1.01)))){
             throw "Unexpected alternate timing or life in $Log"
         }
         $previous=$frame
@@ -416,7 +417,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
             }
         }
     }
-    if($Alt -and !$bio -and ($previous -lt 170 -or $previous -ge 174)){throw "Short continuous hold in $Log"}
+    if($Alt -and !$bio -and ($previous -lt $edges[1]-4 -or $previous -ge $edges[1])){throw "Short continuous hold in $Log"}
     if($bio){
         # The pre-actor tick sees the previous input's completed material update.
         $signals=@(0,1,2,3,4,5,0,1,2,3,3,0)
@@ -1094,6 +1095,220 @@ function Measure-DuetSurface([string]$Log,[string]$Life,[bool]$Pair){
     " actor=$actor pairedFrames=$pairedViews shots=$shots minFlashPx=$minFlash maxPivotGapPx=$maxGap minClearPx=$minClear $ray"
 }
 
+function Measure-ChorusPaths([string[]]$Lines,[hashtable]$Casts,[hashtable]$Tips,[long]$Clock,[bool]$Link,[int]$Life){
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $events=@($Lines -cmatch 'REEL (ownerRay|beam) |PULSE_(SEND|RECV|DROP) |EXIT mesh view=owner ')
+    # Impacts carry no projectile ID. Check causal availability without
+    # assuming which of several in-flight bolts struck first.
+    $launched=[Collections.Generic.Queue[int]]::new()
+    $lastImpact=-1
+    $ends=@{}
+    $impacts=@{}
+    $contacts=0
+    $total=0
+    $alt=[int]$Link
+    $type=if($Link){'arc'}else{'field'}
+    for($i=0;$i -lt $events.Count;++$i){
+        if($events[$i] -cmatch 'EXIT mesh view=owner form=Chorus alt=0 id=\d+ engine=(\d+) '){
+            $at=[int]([long]$Matches[1]-$Clock)
+            if(!$Casts.ContainsKey($at-1)){throw "Orphan Chorus launch f=$at"}
+            $launched.Enqueue($at)
+            continue
+        }
+        if($events[$i] -cnotmatch 'REEL ownerRay '){continue}
+        if($events[$i] -cnotmatch 'REEL ownerRay f=(\d+) engine=(\d+)\s*$'){throw 'Invalid Chorus owner marker'}
+        $f=[int]$Matches[1]
+        if([long]$Matches[2] -ne $Clock+$f -or $i+2 -ge $events.Count -or
+           $events[$i+1] -cnotmatch "PULSE_SEND style=3 alt=$alt distance=($n) contact=([01]) dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){throw "Unexpected Chorus effect f=$f"}
+        $distance=$Matches[1]; $hit=$Matches[2]; $path=$Matches[3]
+        if($events[$i+2] -cnotmatch "PULSE_RECV action=chorus type=$type style=3 alt=$alt distance=$([regex]::Escape($distance)) contact=$hit reduced=0 xyz=$([regex]::Escape($path)) posed=1\s*$"){
+            throw "Mismatched Chorus effect f=$f"
+        }
+        $ray=[double[]]($path -split ',')
+        $sq=0.
+        for($j=0;$j -lt 3;++$j){$sq+=[math]::Pow($ray[$j+3]-$ray[$j],2)}
+        if([math]::Abs([math]::Sqrt($sq)-[double]$distance) -gt .07){throw "Wrong Chorus effect length f=$f"}
+        ++$total
+        $contacts+=[int]$hit
+        if($Link){
+            if(!$Casts.ContainsKey($f) -or [double]$distance -gt 1150.1 -or [double]$distance -lt 1. -or
+               $i+3 -ge $events.Count -or $events[$i+3] -cnotmatch "REEL beam f=$f life=$Life segments=8 lengthMm=(\d+)\s*$" -or
+               [math]::Abs([int]$Matches[1]-10.*[double]$distance) -gt 1.01){throw "Unpaired Chorus link f=$f"}
+            $ends.Add($f,$ray[3..5])
+        }else{
+            if($f -lt $lastImpact -or !$Tips.ContainsKey($f) -or !$launched.Count -or $launched.Dequeue() -gt $f){
+                throw "No outstanding Chorus launch for impact f=$f"
+            }
+            $lastImpact=$f
+            # A contact without an ID can explain a missing departure only
+            # once every launched bolt has resolved. Older hits can overlap.
+            if($hit -eq '1' -and !$launched.Count){$impacts[$f]=$true}
+        }
+    }
+    # Contact signals include map geometry. They are not damage credits.
+    $exits=@($Lines -cmatch 'EXIT mesh view=owner ')
+    $barrels=@($Lines -cmatch 'REEL barrel ')
+    $travel=@($Lines -cmatch 'REEL chorusBolt ')
+    $links=@($Lines -cmatch 'REEL chorusLink ')
+    $maxGap=0.
+    if($Link){
+        if($ends.Count -ne $Casts.Count -or $exits.Count -or $barrels.Count -or $travel.Count -or
+           @($Lines -cmatch 'REEL beam ').Count -ne $Casts.Count){throw 'Missing link or stray Chorus bolt'}
+        # Reconstruct the eight core spans in spatial, not pool order.
+        $byFrame=@{}
+        foreach($row in $links){
+            if($row -cnotmatch "REEL chorusLink f=(\d+) engine=(\d+) id=(\d+) gapCm=($n) gapPx=($n) from=($v) to=($v)\s*$"){throw 'Malformed Chorus span'}
+            $f=[int]$Matches[1]
+            if(!$Casts.ContainsKey($f) -or [long]$Matches[2] -ne $Clock+$f){throw "Stale Chorus span f=$f"}
+            if(!$byFrame.ContainsKey($f)){$byFrame[$f]=@{}}
+            $byFrame[$f].Add($Matches[3],@{cm=[double]$Matches[4];px=[double]$Matches[5];a=[double[]]($Matches[6] -split ',');b=[double[]]($Matches[7] -split ',')})
+        }
+        foreach($f in $Casts.Keys){
+            $cursor=$Tips[$f]
+            $pool=$byFrame[$f]
+            for($seg=0;$seg -lt 8;++$seg){
+                $id=$null
+                foreach($key in $pool.Keys){
+                    $span=$pool[$key]
+                    $sq=0.
+                    for($j=0;$j -lt 3;++$j){$sq+=[math]::Pow($span.a[$j]-$cursor[$j],2)}
+                    if($sq -lt .0004){$id=$key;break}
+                }
+                if(!$id -or (!$seg -and ($span.cm -gt .4 -or $span.px -gt 4))){throw "Broken Chorus link f=$f segment=$seg"}
+                if(!$seg){$maxGap=[math]::Max($maxGap,$span.px)}
+                $cursor=$span.b
+                $pool.Remove($id)
+                for($j=0;$j -lt 3;++$j){
+                    $direct=$Tips[$f][$j]+($ends[$f][$j]-$Tips[$f][$j])*($seg+1)/8.
+                    # Authored 9.5 cm transverse jitter on two axes, zero at impact.
+                    if([math]::Abs($cursor[$j]-$direct) -gt .02+13.44*[math]::Sin([math]::PI*($seg+1)/8.)){
+                        throw "Off-path Chorus link f=$f segment=$seg"
+                    }
+                }
+            }
+            if($pool.Count){throw "Disconnected Chorus span f=$f"}
+        }
+        return "linkSegments=$($Casts.Count*8) contacts=$contacts maxLinkGapPx=$maxGap"
+    }
+    if($links.Count -or $launched.Count -or ($Lines -cmatch 'REEL beam ') -or $exits.Count -ne $Casts.Count -or $barrels.Count -ne $Casts.Count -or
+       $total -ne $Casts.Count -or !$contacts){throw 'Incomplete Chorus launch or impact evidence'}
+    $tracked=@{}
+    foreach($row in $travel){
+        if($row -cnotmatch "REEL chorusBolt f=(\d+) engine=(\d+) id=(\d+) age=([1-3]) travel=($n) forward=($n)\s*$"){throw 'Invalid Chorus flight'}
+        $f=[int]$Matches[1]; $age=[int]$Matches[4]
+        $at=$f-$age
+        if([long]$Matches[2] -ne $Clock+$f -or !$Casts.ContainsKey($at-1) -or
+           [double]$Matches[5] -gt 60*$age -or [double]$Matches[6] -lt 20*$age -or
+           [double]$Matches[6] -gt [double]$Matches[5]+.001){throw "Bad Chorus flight f=$f"}
+        $tracked.Add("$at/$age",@{id=$Matches[3];travel=[double]$Matches[5]})
+    }
+    $minimum=1.e6
+    $full=0
+    foreach($shot in $Casts.Keys){
+        $f=$shot+1; $i=$Casts[$shot]
+        if($exits[$i] -cnotmatch "EXIT mesh view=owner form=Chorus alt=0 id=(\d+) engine=$($Clock+$f) visible=1 scale=($n) depth=($n) gap=($n)\s*$" -or
+           [double]$Matches[2] -le .001 -or [double]$Matches[3] -le 10 -or [double]$Matches[4] -gt .4){throw "Missing Chorus launch f=$f"}
+        $id=$Matches[1]
+        if($barrels[$i] -cnotmatch "REEL barrel f=$f mesh=SM_Chorus158 id=$id gapCm=($n) gapPx=($n) depth=($n) focal=($n) scale=($n) engine=$($Clock+$f) socket=1\s*$" -or
+           [double]$Matches[1] -gt .4 -or [double]$Matches[2] -gt 4 -or [double]$Matches[3] -le 10){throw "Detached Chorus bolt f=$f"}
+        $minimum=[math]::Min($minimum,22.*[double]$Matches[4]*[double]$Matches[5]/[double]$Matches[3])
+        $maxGap=[math]::Max($maxGap,[double]$Matches[2])
+        $last=0.
+        for($age=1;$age -le 3;++$age){
+            $point=$tracked["$f/$age"]
+            if(!$point -and $impacts.ContainsKey($f+$age)){
+                for($later=$age+1;$later -le 3;++$later){
+                    if($tracked.ContainsKey("$f/$later")){throw "Chorus flight resumed after impact f=$f age=$later"}
+                }
+                break
+            }
+            if(!$point -or $point.id -ne $id -or $point.travel -le $last){throw "Missing Chorus departure f=$f age=$age"}
+            $last=$point.travel
+            if($age -eq 3){++$full}
+        }
+    }
+    if($minimum -lt 6 -or !$full){throw 'No sustained visible Chorus bolt flight'}
+    "exits=$($exits.Count) threeTickFlights=$full contacts=$contacts minBoltEstimatePx=$minimum maxExitGapPx=$maxGap"
+}
+
+function Measure-ChorusSurface([string]$Log,[int]$Life,[bool]$Link){
+    $lines=Get-Content -LiteralPath $Log
+    $poses=@($lines -cmatch 'REEL chorusView ')
+    $shots=@($lines -cmatch 'REEL shot ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'CHORUS_GRIP_STUDY ')
+    $counts=Get-RecordedGrip $Log
+    $start=if($Link){45}else{60}
+    $end=if($Link){189}else{200}
+    $interval=if($Link){3.9}else{6.6}
+    $expected=[int][math]::Ceiling(($end-$start)/$interval)
+    if($poses.Count -ne 270 -or $grips.Count -ne 270 -or $shots.Count -ne $expected -or
+       $summary.Count -ne 1 -or $summary[0] -cnotmatch 'CHORUS_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
+       ($lines -cmatch 'REEL refill |REEL barrel unavailable')){throw 'Incomplete Chorus poses, shots or grips'}
+    $casts=@{}
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    for($i=0;$i -lt $shots.Count;++$i){
+        if($shots[$i] -cnotmatch "REEL shot f=(\d+) key=4 slot=3 display=3 life=$Life held=1 heavy=$([int]$Link) valid=1\s*$"){throw 'Invalid Chorus shot'}
+        $f=[int]$Matches[1]
+        if((!$i -and $f -ne $start) -or $f -ge $end -or [math]::Abs($f-$start-$interval*$i) -gt 1.01){throw "Chorus cadence f=$f"}
+        $casts.Add($f,$i)
+    }
+    $pose="REEL chorusView f=(\d+) engine=(\d+) life=$Life round=(\d+) lmb=([01]) rmb=([01]) ammo=(\d+) cooldown=($n) shell=$maps wheel=$maps angle=($n) upper=($v) lower=($v) tip=($v) depth=($n) x=($n) y=($n) clear=($n) flash=($n) gapCm=($n) gapPx=($n)\s*$"
+    $tips=@{}
+    $turn=0.
+    $fired=0
+    $worst=$maxFlash=0.
+    $minFlash=$minClear=1.e6
+    for($f=30;$f -lt 300;++$f){
+        if($poses[$f-30] -cnotmatch $pose){throw "Missing Chorus body, collar maps or signals f=$f"}
+        if($f -eq 30){$clock=[long]$Matches[2]-30; $round=$Matches[3]}
+        $held=$f -ge $start -and $f -lt $end
+        $shot=$casts.ContainsKey($f)
+        if($shot){
+            ++$fired
+            $last=$f
+            $prior=$turn
+            # Mechanism.Fire uses remaining local cooldown, including cadence credit.
+            $period=[double]$Matches[7]
+            if($period*60 -gt $interval+.001 -or $period*60 -lt $interval-1.001){throw "Chorus cooldown f=$f"}
+            $minFlash=[math]::Min($minFlash,[double]$Matches[16])
+        }
+        $tips[$f]=[double[]]($Matches[11] -split ',')
+        $minClear=[math]::Min($minClear,[double]$Matches[15])
+        $maxFlash=[math]::Max($maxFlash,[double]$Matches[18])
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or $round -ne $Matches[3] -or
+           [int]$Matches[4] -ne [int]($held -and !$Link) -or [int]$Matches[5] -ne [int]($held -and $Link) -or
+           [int]$Matches[6] -ne 45-$fired -or [double]$Matches[12] -le 10 -or
+           [double]$Matches[13] -le 0 -or [double]$Matches[13] -ge 640 -or [math]::Abs([double]$Matches[14]) -ge 360 -or
+           $minClear -lt 20 -or $minFlash -lt 1 -or [double]$Matches[17] -gt .4 -or $maxFlash -gt 4 -or
+           ((!$fired -or $f-$last -gt 1) -and [double]$Matches[16] -ne 0)){throw "Invalid Chorus posture, flash or input f=$f"}
+        $level=0.
+        if($fired){
+            $dt=($f-$last+1)/60.
+            $age=[math]::Min(1.,$dt/(.95*$period))
+            $turn=$prior+90.*$age*(2.-$age)
+            $pulse=if($Link){(.16-$dt)/.05}else{(.10-$dt)/.08}
+            $level=2.7*[math]::Max(0.,[math]::Min(1.,$pulse))
+        }
+        $worst=[math]::Max($worst,[math]::Abs([math]::IEEERemainder($turn-[double]$Matches[8],360.)))
+        if($worst -gt .1){throw "Detached or mistimed Chorus collar f=$f expected=$turn actual=$($Matches[8])"}
+        foreach($bank in 0,1){
+            $signal=[double[]]($Matches[9+$bank] -split ',')
+            $power=.42
+            if($Link -or ($fired%2) -ne $bank){$power+=$level}
+            if([math]::Abs($signal[0]-.086*$power) -gt .001 -or [math]::Abs($signal[1]-$power) -gt .001 -or
+               [math]::Abs($signal[2]-.47*$power) -gt .001){throw "Wrong Chorus signal f=$f bank=$bank"}
+        }
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$($clock+$f) rotor=10584 right=$($counts.right.faces) left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[2] -le 0 -or [double]$Matches[3] -le 0 -or [double]$Matches[4] -le 0){throw "Obstructed Chorus hands f=$f"}
+    }
+    $paths=Measure-ChorusPaths $lines $casts $tips $clock $Link $Life
+    " turns=$fired linked=$([int]$Link) maxAngleError=$worst gripSamples=270 dumps=5 minClearPx=$minClear minFlashPx=$minFlash maxFlashGapPx=$maxFlash $paths"
+}
+
 function Measure-FluxSurface([string[]]$Lines,[int]$Life){
     # The contact callback in Assert-FocusedReel proves the watched HP loss.
     # Independently test the physical index, including accepted misses.
@@ -1238,17 +1453,18 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $wisp=$circuit -and $Key -eq 8
     $vault=$circuit -and $Key -eq 3
     $duet=$circuit -and $Key -eq 1
+    $chorus=$circuit -and $Key -eq 4
     $flux=$Playlist -eq 'ArenaDM' -and $Key -eq 4
     if($flux){$hands=1}
     if($circuit){
-        if((!$vault -and !$wisp -and !$duet) -or $Cycle){throw 'Expected Duet, Vault or Wisp for Circuit surface evidence'}
-        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}else{'SM_Vault158'}
+        if((!$vault -and !$wisp -and !$duet -and !$chorus) -or $Cycle){throw 'Expected Duet, Vault, Chorus or Wisp for Circuit surface evidence'}
+        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
     $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -1319,7 +1535,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     }
     if($next -ne $frames -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
     if($direct -ne ($samples*[int]($Arena -eq 'Spillway'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
-    if($circuit -and !$duet){
+    if($vault -or $wisp){
         # The hold verifier credits each input, ammo debit and pre-tick display.
         # Pair its next-tick read with the actual rendered meter and collar.
         $model=if($wisp){'wisp'}else{'vault'}
@@ -1376,6 +1592,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     }
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
+        elseif($chorus){Measure-ChorusSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
         elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
@@ -1576,6 +1793,7 @@ foreach($mode in $Modes){
     if($OwnerGripStudy){$argv+='-OwnerGripStudy'}
     if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
     if($duetSurface){$argv+='-ReelDuetSurface','-PulseProof'}
+    if($chorusSurface){$argv+='-ChorusGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}

@@ -70,6 +70,10 @@ struct FReel
         bool Right;
     };
     TArray<FLaunchSample> Launches;
+    TWeakObjectPtr<const USceneComponent> ChorusBolt;
+    int32 BoltFrame=INDEX_NONE;
+    uint32 BoltId=0;
+    FVector BoltStart=FVector::ZeroVector;
     FDelegateHandle LaunchTick;
     void CheckLaunches(UWorld* World,ELevelTick,float)
     {
@@ -107,6 +111,12 @@ struct FReel
                 return FVector2D(V.Y,-V.Z)*(Focal/FMath::Max(1.,V.X));
             };
             const double Depth=(Point-View.Location)|View.Rotation.Vector();
+            if(ChorusSurface() && Sample.Form==uint8(ArenaCatalog::EForm::Chorus)){
+                ChorusBolt=Sample.Visible;
+                BoltId=Core->GetUniqueID();
+                BoltFrame=CaptureFrame;
+                BoltStart=Point;
+            }
             UE_LOG(LogTemp,Display,TEXT("REEL barrel f=%d mesh=%s id=%u gapCm=%.4f gapPx=%.3f depth=%.3f focal=%.2f scale=%.6f engine=%llu socket=%d"),
                 CaptureFrame,*GetNameSafe(Body->GetStaticMesh()),Core->GetUniqueID(),FVector::Dist(Point,Tip),
                 (Project(Point)-Project(Tip)).Size(),Depth,Focal,Shell->GetComponentScale().X,uint64(GFrameCounter),int32(Authored));
@@ -264,6 +274,7 @@ struct FReel
 
     bool PairedHold() const { return AltHold && FocusKey==CircuitPlay::Duet+1; }
     bool DuetSurface() const { return Circuit && FocusKey==CircuitPlay::Duet+1 && !SurfaceArena.IsEmpty(); }
+    bool ChorusSurface() const { return Circuit && FocusKey==CircuitPlay::Chorus+1 && !SurfaceArena.IsEmpty(); }
     bool Walking=false,Collected=false;
     int32 PairSamples=0,LastPairPose=INDEX_NONE;
     FVector DropAt=FVector::ZeroVector;
@@ -435,6 +446,7 @@ struct FReel
            (RotaryHold() && !ReadDrum(Hero)) ||
            ((BioHold() || RocketHold()) && !LoadDisplay(Hero,Gear))){++Stray;return false;}
         BeforeAmmo=Gear.Charges(FocusKey-1);
+        if(ChorusSurface()) return Frame>=45 && Frame<189;
         if(PairedHold()){
             if(!ReadPair(Hero,Gear,PC)){
                 UE_LOG(LogTemp,Display,TEXT("REEL duetRejected f=%d walking=%d collected=%d sample=%d"),
@@ -542,7 +554,7 @@ struct FReel
             // Both loaded Wisp volleys have already issued Feedback. The
             // grenade's ordinary ServerPulse callback precedes Feedback.
             (SurfaceArena.IsEmpty() || (WispSurface()?(Accepted==2?Physical:Source->Cue==(Heavy?5:4)):
-                PairedHold()?Physical:
+                (PairedHold() || (ChorusSurface() && AltHold))?Physical:
                 VaultSurface()?Source->Cue==5:
                 PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
@@ -566,7 +578,7 @@ struct FReel
         }
         ++Accepted;
         if(!Valid) ++Stray;
-        if((OwnerOptics || DuetSurface()) && Valid) OwnerShot=CaptureFrame;
+        if((OwnerOptics || DuetSurface() || ChorusSurface()) && Valid) OwnerShot=CaptureFrame;
         UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
             CaptureFrame,FocusKey,Slot,Display,Gear?Gear->InventoryLife():0u,int32(Held),int32(Heavy),int32(Valid));
         if(Valid && Circuit){
@@ -754,7 +766,9 @@ struct FReel
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("FluxGripStudy")))) return false;
             if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface() &&
-               !(DuetSurface() && (Sustained!=AltHold))):!Sustained)) return false;
+               !((DuetSurface() || ChorusSurface()) && (Sustained!=AltHold))):!Sustained)) return false;
+            if(ChorusSurface() && (!FParse::Param(FCommandLine::Get(),TEXT("ChorusGripStudy")) ||
+               !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) || !State->Rules.IntervalsMS.IsEmpty())) return false;
             if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             const auto Rows=ArenaCatalog::Rows(Pack);
@@ -1202,9 +1216,9 @@ struct FReel
            Body.FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
            Body.IsCollisionEnabled() || Slide.IsCollisionEnabled() ||
            !Slide.GetRelativeScale3D().Equals(FVector::OneVector,.001) ||
-           !Slide.GetRelativeRotation().IsNearlyZero(.001)) return false;
+           (!ChorusSurface() && !Slide.GetRelativeRotation().IsNearlyZero(.001))) return false;
         const bool Duet=DuetSurface();
-        const FString Id=Duet?TEXT("Duet158"):RailCycle?TEXT("Glacier158"):TEXT("Pulse158");
+        const FString Id=ChorusSurface()?TEXT("Chorus158"):Duet?TEXT("Duet158"):RailCycle?TEXT("Glacier158"):TEXT("Pulse158");
         FString Shell,Moving;
         const int32 BodyWidth=ArenaReelTextures::Resident(Body,Id,&Shell);
         const int32 SlideWidth=ArenaReelTextures::Resident(Slide,Id,&Moving);
@@ -1265,6 +1279,57 @@ struct FReel
             Span=Bounds.GetSize().GetMax();
         }
         if(Cores!=1 || Edge==1.e6) return false;
+        if(ChorusSurface()){
+            // Both green faces feed the one fixed opening. Read the two
+            // live material instances, not the mechanism's intended side.
+            const int32 Upper=Body.GetMaterialIndex(TEXT("Ion"));
+            const int32 Lower=Body.GetMaterialIndex(TEXT("IonLower"));
+            auto* High=Upper==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Body.GetMaterial(Upper));
+            auto* Low=Lower==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Body.GetMaterial(Lower));
+            const auto* Gear=Hero.FindComponentByClass<UArenaGear>();
+            if(!High || !Low || Low==High || !Gear || BodyWidth<2048 || SlideWidth<2048 ||
+               Hero.FiringCollector(uint8(ArenaCatalog::EForm::Chorus))!=&Body ||
+               !Body.GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation().Equals(FVector(46.50,0.,-2.22),.01)) return false;
+            const FLinearColor A=High->K2_GetVectorParameterValue(TEXT("Signal"));
+            const FLinearColor B=Low->K2_GetVectorParameterValue(TEXT("Signal"));
+            const FVector Up=Slide.GetRelativeTransform().GetRotation().GetAxisZ();
+            const double Turn=FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z));
+            UE_LOG(LogTemp,Display,TEXT("REEL chorusView f=%d engine=%llu life=%u round=%d lmb=%d rmb=%d ammo=%d cooldown=%.7f shell=%s wheel=%s angle=%.5f upper=%.5f,%.5f,%.5f lower=%.5f,%.5f,%.5f tip=%.5f,%.5f,%.5f depth=%.4f x=%.3f y=%.3f clear=%.3f flash=%.3f gapCm=%.4f gapPx=%.4f"),
+                CaptureFrame,uint64(GFrameCounter),ArmedLife,SurfaceRound,int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),
+                int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),Gear->Charges(CircuitPlay::Chorus),Hero.NextPulse,
+                *Shell,*Moving,Turn,A.R,A.G,A.B,B.R,B.G,B.B,Tip.X,Tip.Y,Tip.Z,Local(Tip).X,Point.X,Point.Y,Edge,Span,Gap,Pixels);
+            if(!AltHold){
+                // Plasma has no puffs. Track the visible vanes rather than
+                // the hidden core, including departure after the lip sample.
+                if(const auto* Bolt=ChorusBolt.Get(); Bolt && CaptureFrame-BoltFrame<=3 &&
+                   Bolt->IsRegistered() && Bolt->IsVisible() && !Bolt->bHiddenInGame){
+                    const FVector Delta=Bolt->GetComponentLocation()-BoltStart;
+                    UE_LOG(LogTemp,Display,TEXT("REEL chorusBolt f=%d engine=%llu id=%u age=%d travel=%.4f forward=%.4f"),
+                        CaptureFrame,uint64(GFrameCounter),BoltId,CaptureFrame-BoltFrame,Delta.Size(),Delta|Bolt->GetForwardVector());
+                }
+                return true;
+            }
+            if(OwnerShot<0 || CaptureFrame-OwnerShot>1) return true;
+            // Recover both endpoints of every full-intensity core from its
+            // actual registered sphere. The receipt joins a contiguous chain
+            // back to this frame's posed bore and the owner's resolved hit.
+            const auto Color=FMath::Lerp(FLinearColor(.08f,1.f,.36f),FLinearColor::White,.65f);
+            for(const auto* Part:TInlineComponentArray<UStaticMeshComponent*>(&State)){
+                if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame || Part->IsCollisionEnabled() ||
+                   Part->GetStaticMesh()!=State.Sphere.Get()) continue;
+                const auto Size=Part->GetComponentScale()*100.;
+                auto* Paint=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+                if(!Paint || Size.X<=0. || Size.Y<2.8 || Size.Y>3.201 || FMath::Abs(Size.Y-Size.Z)>.001 ||
+                   !Paint->K2_GetVectorParameterValue(TEXT("Tint")).Equals(Color,.001f) ||
+                   Paint->K2_GetScalarParameterValue(TEXT("Glow"))<8.f) continue;
+                const FVector Half=Part->GetForwardVector()*(Size.X*.5);
+                const FVector Begin=Part->GetComponentLocation()-Half,End=Part->GetComponentLocation()+Half;
+                UE_LOG(LogTemp,Display,TEXT("REEL chorusLink f=%d engine=%llu id=%u gapCm=%.5f gapPx=%.5f from=%.5f,%.5f,%.5f to=%.5f,%.5f,%.5f"),
+                    CaptureFrame,uint64(GFrameCounter),Part->GetUniqueID(),FVector::Distance(Begin,Tip),(Point-Project(Begin)).Size(),
+                    Begin.X,Begin.Y,Begin.Z,End.X,End.Y,End.Z);
+            }
+            return true;
+        }
         if(Duet){
             // Owner view at the end of the tick. The paired mount reflects
             // its stock, but the actor's matching hand must stay unmirrored.
@@ -1468,7 +1533,7 @@ struct FReel
                 if(CaptureFrame>=32 && ArmWidth<2048) return Stop(TEXT("Missing or undersized character arm maps"));
                 ++Sleeves;
             }
-            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || FluxSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || FluxSurface() || ChorusSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
@@ -1477,10 +1542,10 @@ struct FReel
                 if(Duet && Stock->GetAttachParent()) Slides[int32(Stock->GetAttachParent()->GetRelativeLocation().Y<0.)]=Stock;
                 Stroke=Stock->GetRelativeLocation();
                 if(OwnerOptics || FluxSurface()) Drum=Stock;
-                if(Vortex || VaultSurface() || WispSurface()){
+                if(Vortex || VaultSurface() || WispSurface() || ChorusSurface()){
                     Drum=Stock;
                     const auto& Pose=Stock->GetRelativeTransform();
-                    const FVector Pivot(0,0,Vortex?-4.8:WispSurface()?-.59:-1.62);
+                    const FVector Pivot(0,0,ChorusSurface()?-2.22:Vortex?-4.8:WispSurface()?-.59:-1.62);
                     const FVector Up=Pose.GetRotation().GetAxisZ();
                     Collar=FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z));
                     if(!Pose.IsValid() || !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
@@ -1528,6 +1593,14 @@ struct FReel
                 }
                 Params.AddIgnoredComponent(Blocker);
             }
+        }
+        if(ChorusSurface() && CaptureFrame>=30){
+            if(Item.Form!=ArenaCatalog::EForm::Chorus || Gear->ConfirmedSlot()!=CircuitPlay::Chorus ||
+               Gear->DisplaySlot()!=CircuitPlay::Chorus || Hero->HasteTime>0.f || !Body || !Drum ||
+               Collectors!=1 || Actions!=1 || Hands!=2 || !SampleOptics(*State,*Hero,*PC,*Body,*Drum))
+                return Stop(TEXT("invalid Chorus owner optics"));
+            if(!ArenaVortexGripProof::MeasureChorus(*Hero,*Body,*Drum,CaptureFrame,PC->PlayerCameraManager->GetCameraCacheView()))
+                return Stop(TEXT("invalid Chorus grip geometry"));
         }
         if(FluxSurface() && CaptureFrame>=30){
             if(Item.Form!=ArenaCatalog::EForm::Flux || Gear->ConfirmedSlot()!=FluxKey-1 || Gear->DisplaySlot()!=FluxKey-1 ||
@@ -1905,10 +1978,10 @@ struct FReel
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
         // The charge proof owns both button edges and checks its display through frame 299.
         const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() ||
-            DuetSurface() || (Frame>=60 && Frame<200);
+            DuetSurface() || (ChorusSurface() && AltHold) || (Frame>=60 && Frame<200);
         // Isolate the starter's sustained input from interruptions caused by
         // the camera director losing a target or following an elimination.
-        if(OwnerOptics && !RailCycle) Fire=true;
+        if((OwnerOptics && !RailCycle) || ChorusSurface()) Fire=true;
         if(FluxSurface()){
             // Close the real spawn gap using ordinary forward input. The
             // camera tracks the live target and stays put during recovery.
@@ -2014,7 +2087,7 @@ void ObserveKnifePulse(const ACharacter* Source)
 {
     // PresentPulse invokes this immediately before the authoritative
     // PULSE_SEND and the local draw. Exclude bot shots in the same tick.
-    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface() || ActiveReel->FluxSurface()) &&
+    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface() || ActiveReel->FluxSurface() || ActiveReel->ChorusSurface()) &&
        !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
        Source==ActiveReel->FocusOwner.Get())
         UE_LOG(LogTemp,Display,TEXT("REEL ownerRay f=%d engine=%llu"),ActiveReel->CaptureFrame,uint64(GFrameCounter));
@@ -2095,7 +2168,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     if(FParse::Param(Args,TEXT("ReelKnife")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
     else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) || FParse::Param(Args,TEXT("ReelDuetSurface")) ||
-            FParse::Param(Args,TEXT("FluxGripStudy")) ||
+            FParse::Param(Args,TEXT("FluxGripStudy")) || FParse::Param(Args,TEXT("ChorusGripStudy")) ||
             (FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold"))))
         Reel.KnifeTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::SurfacePost);
     else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))

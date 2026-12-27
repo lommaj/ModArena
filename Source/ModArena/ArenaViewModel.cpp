@@ -345,9 +345,11 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Tilt={-3.4,-6.-4.9*Wide,13.};
             break;
         case EForm::Chorus:
-            Out.Support={28.35,-.745,-15.397};
-            Out.Offset={7.,.9+4.4*Wide,-1.35+1.5*Wide};
-            Out.Tilt={-1.8,-14.5,1.};
+            Out.Support={23.98,1.764,-12.28};
+            // Tuck the rear shell inside 4:3 and compensate at the two
+            // emitter faces. Preserve the 16:9 and ultrawide framing.
+            Out.Offset={8.5-1.5*Wide,-1.75+7.05*Wide,-2.675+2.825*Wide};
+            Out.Tilt={-.3-1.5*Wide,-11.5-3.*Wide,3.5-2.5*Wide};
             break;
         case EForm::Needle:       Out.Support={28.,-1.8,-3.2}; break;
         case EForm::Nexus:        Out.Support={25.,-2.0,-3.6}; break;
@@ -1910,6 +1912,7 @@ struct FArenaViewModel
         Inputs.bDuetLeft=bDuetLeft && !RightBinding.Mirrored;
         Inputs.bPulse=bAlignToWeapon && Form==ArenaCatalog::EForm::Pulse;
         Inputs.bFlux=bAlignToWeapon && Form==ArenaCatalog::EForm::Flux;
+        Inputs.bChorus=bAlignToWeapon && Form==ArenaCatalog::EForm::Chorus;
         Inputs.bGlacier=bAlignToWeapon && Form==ArenaCatalog::EForm::Beam;
         Inputs.bVortex=bAlignToWeapon && Form==ArenaCatalog::EForm::Vortex;
         Inputs.bVeil=bAlignToWeapon && Form==ArenaCatalog::EForm::Veil;
@@ -1942,7 +1945,7 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        const bool Fitted=Inputs.bVortex || Inputs.bPulse || Inputs.bGlacier || Inputs.bFlux;
+        const bool Fitted=Inputs.bVortex || Inputs.bPulse || Inputs.bGlacier || Inputs.bFlux || Inputs.bChorus;
         const auto FitForm=Fitted?Form:ArenaView::EForm::Count;
         if(Inputs.bKnot || Inputs.bWrench || Inputs.bVault || Fitted || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp || Form==ArenaCatalog::EForm::Weaver ||
@@ -2048,7 +2051,8 @@ struct FArenaViewModel
         const float Overhand=Sidearm?float(FMath::SmoothStep(.643,.698,Phase)-FMath::SmoothStep(.909,.944,Phase)):0.f;
         // The forward post already fills the closed glove at rest. Limit
         // the extra finger curl under load without damping weapon recoil.
-        const double Braced=(Form==EForm::Beam || Form==EForm::Pulse)?.15*Handling.Pressure:Handling.Pressure;
+        const double Braced=Form==EForm::Chorus?.08*Handling.Pressure:
+            (Form==EForm::Beam || Form==EForm::Pulse)?.15*Handling.Pressure:Handling.Pressure;
         const float CurPressure=float(Braced)*(1.f-Overhand)*(Form==EForm::Vortex?.08f:1.f);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
@@ -2112,8 +2116,10 @@ struct FArenaViewModel
             BaseWrist={34.-1.2*Braced,22.,-96.+2.4*Braced};
             break;
         case EForm::Chorus: case EForm::Minigun:
+            // The fixed Chorus ribs leave only a small amount of squeeze
+            // during recovery. Keep full recoil on the weapon itself.
             PalmRef={0.,0.,-12.6};
-            BaseWrist={-17.24-1.4*Handling.Pressure,18.65,-77.2+2.4*Handling.Pressure};
+            BaseWrist={-17.24-1.4*Braced,18.65,-77.2+2.4*Braced};
             break;
         case EForm::Needle: case EForm::Nexus:
         case EForm::Pulse: case EForm::Tide:
@@ -2157,6 +2163,10 @@ struct FArenaViewModel
                    FQuat(FVector::RightVector,FMath::DegreesToRadians(Y))*
                    FQuat(FVector::ForwardVector,FMath::DegreesToRadians(X));
         };
+        if(bSupportIsLeft && Form==EForm::Chorus){
+            // Cradle the rubber pad across the palm below the rotating collar.
+            Wrist=SeatRotation(.584,-.509,37.017)*Wrist;
+        }
         if(bSupportIsLeft && (Form==EForm::Pulse || Form==EForm::Beam)){
             // Cup the underside without pushing the palm through the forend.
             const bool Carbine=Form==EForm::Pulse;
