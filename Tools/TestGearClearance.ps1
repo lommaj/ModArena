@@ -10,7 +10,7 @@ param(
     [ValidateRange(30,1200)][int]$WallSeconds=180,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
-    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator')][string[]]$Items,
+    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor')][string[]]$Items,
     [switch]$Motion,
     [switch]$LegacyPulse
 )
@@ -20,9 +20,9 @@ if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun f
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator'
+$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor'
 $pulseMesh=if($LegacyPulse){'Pulse'}else{'Pulse158'}
-$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';Wisp='Wisp158';Duet='Duet158';Minigun='Minigun158';ImpactHammer='ImpactHammer158';Translocator='Translocator158'}
+$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';Wisp='Wisp158';Duet='Duet158';Minigun='Minigun158';ImpactHammer='ImpactHammer158';Translocator='Translocator158';Anchor='Anchor158'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
@@ -130,7 +130,10 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         }
     }
     $seen=@{}
+    $lastSample=0
     foreach($sample in $samples){
+        $interval=$text.Substring($lastSample,$sample.Index-$lastSample)
+        $lastSample=$sample.Index
         $g=$sample.Groups
         $row=[pscustomobject]@{
             Map=$Map; Site=$g[1].Value; Width=[int]$g[2].Value; Fov=[int]$g[3].Value
@@ -150,6 +153,22 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
             }
             Add-Member -InputObject $row -NotePropertyMembers @{Item=$name; Slot=$slot}
             if($Motion){
+                if($name -ceq 'Anchor'){
+                    # Both skinned cuffs must clear the bottom in all three
+                    # visible phases. The fourth phase is the clean backdrop.
+                    $hems=[regex]::Matches($interval,'GRIP_HEM item=ANCHOR [^\r\n]*')
+                    if($hems.Count -ne 6){throw "Missing Anchor sleeve evidence for $key in $Log"}
+                    for($phase=0;$phase -lt 6;$phase+=2){
+                        $sides=@{}
+                        foreach($hem in $hems[$phase..($phase+1)]){
+                            if($hem.Value -cnotmatch "^GRIP_HEM item=ANCHOR side=(right|left) size=${Width}x540 vertices=(\d+) bottomPx=(\d+\.\d+)$" -or
+                               [int]$Matches[2] -lt 24 -or [double]$Matches[3] -lt 2. -or $sides[$Matches[1]]){
+                                throw "Invalid Anchor sleeve evidence for $key in $Log"
+                            }
+                            $sides[$Matches[1]]=$true
+                        }
+                    }
+                }
                 $activity=$g[15].Value
                 $shift=[double]$g[16].Value
                 $moved=[int]$g[17].Value

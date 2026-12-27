@@ -1913,6 +1913,7 @@ struct FArenaViewModel
         Inputs.bDuetLeft=bDuetLeft && !RightBinding.Mirrored;
         Inputs.bPulse=bAlignToWeapon && Form==ArenaCatalog::EForm::Pulse;
         Inputs.bFlux=bAlignToWeapon && Form==ArenaCatalog::EForm::Flux;
+        Inputs.bAnchor=bAlignToWeapon && Form==ArenaCatalog::EForm::Anchor;
         Inputs.bTranslocator=bAlignToWeapon && Form==ArenaCatalog::EForm::Translocator;
         Inputs.bHammer=bAlignToWeapon && Form==ArenaCatalog::EForm::ImpactHammer;
         Inputs.bMinigun=bAlignToWeapon && Form==ArenaCatalog::EForm::Minigun;
@@ -3234,6 +3235,10 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             const bool ReadyCue=NextPulse<=0.f;
             if(Model.Mechanism.MeterSize && Model.Form!=EForm::Surge)
                 Model.Mechanism.SyncMeter(ReadyCue?Model.Mechanism.MeterSize:0);
+            // In the clearance rig there is no Relay inventory. Sample the
+            // endpoints of the shield display without exposing a remote cooldown.
+            if(Model.Form==EForm::Anchor)
+                Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*(ReadyCue?2.45f:.36f));
             if(Model.Form==EForm::Chorus){
                 // Sample the production link onset, including reduced light.
                 // A copy keeps shot order and the real collar clock intact.

@@ -532,7 +532,9 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         SetDelta(7, FVector::UpVector, -21.1f);
         SetDelta(9, FVector::UpVector, -15.2f);
         SetDelta(10, FVector::UpVector, -24.25f);
-        SetDelta(12, FVector::UpVector, -26.2f);
+        // Ease the little finger around the tapered heel through the Anchor squeeze.
+        SetDelta(11, FVector::UpVector, Inputs.bAnchor ? 1.75f : 0.f);
+        SetDelta(12, FVector::UpVector, Inputs.bAnchor ? -25.f : -26.2f);
         SetDelta(13, FVector::UpVector, -36.5f);
     }
     if (Inputs.bVeil)
@@ -911,6 +913,16 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, bSlide ? 30.f : 10.f, -11.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, bSlide ? 18.f : SeatBend, 22.f));
     SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, bSlide ? 14.f : 8.f, 10.f));
+    // Relay also uses the base pose to hold a primed grenade.
+    const bool bAnchorPad=Form==EForm::Anchor && bLeftHand && !Glove->ComponentHasTag(TEXT("ArenaPrimeHand"));
+    if (bAnchorPad)
+    {
+        // Wrap the two short fingers under the support pad.
+        SetDelta(9,FVector::UpVector,2.5f);
+        SetDelta(10,FVector::UpVector,2.f);
+        SetDelta(12,FVector::UpVector,5.2f);
+        SetDelta(13,FVector::UpVector,4.f);
+    }
     if (Form == EForm::Minigun && bLeftHand)
     {
         SetDelta(14, FVector::ForwardVector, 25.39f);
@@ -944,6 +956,22 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
         if (!BoneDeltaCS[B].IsIdentity())
         {
             PosedCS[B].SetRotation((BoneDeltaCS[B] * PosedCS[B].GetRotation()).GetNormalized());
+        }
+    }
+
+    if (bAnchorPad && Cache.bValid[14] && Cache.bValid[15] && Cache.bValid[16])
+    {
+        // Sweep the whole posed thumb along the guard. Applying the turn
+        // at the base before the two component-space bends twists the tip inward.
+        const FQuat Wrist=FRotator(-3.15,-15.,-10.).Quaternion().Inverse()*FRotator(.342,71.841,-61.859).Quaternion();
+        const FQuat Wrap=FQuat(FVector::ForwardVector,FMath::DegreesToRadians(-4.))*
+            FQuat(FVector::RightVector,FMath::DegreesToRadians(23.));
+        const FQuat Delta=Wrist.Inverse()*Wrap*Wrist;
+        const FVector Pivot=PosedCS[Cache.SkeletonIndices[14]].GetLocation();
+        for(int32 I=14;I<=16;++I){
+            auto& Bone=PosedCS[Cache.SkeletonIndices[I]];
+            Bone.SetLocation(Pivot+Delta.RotateVector(Bone.GetLocation()-Pivot));
+            Bone.SetRotation((Delta*Bone.GetRotation()).GetNormalized());
         }
     }
 

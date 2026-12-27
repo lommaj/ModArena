@@ -984,6 +984,11 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
             Shape->SetStaticMesh(Match->Sphere);
             ArenaProjectileArt::Dress(Shape,Match,RoleIndex,false,false,Heavy,false,true);
             Orb.Visual=Shape;
+            // An input can arrive after the flight tick. Seat the visible
+            // rocket at the launch port now without advancing the solver.
+            if(RoleIndex==Relay::Anchor && !Sentry)
+                ArenaProjectileArt::Update(Shape,Match,Orb.At,Orb.Velocity,RoleIndex,false,false,
+                    Orb.TrailTimer,0.f,Heavy,false,true,FVector::UpVector,&Orb.Exit);
         }
     }
     // Derive presentation from the actual launch offset after allocation.

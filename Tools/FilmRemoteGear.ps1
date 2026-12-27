@@ -1,9 +1,9 @@
 #requires -Version 7.4
 # A second local client films its replicated copy of the listen host.
-# Hammer stages the guest for contact. Translocator aims at open floor.
+# Anchor stages opposing Soldiers in Sunlock. Hammer stages the guest for contact. Translocator aims at open floor.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN','HAMMER','TRANSLOCATOR')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN','HAMMER','TRANSLOCATOR','ANCHOR')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -24,9 +24,10 @@ $chorus=$Mode -eq 'CHORUS'
 $minigun=$Mode -eq 'MINIGUN'
 $hammer=$Mode -eq 'HAMMER'
 $translocator=$Mode -eq 'TRANSLOCATOR'
+$anchor=$Mode -eq 'ANCHOR'
 $circuit=$vault -or $wisp -or $chorus -or $minigun -or $hammer -or $translocator
 $vortex=$Mode -eq 'VORTEX'
-$launcher=($circuit -and !$minigun -and !$hammer -and !$translocator) -or $vortex
+$launcher=($circuit -and !$minigun -and !$hammer -and !$translocator) -or $vortex -or $anchor
 if($Moving -and ($launcher -or $duet -or $minigun -or $hammer -or $translocator)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
 $movement=if($Moving){'-moving'}else{''}
 $setting=if($Reduced){'low'}else{'full'}
@@ -45,7 +46,7 @@ if(!$CheckOnly){
         foreach($role in 'host','observer'){
             $url="127.0.0.1:$Port"
             if($role -eq 'host'){
-                $rules=if($circuit -or $duet){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
+                $rules=if($anchor){'RelayMode?Arena=Sunlock?Mode=CTF'}elseif($circuit -or $duet){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
                 $url="/Engine/Maps/Entry?game=/Script/ModArena.$rules"+"?Profile=Foundry?Front=Match?BotSlots=0?Practice=0?Target=10?Switches=0?TimeLimit=600?listen"
             }
             $local=(New-Item -ItemType Directory -Path "$dir\$role").FullName
@@ -61,6 +62,7 @@ if(!$CheckOnly){
                 '-DisablePlugins=ModelContextProtocol','-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False','-RenderOffscreen','-d3d12','-windowed','-ForceRes','-ResX=1280','-ResY=720',
                 '-NoVSync','-ExecCmds=t.MaxFPS 60','-PulseProof','-ActionAudioProof','-RemoteReel',"-RemoteDir=$dir",
                 "-UserDir=$local","-AbsLog=$dir\$role.log")
+            if($anchor){$opts+='-RemoteAnchor'}
             if($duet){$opts+='-RemoteDuet'}
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
@@ -108,11 +110,11 @@ $client=Get-Content -LiteralPath "$dir/observer.log" -Raw
 if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent -ne ($server -match 'REMOTE strafe ')){
     throw 'Moving/stationary evidence mismatch'
 }
-$want=if($minigun){16}elseif($chorus){12}elseif($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
+$want=if($minigun){16}elseif($chorus){12}elseif($duet){4}elseif($circuit -or $anchor){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
 $expected=if($Reduced -and !$duet -and !$chorus){0}else{$want}
-$mesh=@{TRANSLOCATOR='SM_Translocator158';HAMMER='SM_ImpactHammer158';MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
-$action=@{TRANSLOCATOR='translocator';HAMMER='impacthammer';MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
-$playlist=if($launcher -or $duet -or $minigun -or $hammer -or $translocator){'DM'}else{$Mode}
+$mesh=@{ANCHOR='SM_Anchor158';TRANSLOCATOR='SM_Translocator158';HAMMER='SM_ImpactHammer158';MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{ANCHOR='anchor';TRANSLOCATOR='translocator';HAMMER='impacthammer';MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$playlist=if($anchor){'CTF'}elseif($launcher -or $duet -or $minigun -or $hammer -or $translocator){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
 $maxFrames=if($duet){360}elseif($launcher -or $minigun -or $hammer -or $translocator){480}else{120}
@@ -141,14 +143,14 @@ if($chorus){
         throw "Unexpected Chorus links ($($sent.Count) sent, $($received.Count) received)"
     }
 }
-if($accepted.Count -ne $want -or (!$launcher -and ($sent.Count -ne $want -or $received.Count -ne $want)) -or $cues.Count -ne $want){
+if($accepted.Count -ne $want -or ((!$launcher -or $anchor) -and ($sent.Count -ne $want -or $received.Count -ne $want)) -or $cues.Count -ne $want){
     throw "Shot counts (confirmed, sent, received, cues): $($accepted.Count), $($sent.Count), $($received.Count), $($cues.Count)"
 }
 function Get-PeerDistance([double[]]$A,[double[]]$B){
     if($A.Count -ne 3 -or $B.Count -ne 3){throw 'Bad vector'}
     [math]::Sqrt([math]::Pow($A[0]-$B[0],2)+[math]::Pow($A[1]-$B[1],2)+[math]::Pow($A[2]-$B[2],2))
 }
-for($i=0;(!$launcher -or $chorus) -and $i -lt $sent.Count;++$i){
+for($i=0;(!$launcher -or $chorus -or $anchor) -and $i -lt $sent.Count;++$i){
     $a=$sent[$i].Groups
     $b=$received[$i].Groups
     $from=$a[2].Value.Split(',')
@@ -381,7 +383,7 @@ if($launcher){
         if($chorus -and [math]::Abs([double]$pose.t-[double]$onsets[$i+1].t) -gt .055){throw "Chorus bank and bolt out of sync at $i"}
         $at=[double[]]$proxy[4].Value.Split(',')
         $rendered=Get-PeerDistance $at $pose.tip.Split(',')
-        $alt=($wisp -and $i -ge 6) -or ($vault -and $i -eq 1)
+        $alt=($wisp -and $i -ge 6) -or (($vault -or $anchor) -and $i -eq 1)
         if([int]$proxy[3].Value -ne [int]$alt -or [math]::Abs([double]$proxy[5].Value-.10) -gt .001 -or
            [math]::Abs([double]$proxy[6].Value-$rendered) -gt .001 -or $rendered -gt 4.){
             throw "Incorrect first visible proxy at launch $i, gap $rendered cm"
@@ -409,7 +411,7 @@ if($launcher){
         Write-Host "$Mode observer frame $($pose.f) first visible gap $rendered cm"
         $gap=[math]::Max($gap,$rendered)
     }
-    $prefix=if($chorus){'EXIT mesh view=world form=Chorus'}elseif($wisp){'WISP mesh view=world'}elseif($vault){'EXIT mesh view=world form=Vault'}else{'EXIT mesh view=world form=Vortex'}
+    $prefix=if($anchor){'EXIT mesh view=world form=Anchor'}elseif($chorus){'EXIT mesh view=world form=Chorus'}elseif($wisp){'WISP mesh view=world'}elseif($vault){'EXIT mesh view=world form=Vault'}else{'EXIT mesh view=world form=Vortex'}
     if($chorus -and [regex]::Matches($client,[regex]::Escape($prefix)).Count -ne $flights){
         throw 'Expected exactly one Chorus exit for each visible bolt'
     }
@@ -457,7 +459,7 @@ if($launcher){
     if($gap -gt .5){throw "Remote Pulse missed the animated lip by $gap cm"}
 }
 $flashes=0
-if($Mode -eq 'DM' -or ($circuit -and !$hammer -and !$translocator)){
+if($Mode -eq 'DM' -or $anchor -or ($circuit -and !$hammer -and !$translocator)){
     $cards=[regex]::Matches($client,'REMOTE flash f=(\d+) visible=(\d) radial=([.\d]+) near=([.\d-]+) far=([.\d-]+)')
     if($cards.Count -ne $count){throw 'Incomplete flash visibility record'}
     $show=$false
@@ -468,6 +470,7 @@ if($Mode -eq 'DM' -or ($circuit -and !$hammer -and !$translocator)){
         $near=[double]$v[4].Value
         $far=[double]$v[5].Value
         $bad=if($minigun){[Math]::Abs($near+.46875) -gt .01 -or [Math]::Abs($far-6.225) -gt .01}
+             elseif($anchor){[Math]::Abs($near+1.02) -gt .01 -or [Math]::Abs($far-10.635) -gt .01}
              elseif($wisp){[Math]::Abs($near+1.125) -gt .01 -or [Math]::Abs($far-11.475) -gt .01}
              else{[Math]::Abs($near) -gt 1 -or $far -gt 9 -or $far -lt 1}
         if([int]$v[1].Value -ne $i -or [double]$v[3].Value -gt .1 -or $bad){throw "Flash geometry outside bore at $i"}
@@ -490,7 +493,7 @@ if($Mode -eq 'DM' -or ($circuit -and !$hammer -and !$translocator)){
         $show=$lit
     }
     # The grenade lob deliberately suppresses the world flash.
-    $litShots=if($chorus){if($Reduced){0}else{4}}elseif($wisp -and !$Reduced){1}else{$expected}
+    $litShots=if($chorus){if($Reduced){0}else{4}}elseif(($anchor -or $wisp) -and !$Reduced){1}else{$expected}
     if($flashes -ne $litShots){throw "Observed $flashes mounted flashes, expected $litShots"}
 }
 if($Reduced){
@@ -515,6 +518,261 @@ function Get-PeerPixel($Record, [double[]]$Point, [switch]$WithDepth){
     640.+$focal*($offset[1]*$axis[0]-$offset[0]*$axis[1])/$horizontal
     360.-$focal*($horizontal*$offset[2]-$along*$axis[2])
     if($WithDepth){$depth}
+}
+if($anchor){
+    # Staging only relocates the two Soldiers. Cross-check actual E taps,
+    # accepted rounds, hits on the opposing capsule and replicated damage.
+    function Read-SoldierRows([string]$Text,[string]$Label){
+        foreach($m in [regex]::Matches($Text,"REMOTE $Label (.+)")){
+            $data=@{}
+            foreach($item in $m.Groups[1].Value.Trim().Split(' ')){
+                $key,$value=$item.Split('=',2)
+                if($value -notmatch '^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)*$'){throw "Malformed Soldier $Label $item"}
+                $data.Add($key,$value)
+            }
+            $data
+        }
+    }
+    function Get-SlideStep([double]$Lo,[double]$Hi,[double]$Value){
+        $u=[Math]::Clamp(($Value-$Lo)/($Hi-$Lo),0.,1.)
+        $u*$u*(3-2*$u)
+    }
+    $stages=@(Read-SoldierRows $server stage)
+    $shots=@(Read-SoldierRows $server rocket)
+    $impacts=@(Read-SoldierRows $server impact)
+    $poses=@(Read-SoldierRows $client soldier)
+    $maps=@(Read-SoldierRows $client atlas)
+    $jets=@(Read-SoldierRows $client jet)
+    $typed=@([regex]::Matches($server,'REMOTE input (.+)')|ForEach-Object{$_.Groups[1].Value.Trim()})
+    $guestKeys=@([regex]::Matches($client,'REMOTE input (.+)')|ForEach-Object{$_.Groups[1].Value.Trim()})
+    if(($typed -join ',') -ne 'Four down,Four up,E down,E up,LMB down,LMB up,RMB down,RMB up' -or
+       ($guestKeys -join ',') -ne 'Four down,Four up,E down,E up' -or
+       $stages.Count -ne 2 -or $shots.Count -ne 2 -or $impacts.Count -ne 2 -or $poses.Count -ne $count -or $maps.Count -ne $count -or
+       [regex]::Matches($client,'REMOTE proxy ').Count -ne 2 -or [regex]::Matches($client,'EXIT mesh ').Count -ne 2 -or
+       [regex]::Matches($client,'PULSE_RECV ').Count -ne 2 -or [regex]::Matches($server,'PULSE_SEND ').Count -ne 2 -or
+       $client -match '(?:BEAM|PULSE)_DRAW |REMOTE draw |COLLECTOR procedural fallback for .+Anchor'){
+        throw 'Incomplete or unexpected Soldier inputs, contacts, launches or geometry'
+    }
+    # The observer sees cues and replicated projectile snapshots on
+    # independent channels. Match each cue to the measured pose clock.
+    $audio=[regex]::Matches($client,"\[\s*(\d+)\]LogTemp: Display: ACTION_SOUND source=$id local=0 action=anchor alt=([01]) ")
+    $field=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_RECV action=anchor type=field style=3 alt=([01]) ')
+    if($audio.Count -ne 2 -or $field.Count -ne 2 -or
+       $server -notmatch '(?s)REMOTE input E down.+REMOTE input E up.+REMOTE input LMB down.+REMOTE accepted n=1 .+REMOTE input LMB up.+REMOTE impact n=1 .+REMOTE input RMB down.+REMOTE accepted n=2 .+REMOTE input RMB up.+REMOTE impact n=2 ' -or
+       $client -notmatch '(?s)REMOTE soldier [^\r\n]+ hp=77 armor=8 barrier=0 .+REMOTE input E down.+REMOTE input E up.+REMOTE soldier [^\r\n]+ hp=77 armor=8 barrier=40 '){
+        throw 'Soldier trigger, support or contact order mismatch'
+    }
+    $targetLife=$stages[0].life
+    $hp=@(125,77,10)
+    $plate=@(55,8,0)
+    $shotFrame=@()
+    for($i=0;$i -lt 2;++$i){
+        $n=$i+1
+        $firing=$shots[$i]
+        $hit=$impacts[$i]
+        $prep=$stages[$i]
+        $shotFrame+=[int]$proxies[$i].Groups[1].Value
+        $cost=$hp[$i]+$plate[$i]-$hp[$n]-$plate[$n]+[int]$firing.target-10*$i
+        if($prep.n -ne "$n" -or $prep.guest -ne $guest -or $prep.life -ne $targetLife -or
+           [int]$prep.hp -ne $hp[$i] -or [int]$prep.armor -ne $plate[$i] -or
+           $firing.n -ne "$n" -or [int]$firing.ammo -ne 4-$i -or $firing.host -ne '40' -or [int]$firing.target -ne 40*$i -or
+           $hit.n -ne "$n" -or $hit.guest -ne $guest -or $hit.life -ne $targetLife -or $hit.barrier -ne '0' -or
+           [int]$hit.hp -ne $hp[$n] -or [int]$hit.armor -ne $plate[$n] -or $cost -ne 95+10*$i -or
+           $cues[$i].Value -notmatch " alt=$i " -or $server -notmatch "$([regex]::Escape($accepted[$i].Value)) alt=$i role=3 ammo=$(3-$i) spare=24\b" -or
+           ($i -and [double]$accepted[$i].Groups[2].Value-[double]$accepted[0].Groups[2].Value -lt .779)){
+            throw "Incorrect Soldier supply, counter, input or damage on $n"
+        }
+        [double[]]$start=$firing.eye.Split(',')
+        [double[]]$targetAt=$prep.at.Split(',')
+        $flight=[double]$hit.clock-[double]$firing.trigger
+        if([Math]::Abs($targetAt[0]-390) -gt 1 -or [math]::Abs($start[0]+390) -gt 1 -or
+           [Math]::Abs($targetAt[2]-90.15) -gt 1 -or [Math]::Abs($start[2]-156.15) -gt 1 -or
+           [Math]::Abs($targetAt[1]+800) -gt 1 -or [math]::Abs($start[1]+800) -gt 1 -or
+           $flight -lt .34 -or $flight -gt .54){throw "Unexpected Soldier stage or contact clock on $n"}
+        # The target can move between trigger and impact after the first
+        # knockback. Bound along-ray drift by one capsule radius.
+        [double[]]$trace=$firing.hit.Split(',')
+        if((Get-PeerDistance $trace @(356.,-800.,($start[2]-746.*[Math]::Tan([Math]::PI/60)))) -gt .10 -or
+           [Math]::Abs([double]$accepted[$i].Groups[2].Value-[double]$firing.trigger-.770) -gt .002){
+            throw "Soldier muzzle aim or trigger clock mismatch on $n"
+        }
+        foreach($contact in $sent[$i],$received[$i]){
+            [double[]]$xyz=$contact.Groups[2].Value.Split(',')
+            $dist=[double]([regex]::Match($contact.Value,'distance=([\d.]+)').Groups[1].Value)
+            if($contact.Value -notmatch "style=3 alt=$i " -or $xyz.Count -ne 6 -or
+               [math]::Abs((Get-PeerDistance $xyz[0..2] $xyz[3..5])-$dist) -gt .15 -or
+               (Get-PeerDistance $xyz[3..5] $trace) -gt 34. -or $dist -gt 15. -or
+               [Math]::Abs($xyz[4]+800.) -gt .10 -or [Math]::Abs($xyz[1]+800.) -gt .10 -or
+               [Math]::Abs($xyz[5]-$start[2]+($xyz[3]-$start[0])*[Math]::Tan([Math]::PI/60)) -gt .10 -or
+               [Math]::Abs($xyz[2]-$start[2]+($xyz[0]-$start[0])*[Math]::Tan([Math]::PI/60)) -gt .10 -or
+               (Get-PeerDistance $start $xyz[3..5]) -lt 716 -or (Get-PeerDistance $start $xyz[3..5]) -gt 790){
+                throw "Soldier contact differs from crosshair or transmitted distance for shot $n"
+            }
+        }
+        if($client -notmatch "PULSE_RECV action=anchor type=field style=3 alt=$i .+ posed=1\b"){throw "Missing rocket field impact $n"}
+    }
+    $firstPose=$seen[($lastEngine-$count+1).ToString()]
+    $stageIndex=0
+    $shieldAt=$otherAt=$firstHit=$lastHit=-1
+    $cycle=0
+    $age=1.
+    $trigger=@()
+    $flame=0.
+    $peaks=@(0.,0.,0.)
+    $rear=$front=$shift=0.
+    $floor=8192
+    $jetCount=0
+    for($f=0;$f -lt $count;++$f){
+        $pose=$seen[($lastEngine-$count+1+$f).ToString()]
+        $m=$poses[$f]
+        $tex=$maps[$f]
+        $floor=[Math]::Min($floor,[Math]::Min([int]$tex.body,[int]$tex.rotor))
+        if([int]$m.f -ne $f -or $pose.engine -ne $m.engine -or $m.role -ne '3' -or $m.guest -ne $guest -or
+           $m.life -ne $targetLife -or $pose.socket -cne 'hand_r' -or [int]$tex.f -ne $f -or $floor -lt 2048 -or
+           $pose.look -ne $firstPose.look -or $pose.eye -ne $firstPose.eye -or $m.rockets -notin '0','1' -or
+           [double]$m.rear -lt 0 -or [double]$m.support -lt 0 -or [double]$m.move -lt 0 -or
+           [double]$m.rear -gt .05 -or [double]$m.support -gt .10 -or [double]$m.move -gt 1 -or
+           (Get-PeerDistance $m.bore.Split(',') @(32.63,0,.11)) -gt .02 -or
+           $pose.signal -ne $firstPose.signal -or (Get-PeerDistance $pose.signal.Split(',') @(2.6,1.01808,.18294)) -gt .001){
+            throw "Invalid Soldier role, grip, pose or maps at $f"
+        }
+        $rear=[Math]::Max($rear,[double]$m.rear)
+        $front=[Math]::Max($front,[double]$m.support)
+        $shift=[Math]::Max($shift,[double]$m.move)
+        $jetCount+=[int]$m.rockets
+        $tipXY=Get-PeerPixel $pose $pose.tip.Split(',')
+        [double[]]$observed=$pose.tipPx.Split(',')
+        if($observed.Count -ne 2 -or [Math]::Abs($tipXY[0]-$observed[0]) -gt .02 -or [Math]::Abs($tipXY[1]-$observed[1]) -gt .02 -or
+           $tipXY[0] -lt 48 -or $tipXY[0] -gt 1232 -or $tipXY[1] -lt 64 -or $tipXY[1] -gt 656){throw "Invalid Soldier tip projection at $f"}
+        if($shieldAt -lt 0 -and $m.host -eq '40'){$shieldAt=$f}
+        if($otherAt -lt 0 -and $m.barrier -eq '40'){$otherAt=$f}
+        if($firstHit -lt 0 -and $m.hp -eq '77'){$firstHit=$f; $stageIndex=1}
+        if($lastHit -lt 0 -and $m.hp -eq '10'){$lastHit=$f; $stageIndex=2}
+        if([int]$m.hp -ne $hp[$stageIndex] -or [int]$m.armor -ne $plate[$stageIndex] -or
+           [int]$m.host -ne 40*[int]($shieldAt -ge 0) -or [int]$m.barrier -ne 40*[int]($otherAt -ge 0 -and $lastHit -lt 0)){
+            throw "Wrong replicated host shield, guest barrier or remaining health at $f"
+        }
+        if([int]$pose.seq -ne $cycle){
+            if([int]$pose.seq -ne $cycle+1 -or $f -lt 30 -or $age -lt 1){throw "Early or skipped Soldier cycle at $f"}
+            $trigger+=[double]$pose.t
+            ++$cycle
+            $age=0.
+            if($cycle -eq 1){$flame=.038}
+        }
+        $dt=[double]$pose.dt
+        $age=[Math]::Min(1.,$age+$dt/.56)
+        $stroke=2.4*((Get-SlideStep 0 .27 $age)-(Get-SlideStep .34 1. $age))
+        $lit=$flame -gt 0
+        $flame=[Math]::Max(0.,$flame-$dt)
+        if((Get-PeerDistance $pose.stroke.Split(',') @((-$stroke),0,0)) -gt .002 -or
+           [int]$cards[$f].Groups[2].Value -ne [int]$lit -or [Math]::Abs([double]$pose.flash-$flame) -gt .00002){
+            throw "Incorrect Anchor sleeve or flash at $f (stroke $($pose.stroke), expected -$stroke)"
+        }
+        $peaks[$cycle]=[Math]::Max($peaks[$cycle],-[double]$pose.stroke.Split(',')[0])
+    }
+    if($shieldAt -lt 30 -or $shieldAt -ge $shotFrame[0] -or $shotFrame[0] -ge $firstHit -or
+       $firstHit -ge $otherAt -or $otherAt -ge $shotFrame[1] -or $shotFrame[1] -ge $lastHit -or $lastHit -gt $count-20 -or
+       $age -lt 1 -or (!$Reduced -and [Math]::Min($peaks[1],$peaks[2]) -lt 2.36) -or $jetCount -ne $jets.Count){
+        throw 'Incomplete Soldier shields, hits, cycles or rocket samples'
+    }
+    # A 48-degree side camera covers the release, then loses the downrange
+    # flight. Track shell and two actual jet sections until removal anyway.
+    $index=0
+    $inView=@(0,0)
+    $endOfFlight=@($firstHit,$lastHit)
+    for($i=0;$i -lt 2;++$i){
+        $proxy=$proxies[$i].Groups
+        $frame=$shotFrame[$i]
+        $origin=$seen[$proxy[7].Value]
+        $at=[double[]]$proxy[4].Value.Split(',')
+        $cueDelta=([int]$audio[$i].Groups[1].Value-[long]$origin.engine%1000+1500)%1000-500
+        $cuePose=$seen[([long]$origin.engine+$cueDelta).ToString()]
+        if(!$cuePose -or [int]$audio[$i].Groups[2].Value -ne $i -or [math]::Abs([double]$cuePose.t-[double]$origin.t) -gt .10 -or
+           (!$Reduced -and [double]$cuePose.t -ne $trigger[$i])){throw "Soldier shot cue outside launch window $i"}
+        $projected=Get-PeerPixel $origin $at
+        $nose=Get-PeerPixel $origin $origin.tip.Split(',')
+        $head=Get-PeerPixel $origin $poses[$frame].head.Split(',')
+        $px=Get-PeerDistance ($projected+0.) ($nose+0.)
+        $headPx=Get-PeerDistance ($projected+0.) ($head+0.)
+        if([Math]::Abs([double]$samples[$i].Groups[3].Value-$px) -gt .01 -or
+           [Math]::Abs([double]$samples[$i].Groups[4].Value-$headPx) -gt .01 -or
+           (!$Reduced -and [math]::Abs($trigger[$i]-[double]$origin.t) -gt .10)){
+            throw "Unexpected projected Soldier launch or cue at $frame"
+        }
+        $prev=$null
+        while($index -lt $jets.Count -and $jets[$index].id -eq $proxy[2].Value){
+            $jet=$jets[$index]
+            [double[]]$pos=$jet.at.Split(',')
+            $record=$seen[$jet.engine]
+            $scale=[double]$jet.scale
+            $xy=Get-PeerPixel $record $pos -WithDepth
+            $inCrop=$xy[0] -ge 0 -and $xy[0] -lt 1280 -and $xy[1] -ge 0 -and $xy[1] -lt 720
+            $depthScale=Get-SlideStep 24 524 $xy[2]
+            if([int]$jet.f -ne $frame -or [int]$record.f -ne $frame -or [int]$jet.alt -ne $i -or
+               $poses[$frame].rockets -ne '1' -or $jet.object -ne $proxy[8].Value -or
+               (Get-PeerDistance $jet.velocity.Split(',') @(1747.6,0.,-91.6)) -gt .15 -or
+               $scale -lt .10 -or $scale -gt $depthScale+.001 -or [int]$jet.crop -ne [int]$inCrop -or
+               [Math]::Abs([double]$jet.outer-50*$scale) -gt .001 -or [Math]::Abs([double]$jet.inner-40*$scale) -gt .001){
+                throw "Invalid moving rocket, jet or crop at $frame"
+            }
+            if($inCrop){++$inView[$i]}
+            if(!$prev){
+                if((Get-PeerDistance $pos $at) -gt .001 -or [Math]::Abs($scale-.10) -gt .001){throw 'Jet detached at launch'}
+            }else{
+                # Require a second projected sample that has actually
+                # departed along the -3 degree lane and grown off the lip.
+                if($inCrop){
+                    $forward=($pos[0]-$at[0])*[Math]::Cos([Math]::PI/60)-($pos[2]-$at[2])*[Math]::Sin([Math]::PI/60)
+                    $motionPx=Get-PeerDistance ($xy[0..1]+0.) ($projected+0.)
+                    if($forward -lt 5. -or $motionPx -lt 10. -or $scale -le .101){
+                        throw "Missing visible rocket departure or jet growth at $frame"
+                    }
+                }
+                # During the 240 cm handoff, the lateral and vertical
+                # offsets from the aim ray must fade with the same weight.
+                $eyeZ=[double]$shots[$i].eye.Split(',')[2]
+                $slope=[math]::Tan([math]::PI/60)
+                $dy=$at[1]+800.
+                $dz=$at[2]-$eyeZ+($at[0]+390.)*$slope
+                $offY=$pos[1]+800.
+                $offZ=$pos[2]-$eyeZ+($pos[0]+390.)*$slope
+                $length=$dy*$dy+$dz*$dz
+                if($length -gt .1){
+                    $weight=($dy*$offY+$dz*$offZ)/$length
+                    if($weight -lt -.02 -or $weight -gt 1.02 -or [math]::Abs($offY*$dz-$offZ*$dy)/[math]::Sqrt($length) -gt .25){
+                        throw "Rocket left the visual handoff plane at $frame"
+                    }
+                }
+                $delta=$pos[0]-$prev[0]
+                if($delta -le 0 -or $delta -gt 1750*[double]$record.dt+135){throw "Unexpected rocket step at $frame"}
+                if($pos[0]-$at[0] -gt 300 -and ([Math]::Abs($pos[1]+800) -gt .1 -or
+                   [math]::Abs($pos[2]-[double]$shots[$i].eye.Split(',')[2]+($pos[0]+390.)*[Math]::Tan([math]::PI/60)) -gt .2 -or
+                   [math]::Abs($scale-$depthScale) -gt .001)){throw "Rocket left the shot path or lost its jet at $frame"}
+            }
+            $prev=$pos
+            ++$index
+            ++$frame
+        }
+        $fieldDelta=([int]$field[$i].Groups[1].Value-($lastEngine-$count+1+$frame)%1000+1500)%1000-500
+        if([int]$field[$i].Groups[2].Value -ne $i -or [math]::Abs($fieldDelta) -gt 4 -or
+           $inView[$i] -lt 2 -or $frame-$shotFrame[$i] -lt 4 -or
+           [Math]::Abs($frame-$endOfFlight[$i]) -gt 4 -or
+           (Get-PeerDistance $prev ($received[$i].Groups[2].Value.Split(',')[3..5])) -gt 145.){
+            throw "Rocket $i lacks projected departure or travel to impact"
+        }
+    }
+    if($index -ne $jets.Count){throw 'Unmatched rocket flight'}
+    $summary.mapFloorPx=$floor
+    $summary.maxRearErrorCm=$rear
+    $summary.maxSupportErrorCm=$front
+    $summary.maxShooterShiftCm=$shift
+    $summary.jetSamples=$jets.Count
+    $summary.primaryProjectedFrames=$inView[0]
+    $summary.alternateProjectedFrames=$inView[1]
+    $summary.hostShieldAt=$shieldAt
+    $summary.guestShieldAt=$otherAt
+    $summary.guestFinalHP=[int]$impacts[1].hp
+    $summary.guestFinalArmor=[int]$impacts[1].armor
 }
 if($translocator){
     # Two taps, one physical disc. The two utility events mark its floor
@@ -1474,14 +1732,18 @@ if($minigun){
     $summary.overdriveSpreadDegrees=$maxSpread[1]
     $summary.glints=$paths.Count
 }
-if($launcher){$summary.turnDegrees=$turn; $summary.firstVisibleProxies=$flightIds.Count; $summary.renderedGapCm=$gap}
+if($launcher){
+    if(!$anchor){$summary.turnDegrees=$turn}
+    $summary.firstVisibleProxies=$flightIds.Count
+    $summary.renderedGapCm=$gap
+}
 if($chorus){
     $summary.beamTicks=$bases.Count
     $summary.beamSegments=$segments
     $summary.beamGapCm=$beamGap
     $summary.beamEndErrorCm=$beamEnd
 }
-if($vortex -or $vault -or $chorus){
+if($vortex -or $vault -or $chorus -or $anchor){
     $summary.maxGapPx=$maxPx
     $summary.minDiameterPx=$minPx
     $summary.minHeadDistancePx=$minHead

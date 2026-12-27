@@ -3,6 +3,7 @@
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCatalog.h"
+#include "Conversion/RelayMode.h"
 #include "ArenaGear.h"
 #include "ArenaGripPose.h"
 #include "ArenaViewModel.h"
@@ -31,10 +32,11 @@
 
 namespace ArenaClearance
 {
-// The two rails and subsequent Circuit rows are presentation-only references.
+// The two rails, Circuit rows and Relay launcher are presentation-only references.
 // Never route their mask positions through the base DM inventory.
 constexpr int32 CircuitStart=ArenaCatalog::Size+2;
-constexpr int32 ModelCount=CircuitStart+ArenaCatalog::CircuitSize;
+constexpr int32 AnchorSlot=CircuitStart+ArenaCatalog::CircuitSize;
+constexpr int32 ModelCount=AnchorSlot+1;
 static_assert(ModelCount<31);
 
 // Each eye is 36 cm from a real blocking surface (34 cm capsule radius).
@@ -218,6 +220,7 @@ class FRun final : public IAutomationLatentCommand
     uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/CasesPerSlot()];}
     const ArenaCatalog::FRow& Model() const {
         if(Slot()<ArenaCatalog::Size) return ArenaCatalog::Base[Slot()];
+        if(Slot()==AnchorSlot) return ArenaCatalog::Rows(TEXT("relay"))[Relay::Anchor];
         if(Slot()>=CircuitStart) return ArenaCatalog::Circuit[Slot()-CircuitStart];
         return ArenaCatalog::Rows(Slot()==ArenaCatalog::Size?TEXT("beam"):TEXT("instafreeze"))[0];
     }
@@ -331,7 +334,7 @@ class FRun final : public IAutomationLatentCommand
         const bool Banks=Entry.Form==EForm::Chorus;
         const bool CheckMeter=Shot()==FReadback::Ready && (Entry.Form==EForm::Pulse || Banks ||
             Entry.Form==EForm::Vault || Entry.Form==EForm::Wisp || Entry.Form==EForm::Minigun ||
-            Entry.Form==EForm::Duet || Entry.Form==EForm::Translocator || Entry.Form==EForm::ImpactHammer);
+            Entry.Form==EForm::Duet || Entry.Form==EForm::Translocator || Entry.Form==EForm::ImpactHammer || Entry.Form==EForm::Anchor);
         if((CheckEdges || CheckMeter) && !Edge.Open(PC)) return TEXT("viewport projection");
         const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
         const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&
@@ -520,7 +523,7 @@ class FRun final : public IAutomationLatentCommand
                     Vertex(Transform,FVector(Point));
                 }
                 if(CheckEdges){
-                    if(Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam || (Entry.Form==EForm::Minigun && Support)){
+                    if(Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam || Entry.Form==EForm::Anchor || (Entry.Form==EForm::Minigun && Support)){
                         // These cuffs must exit through the bottom. Measure the
                         // actual skinned end ring, including wrist stretch.
                         FArenaGripBoneCache Bones;

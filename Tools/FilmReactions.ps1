@@ -24,7 +24,7 @@ param(
     [double]$Exposure=1.6,
     # Modern Strike, fixed five-second exercise via keyboard and mouse.
     [switch]$Knife,
-    [ValidateSet('Spillway','PumpHouse')][string]$SurfaceArena,
+    [ValidateSet('Spillway','PumpHouse','Sunlock','Cableworks')][string]$SurfaceArena,
     # 100 frames at 60 Hz. Single uninterrupted discharge and recharge before a round reset.
     [switch]$RailCycle
 )
@@ -44,19 +44,23 @@ $chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 
 $hammerSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 10 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $miniSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 11 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $discSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 12 -and !$Sustain -and !$AlternateHold
+$anchorSurface=$SurfaceArena -in 'Sunlock','Cableworks' -and $Modes[0] -eq 'Relay' -and $WeaponKey -eq 4 -and !$Sustain -and !$AlternateHold
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
 }
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
-    if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
+    if($anchorSurface){
+        if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife){throw 'Anchor requires one five-second Relay capture'}
+        $SurfaceArena=if($SurfaceArena -eq 'Sunlock'){'Sunlock'}else{'Cableworks'}
+    }elseif($SurfaceArena -in 'Sunlock','Cableworks'){throw 'Use Relay key 4 without other switches on Sunlock and Cableworks'}
+    elseif($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
        (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$discSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
         throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11. Circuit 12 uses neither switch.'
-    }
-    $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
+    }else{$SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}}
 }
-if($WeaponKey -and !$railSurface -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
+if($WeaponKey -and !$railSurface -and !$anchorSurface -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Knife -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'Salt' -or $Seconds -ne 5 -or $WeaponKey -or $Sustain -or $AlternateHold)){
     throw 'Knife requires -Modes Salt -Seconds 5 alone'
@@ -165,6 +169,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         $label=@('PULSE','TIDE','NOVA','FLUX','COMET','VORTEX','ARC','PRISM','ECLIPSE','BFG10K')[$Key-1]
     }
     if($Playlist -eq 'Instagib'){$label='LANCE'}
+    if($Playlist -eq 'Relay' -and $Key -eq 4){$label='ANCHOR'}
     if($Playlist -eq 'InstaFreeze'){$label='GLACIER'}
     if(!$label){throw "No $Playlist item at key $Key"}
     $start=@(Select-String -LiteralPath $Log -Pattern 'REEL focus ')
@@ -175,6 +180,14 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
         throw "Missing or inconsistent accepted $label shot evidence in $Log"
     }
     $items=@(Select-String -LiteralPath $Log -Pattern 'REEL circuit ')
+    if($Playlist -eq 'Relay'){
+        if($Count -ne 300 -or $Continuous -or $Alt -or $Key -ne 4 -or $items.Count -or $shots.Count -ne 2 -or
+           $shots[0].Line -cnotmatch 'REEL shot f=60 key=4 slot=3 display=3 life=(\d+) held=1 heavy=0 valid=1\s*$' -or
+           $shots[1].Line -cnotmatch "REEL shot f=144 key=4 slot=3 display=3 life=$($Matches[1]) held=1 heavy=1 valid=1\s*$"){
+            throw "Expected two accepted Anchor shots on the same life in $Log"
+        }
+        return
+    }
     $phases=@(Select-String -LiteralPath $Log -Pattern 'REEL beacon ')
     $buttons=@(Select-String -LiteralPath $Log -Pattern 'REEL secondary ')
     $ammo=@(Select-String -LiteralPath $Log -Pattern 'REEL alternate ')
@@ -1431,6 +1444,180 @@ function Measure-ChorusSurface([string]$Log,[int]$Life,[bool]$Link){
     " turns=$fired linked=$([int]$Link) maxAngleError=$worst gripSamples=270 dumps=5 minClearPx=$minClear minFlashPx=$minFlash maxFlashGapPx=$maxFlash $paths"
 }
 
+function Measure-AnchorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena){
+    $lines=Get-Content -LiteralPath $Log
+    $views=@($lines -cmatch 'REEL anchor ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'ANCHOR_GRIP_STUDY ')
+    $flights=@($lines -cmatch 'REEL anchorFlight ')
+    $barrels=@($lines -cmatch 'REEL barrel ')
+    $exits=@($lines -cmatch 'EXIT mesh view=owner ')
+    $counts=Get-RecordedGrip $Log
+    if($Life -le 0 -or $Eyes.Count -ne 270 -or $views.Count -ne 270 -or $grips.Count -ne 270 -or
+       $barrels.Count -ne 2 -or $exits.Count -ne 2 -or $summary.Count -ne 1 -or
+       $summary[0] -cnotmatch 'ANCHOR_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
+       @($lines -cmatch "TEAMAI start map=$Arena mode=CTF bots=[1-9]\d* ").Count -ne 1 -or
+       @($lines -cmatch "REEL armed f=0 life=$Life granted=0\s*$").Count -ne 1 -or
+       ($lines -cmatch 'REEL (refill|beam|approach|glint) ')){throw 'Incomplete Anchor round, grip or projectile evidence'}
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    $pattern="REEL anchor f=(\d+) engine=(\d+) owner=(\d+) life=$Life round=(\d+) slot=3 ammo=(\d+) reserve=24 hp=(\d+) shield=(\d+) until=($n) ready=([01]) next=($n) now=($n) lmb=([01]) rmb=([01]) aid=([01]) maps=$maps sleeve=$maps stroke=($v) signal=($v) tip=($v) xy=($n,$n)\s*$"
+    $tips=@{}; $maxGrip=0.
+    $focal=640./[math]::Tan([math]::PI*$Fov/360.)
+    function AnchorDistance([double[]]$A,[double[]]$B){
+        if($A.Count -ne $B.Count -or $A.Count -notin 2,3){throw 'Invalid Anchor vector'}
+        $d=0.
+        for($j=0;$j -lt $A.Count;++$j){$d+=($A[$j]-$B[$j])*($A[$j]-$B[$j])}
+        return [math]::Sqrt($d)
+    }
+    function AnchorSmooth([double]$T){
+        $t=[math]::Max(0.,[math]::Min($T,1.))
+        $t*$t*(3.-2.*$t)
+    }
+    for($f=30;$f -lt 300;++$f){
+        if($views[$f-30] -cnotmatch $pattern){throw "Missing Anchor telemetry or atlas f=$f"}
+        if($f -eq 30){$clock=[long]$Matches[2]-30; $owner=$Matches[3]; $round=$Matches[4]; $start=[double]$Matches[11]}
+        $now=[double]$Matches[11]
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or $Matches[3] -ne $owner -or $Matches[4] -ne $round -or
+           [int]$Matches[5] -ne 4-[int]($f -ge 60)-[int]($f -ge 144) -or [int]$Matches[6] -notin 1..125 -or
+           [math]::Abs(($now-$start)-($f-30)/60.) -gt .001 -or
+           [int]$Matches[12] -ne [int]($f -in 60,61) -or [int]$Matches[13] -ne [int]($f -in 144,145) -or
+           [int]$Matches[14] -ne [int]($f -in 120,121)){throw "Wrong Anchor owner, clock, ammo or trigger f=$f"}
+        $cast=if($f -ge 120){1}else{0}
+        if([int]$Matches[7] -ne 40*$cast -or [int]$Matches[9] -ne 1-$cast -or
+           [math]::Abs([double]$Matches[8]-($start+1.5+6)*$cast) -gt .001 -or
+           [math]::Abs([double]$Matches[10]-($start+1.5+14)*$cast) -gt .001){throw "Incorrect Anchor self barrier f=$f"}
+        $stroke=[double[]]($Matches[15] -split ',')
+        $signal=[double[]]($Matches[16] -split ',')
+        $tips[$f]=@{tip=[double[]]($Matches[17] -split ',');xy=[double[]]($Matches[18] -split ',');x=$stroke[0]}
+        # The support server callback follows the view-model update on f120.
+        $gain=if($f -gt 120){.36}else{2.45}
+        $age=($f-$(if($f -ge 144){144}else{60})+1)/33.6
+        $x=-2.4*((AnchorSmooth ($age/.27))-(AnchorSmooth (($age-.34)/.66)))
+        if([math]::Abs($stroke[0]-$x) -gt .001 -or [math]::Abs($stroke[1])+[math]::Abs($stroke[2]) -gt .001 -or
+           [math]::Abs($signal[0]-$gain) -gt .001 -or [math]::Abs($signal[1]-.39157*$gain) -gt .001 -or
+           [math]::Abs($signal[2]-.07036*$gain) -gt .001){throw "Incorrect Anchor shock collar or ready lamp f=$f"}
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$($clock+$f) rotor=4320 right=$($counts.right.faces) left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[2] -le 0 -or [double]$Matches[1] -gt 1. -or [double]$Matches[2] -gt 1. -or
+           [double]$Matches[3] -le 0 -or [double]$Matches[4] -le 0){throw "Invalid Anchor hand clearance f=$f"}
+        $maxGrip=[math]::Max($maxGrip,[math]::Max([double]$Matches[3],[double]$Matches[4]))
+        if($maxGrip -ge .5){throw "Unseated Anchor grip f=$f"}
+    }
+    foreach($f in 35,60,65,82,144){
+        $path=Join-Path (Split-Path -Parent $Log) ('OwnerGrip-{0:D3}.json' -f $f)
+        $s=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if($s.frame -ne $f -or $s.engine -ne $clock+$f -or $s.mesh -cne 'SM_Anchor158' -or
+           $s.body.v.Count -ne 25524 -or $s.rotor.v.Count -ne 3808 -or
+           $s.body.f.Count -ne 29960 -or $s.rotor.f.Count -ne 4320 -or
+           $s.right.f.Count -ne $counts.right.faces -or $s.left.f.Count -ne $counts.left.faces -or
+           $s.right.v.Count -ne $counts.right.vertices -or $s.left.v.Count -ne $counts.left.vertices -or
+           $s.camera.Count -ne 4 -or $s.fov -ne $Fov -or (AnchorDistance $s.muzzle @(32.63,0.,.11)) -gt .001 -or
+           $null -eq $s.pistonCm -or [math]::Abs($s.pistonCm-$tips[$f].x) -gt .001){throw "Invalid Anchor readback in $path"}
+        $nose=[double]::NegativeInfinity
+        foreach($p in $s.rotor.v){$nose=[math]::Max($nose,[double]$p[0])}
+        if([math]::Abs($nose-.08-$s.pistonCm) -gt .001){throw "Wrong posed Anchor sleeve f=$f"}
+        $pt=[double[]]@(0.,0.,0.)
+        foreach($i in 0..2){
+            $o=$s.camera[0][$i]
+            $pt[$i]=$o+32.63*($s.camera[1][$i]-$o)+.11*($s.camera[3][$i]-$o)
+        }
+        if($pt[0] -le 10. -or [math]::Abs($pt[1]*$focal/$pt[0]-$tips[$f].xy[0]) -gt .01 -or
+           [math]::Abs(-$pt[2]*$focal/$pt[0]-$tips[$f].xy[1]) -gt .01){throw "Incorrect calibrated Anchor muzzle f=$f"}
+    }
+    # The transverse shot is taken during a sidestep, the first at rest.
+    if((AnchorDistance $Eyes[59] $Eyes[60]) -gt .01 -or (AnchorDistance $Eyes[143] $Eyes[144]) -lt 1.){
+        throw 'Missing steady or moving Anchor launch'
+    }
+    $flight="REEL anchorFlight f=(\d+) engine=(\d+) shot=(\d+) object=([1-9]\d*) jet=([1-9]\d*) at=($v) xy=($n,$n) depth=($n) scale=($n) tail=($n) head=($n) near=($n) span=($n),($n)\s*$"
+    $speed=1750./60.
+    $pitch=-11.*[math]::PI/180.
+    $yaw=80.*[math]::PI/180.
+    $axis=[double[]]@(([math]::Cos($pitch)*[math]::Cos($yaw)),([math]::Cos($pitch)*[math]::Sin($yaw)),[math]::Sin($pitch))
+    if($Eyes[60][1] -gt 0.){$axis[1]*=-1}
+    $index=0; $maxGap=0.; $minSpan=[double]::PositiveInfinity
+    foreach($alt in 0,1){
+        $shot=60+84*$alt
+        $eye=$Eyes[$shot]; $tip=$tips[$shot].tip
+        # Normal soldier simulation begins 28 cm forward and runs to the
+        # flat apron. Its rendered offset decays over the first 240 cm.
+        $range=-$eye[2]/$axis[2]
+        $ticks=[int][math]::Ceiling(($range-28.)/$speed)
+        if($ticks -lt 15 -or $ticks -gt 40){throw "Unexpected Anchor launch height f=$shot"}
+        for($age=0;$age -lt $ticks;++$age){
+            $f=$shot+$age
+            if($index -ge $flights.Count -or $flights[$index++] -cnotmatch $flight -or
+               [int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or [int]$Matches[3] -ne $shot){
+                throw "Missing Anchor shell age=$age shot=$shot"
+            }
+            if(!$age){$object=$Matches[4]; $jet=$Matches[5]}
+            if($jet -eq $object -or $object -ne $Matches[4] -or $jet -ne $Matches[5]){throw "Exchanged Anchor shell or jet f=$f"}
+            $at=[double[]]($Matches[6] -split ','); $xy=[double[]]($Matches[7] -split ',')
+            $depth=[double]$Matches[8]; $scale=[double]$Matches[9]
+            $tail=[double]$Matches[10]; $head=[double]$Matches[11]; $near=[double]$Matches[12]
+            $width=[double]$Matches[13]; $height=[double]$Matches[14]
+            $d=$speed*$age
+            $blend=AnchorSmooth ($d/240.)
+            $expected=$tip.Clone()
+            foreach($i in 0..2){$expected[$i]+=$d*$axis[$i]+$blend*($eye[$i]+28.*$axis[$i]-$tip[$i])}
+            $rayDepth=(AnchorDistance $at $Eyes[$f])/[Math]::Sqrt(1.+($xy[0]*$xy[0]+$xy[1]*$xy[1])/($focal*$focal))
+            if((AnchorDistance $at $expected) -gt .4 -or [math]::Abs($depth-$rayDepth) -gt .01 -or
+               $scale -le 0 -or $scale -gt 1.001 -or ($age -and $scale -lt $lastScale-.001) -or
+               [math]::Abs($tail+50.*$scale) -gt .001 -or [math]::Abs($head+26.*$scale) -gt .001 -or
+               $near -le 10 -or [math]::Abs($near-($depth+$tail)) -gt .05 -or
+               $width -lt 6 -or $height -lt 6 -or $width -gt 24 -or $height -gt 24 -or
+               [math]::Abs($xy[0])+$width -gt 640 -or [math]::Abs($xy[1])+$height -gt 360){
+                throw "Anchor trajectory or exhaust diverged f=$f"
+            }
+            $lastScale=$scale
+            if($age -eq 0){
+                $gap=AnchorDistance $at $tip; $px=AnchorDistance $xy $tips[$shot].xy
+                $prior=$tips[$shot-1]
+                $cached=(AnchorDistance $Eyes[$shot-1] $prior.tip)/[math]::Sqrt(1.+($prior.xy[0]*$prior.xy[0]+$prior.xy[1]*$prior.xy[1])/($focal*$focal))
+                $maxGap=[math]::Max($maxGap,$px); $minSpan=[math]::Min($minSpan,[math]::Min($width,$height))
+                if($gap -gt .4 -or $px -gt 4 -or
+                   $exits[$alt] -cnotmatch "EXIT mesh view=owner form=Anchor alt=$alt id=$object engine=$($clock+$f) visible=1 scale=($n) depth=($n) gap=($n)\s*$" -or
+                   [math]::Abs([double]$Matches[1]-$scale) -gt .00001 -or [math]::Abs([double]$Matches[2]-$cached) -gt .01 -or
+                   [math]::Abs($scale-.0012*$cached) -gt .00001 -or [double]$Matches[3] -gt .4 -or
+                   $barrels[$alt] -cnotmatch "REEL barrel f=$f mesh=SM_Anchor158 id=$object gapCm=($n) gapPx=($n) depth=($n) focal=($n) scale=($n) engine=$($clock+$f) socket=1\s*$" -or
+                   [math]::Abs([double]$Matches[1]-$gap) -gt .001 -or [math]::Abs([double]$Matches[2]-$px) -gt .003 -or
+                   [math]::Abs([double]$Matches[3]-$depth) -gt .001 -or [math]::Abs([double]$Matches[4]-$focal) -gt .01 -or
+                   [math]::Abs([double]$Matches[5]-$scale) -gt .00001){throw "Incorrect first Anchor mesh f=$f"}
+            }
+        }
+        $trail=@($lines -cmatch "EXIT trail id=$object ")
+        # Warm exhaust is on the rocket itself. The separate world puff
+        # is suppressed until >110 cm eye depth, sampled every .022 s.
+        $muzzleAlong=0.
+        foreach($i in 0..2){$muzzleAlong+=($tip[$i]-$eye[$i])*$axis[$i]}
+        $trailTravel=1750.*3.*.022
+        $ahead=$trailTravel+(28.-$muzzleAlong)*(AnchorSmooth ($trailTravel/240.))
+        # Owner scale floor is still active on this first puff. Allow
+        # .1 cm for camera recoil and interpolation of the emission time.
+        $ahead-=30.*.0012*($muzzleAlong+$ahead)
+        if($trail.Count -ne 1 -or $trail[0] -cnotmatch "\[\s*(\d+)\]LogTemp: Display: EXIT trail id=$object ahead=($n)\s*$" -or
+           [int]$Matches[1] -ne ($clock+$shot+4)%1000 -or [math]::Abs([double]$Matches[2]-$ahead) -gt .1){
+            throw "Missing or misplaced forward Anchor trail shot=$shot"
+        }
+        $tick=($clock+$shot+$ticks)%1000
+        $impact=$eye.Clone()
+        foreach($i in 0..2){$impact[$i]+=$range*$axis[$i]}
+        foreach($kind in 'SEND style=3','RECV action=anchor type=field style=3'){
+            $valid=0
+            $flags=if($kind.StartsWith('SEND')){'dedicated=0 cloud=[01]'}else{'reduced=0'}
+            $suffix=if($kind.StartsWith('SEND')){''}else{' posed=1'}
+            foreach($row in $lines -cmatch "\[\s*$tick\]LogTemp: Display: PULSE_$kind alt=$alt "){
+                if($row -cmatch "distance=($n) contact=1 $flags xyz=($v),($v)$suffix\s*$" -and
+                   [math]::Abs([double]$Matches[1]-(AnchorDistance $at $impact)) -lt .06 -and
+                   (AnchorDistance $at ($Matches[2] -split ',')) -lt .02 -and (AnchorDistance $impact ($Matches[3] -split ',')) -lt .02){++$valid}
+            }
+            if($valid -ne 1){throw "Unmatched Anchor apron contact $kind alt=$alt"}
+        }
+    }
+    if($index -ne $flights.Count){throw 'Extra Anchor flight samples'}
+    " anchor owner=$owner rockets=2 apronContacts=2 shield=40 maxGapPx=$maxGap minJetPx=$minSpan maxGripCm=$maxGrip"
+}
+
 function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov){
     $lines=Get-Content -LiteralPath $Log
     $views=@($lines -cmatch 'REEL cradle ')
@@ -1985,6 +2172,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $mesh=if($Key -le 9){@('SM_Pulse158','SM_Tide','SM_Nova','SM_Flux158','SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]}
     if($Playlist -eq 'Instagib'){$mesh='SM_LanceSleeve'}
     if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
+    $anchor=$Playlist -eq 'Relay' -and $Key -eq 4
+    if($anchor){$mesh='SM_Anchor158'; $anchorEyes=@{}}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
     $circuit=$Playlist -eq 'Circuit'
     $wisp=$circuit -and $Key -eq 8
@@ -2002,10 +2191,10 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($hammer){'SM_ImpactHammer158'}elseif($mini){'SM_Minigun158'}elseif($disc){'SM_Translocator158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
-    $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
+    $lens=if($circuit -or $anchor){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -2071,6 +2260,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         # The real teleport is measured against the successful server warp.
         # It is the only tick allowed to displace this eye over a metre.
         if($disc){$discEyes[$next]=$eye}
+        if($anchor){$anchorEyes[$next]=$eye}
         if(!$disc -or $next -ne 144){$maxStep=[Math]::Max($maxStep,[Math]::Sqrt($step))}
         $maxDrift=[Math]::Max($maxDrift,[Math]::Sqrt($drift))
         if($maxStep -gt 100){throw "Surface eye jumped $maxStep cm at frame $next in $Log"}
@@ -2078,7 +2268,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         ++$next
     }
     if($next -ne $frames -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
-    if($direct -ne ($samples*[int]($Arena -eq 'Spillway'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
+    if($direct -ne ($samples*[int]($Arena -in 'Spillway','Sunlock'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
     if($vault -or $wisp){
         # The hold verifier credits each input, ammo debit and pre-tick display.
         # Pair its next-tick read with the actual rendered meter and collar.
@@ -2139,6 +2329,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         elseif($chorus){Measure-ChorusSurface $Log $life $AlternateHold.IsPresent}
         elseif($hammer){Measure-HammerSurface $Log $life $AlternateHold.IsPresent}
         elseif($disc){Measure-TranslocatorSurface $Log $life $discEyes $fov}
+        elseif($anchor){Measure-AnchorSurface $Log $life $anchorEyes $fov $Arena}
         elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
@@ -2343,6 +2534,7 @@ foreach($mode in $Modes){
     if($chorusSurface){$argv+='-ChorusGripStudy','-PulseProof'}
     if($hammerSurface){$argv+='-HammerGripStudy','-PulseProof'}
     if($discSurface){$argv+='-TranslocatorGripStudy','-PulseProof','-LaunchProof'}
+    if($anchorSurface){$argv+='-AnchorGripStudy','-PulseProof','-LaunchProof'}
     if($miniSurface){$argv+='-MinigunGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}

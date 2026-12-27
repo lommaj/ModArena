@@ -7,6 +7,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "ArenaVFX.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 #include "Core/ArenaGameState.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -1124,8 +1125,9 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
             Core->SetWorldScale3D(Core->GetComponentScale()*Visual->GetComponentScale());
     }
 #if WITH_EDITOR
-    const bool LocalDisc=AtLip && Exit->Owner && Arch==EArchetype::TranslocatorDisc && State->HasAuthority();
-    if(AtLip && Exit->Audit && Visual && (LocalDisc ? Dt==0.f : Dt>0.f)){
+    const bool Immediate=AtLip && Exit->Owner && State->HasAuthority() &&
+        (Arch==EArchetype::TranslocatorDisc || (bRelay && Kind==Relay::Anchor));
+    if(AtLip && Exit->Audit && Visual && (Immediate ? Dt==0.f : Dt>0.f)){
         if(!Exit->Owner && Arch==EArchetype::TranslocatorDisc){
             // Initial replication and prediction can both run before this draw.
             UE_LOG(LogTemp,Display,TEXT("DISC origin id=%u engine=%llu first=%.5f,%.5f,%.5f"),

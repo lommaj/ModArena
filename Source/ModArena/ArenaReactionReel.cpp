@@ -15,6 +15,7 @@
 #include "ArenaViewModel.h"
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
+#include "Conversion/RelayMode.h"
 #include "Conversion/SaltRun.h"
 #include "Conversion/SaltShop.h"
 #include "Components/PointLightComponent.h"
@@ -160,8 +161,12 @@ struct FReel
     TWeakObjectPtr<const UStaticMeshComponent> FlyingDisc;
     FQuat PreviousDisc=FQuat::Identity;
     int32 BeaconFirst=INDEX_NONE;
-    bool Close() const { return Hammer() || (!Circuit && FocusKey==FluxKey); }
-    bool FluxSurface() const { return !Circuit && FocusKey==FluxKey && !SurfaceArena.IsEmpty(); }
+    bool Close() const { return Hammer() || (!Circuit && !Anchor && FocusKey==FluxKey); }
+    bool Anchor=false,SupportHeld=false;
+    FRotator AnchorAim=FRotator::ZeroRotator;
+    TWeakObjectPtr<UStaticMeshComponent> AnchorShell;
+    int32 AnchorStart=INDEX_NONE,AnchorCount=0;
+    bool FluxSurface() const { return !Circuit && !Anchor && FocusKey==FluxKey && !SurfaceArena.IsEmpty(); }
     bool HammerSurface() const { return Hammer() && !SurfaceArena.IsEmpty(); }
     bool ContactSurface() const { return FluxSurface() || HammerSurface(); }
     int32 Reach() const { return Hammer()?CircuitPlay::Rule(CircuitPlay::ImpactHammer,AltHold).Range:ArenaCatalog::Base[FluxKey-1].BotRange; }
@@ -498,6 +503,10 @@ struct FReel
 
     void ReleaseFocus()
     {
+        if(SupportHeld){
+            if(auto* PC=FocusController.Get()) Press(*PC,EKeys::E,false);
+            SupportHeld=false;
+        }
         if(Leap){
             if(auto* PC=FocusController.Get()) Press(*PC,EKeys::SpaceBar,false);
             Leap=false;
@@ -531,6 +540,21 @@ struct FReel
         if((!FocusKey && !Knife) || Done || !Camera.IsValid() || Source->GetWorld()!=Camera->GetWorld()) return;
         const auto* PC=Source->GetWorld()->GetFirstPlayerController();
         if(!PC || PC->GetPawn()!=Source) return;
+        if(Anchor){
+            // Relay kits live on the class pawn, outside arena inventory.
+            const auto* Soldier=Cast<ARelayRunner>(Source);
+            const int32 Kit=ArenaCatalog::Kit(Source);
+            const bool Valid=Soldier && Source==FocusOwner.Get() && Soldier->Wounds.Life==ArmedLife &&
+                Kit==Relay::Anchor && !Soldier->RelayWeaponSlot && Held && RightHeld==Heavy &&
+                PC->IsInputKeyDown(EKeys::LeftMouseButton)!=Heavy && PC->IsInputKeyDown(EKeys::RightMouseButton)==Heavy &&
+                Accepted<2 && Heavy==(Accepted==1) && CaptureFrame==(Heavy?144:60) &&
+                Soldier->Loaded()==3-Accepted && Soldier->Spare()==24;
+            ++Accepted;
+            if(!Valid) ++Stray;
+            UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
+                CaptureFrame,FocusKey,Kit,Soldier?int32(Soldier->RelayRole):-1,ArmedLife,int32(Held),int32(Heavy),int32(Valid));
+            return;
+        }
         if(Knife){
             const auto* Salt=Cast<ASaltRunner>(Source);
             if(!Salt || Salt!=FocusOwner.Get() || PC!=FocusController.Get() || !Held || Heavy ||
@@ -752,6 +776,7 @@ struct FReel
             BioHold()?Accepted!=2 || PreviousCells!=0:Beams!=Accepted || Beams<30))
             Why=TEXT("incomplete alternate hold");
         if(Beacon() && (Disc!=EDisc::Recovered || Accepted!=2)) Why=TEXT("incomplete beacon cycle");
+        if(Anchor && (Accepted!=2 || AnchorCount!=2 || AnchorShell.IsValid())) Why=TEXT("incomplete Anchor cycle");
         if(Circuit && FocusKey==CircuitPlay::Vault+1)
             UE_LOG(LogTemp,Display,TEXT("REEL bioEnd hits=%d hp=%d watched=%d"),VaultHits,VaultLoss,VaultWatched);
         if(FocusKey){
@@ -773,8 +798,10 @@ struct FReel
         FParse::Value(FCommandLine::Get(),TEXT("ReelSurface="),SurfaceArena);
         if(!SurfaceArena.IsEmpty()){
             const auto* Board=World.GetGameState<AArenaState>();
+            Anchor=Board && Board->Playlist=="CTF" && ArenaCatalog::Profile(Board)=="relay" &&
+                FocusKey==Relay::Anchor+1 && (SurfaceArena=="Sunlock" || SurfaceArena=="Cableworks");
             if(!Board || Board->Layout!=SurfaceArena || Board->FreeRun || Seconds!=5 ||
-               (SurfaceArena!=TEXT("Spillway") && SurfaceArena!=TEXT("PumpHouse")) ||
+               (!Anchor && SurfaceArena!=TEXT("Spillway") && SurfaceArena!=TEXT("PumpHouse")) ||
                FocusKey<1 || (FocusKey>9 && ((FocusKey!=CircuitPlay::Minigun+1 && FocusKey!=CircuitPlay::ImpactHammer+1 && FocusKey!=CircuitPlay::Translocator+1) ||
                !ArenaCatalog::IsCircuit(Board))) ||
                World.GetNetMode()!=NM_Standalone) return false;
@@ -795,7 +822,11 @@ struct FReel
             RailSurface=!SurfaceArena.IsEmpty() && FocusKey==1 && State->BeamGame() &&
                 ((State->Playlist=="INSTAGIB" && Pack=="beam") ||
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
-            if(!RailSurface && State->Playlist!="DM") return false;
+            if(!RailSurface && !Anchor && State->Playlist!="DM") return false;
+            if(Anchor && (Sustained || AltHold || ArenaAim::Mode(State)!=ArenaAim::EMode::Alternate ||
+               !FParse::Param(FCommandLine::Get(),TEXT("AnchorGripStudy")) ||
+               !FParse::Param(FCommandLine::Get(),TEXT("LaunchProof")) ||
+               !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")))) return false;
             Circuit=ArenaCatalog::IsCircuit(State);
             if(BeaconSurface() && (Sustained || AltHold || State->BotSlots!=1 ||
                ArenaAim::Mode(State)!=ArenaAim::EMode::Alternate || !State->Rules.IntervalsMS.IsEmpty() ||
@@ -807,14 +838,14 @@ struct FReel
             if(FluxSurface() && (ArenaAim::Mode(State)!=ArenaAim::EMode::Zoom || !State->Rules.IntervalsMS.IsEmpty() ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("FluxGripStudy")))) return false;
-            if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface() && !BeaconSurface() &&
+            if(!SurfaceArena.IsEmpty() && !Anchor && (Circuit?(!VaultSurface() && !WispSurface() && !BeaconSurface() &&
                !((DuetSurface() || RotarySurface() || HammerSurface()) && (Sustained!=AltHold))):!Sustained)) return false;
             if(RotarySurface() && (!FParse::Param(FCommandLine::Get(),MinigunSurface()?TEXT("MinigunGripStudy"):TEXT("ChorusGripStudy")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) || !State->Rules.IntervalsMS.IsEmpty())) return false;
             if(AltHold && (Sustained || !Circuit || (!PairedHold() && !RocketHold() && !RotaryHold() && !HammerSurface() && FocusKey!=CircuitPlay::Vault+1 && FocusKey!=CircuitPlay::Chorus+1)))
                 return false;
             const auto Rows=ArenaCatalog::Rows(Pack);
-            if((!Circuit && !RailSurface && Pack!=TEXT("arena")) || FocusKey>Rows.Num()) return false;
+            if((!Circuit && !RailSurface && !Anchor && Pack!=TEXT("arena")) || FocusKey>Rows.Num()) return false;
             const auto& Row=Rows[FocusKey-1];
             UE_LOG(LogTemp,Display,TEXT("REEL focus key=%d weapon=%s sustain=%d"),
                 FocusKey,Row.Label,int32(Sustained));
@@ -1732,6 +1763,114 @@ struct FReel
         return WorldSize>=2048;
     }
 
+    // Both triggers launch a rocket in Relay. E activates the personal
+    // barrier independently. Never grant stock or move the class pawn.
+    void FilmAnchor(UWorld& World,AArenaRunner& Hero,APlayerController& PC,float Dt)
+    {
+        auto* Pawn=Cast<ARelayRunner>(&Hero);
+        if(!Pawn || PC.GetViewTarget()!=Pawn || Hero.bMenu || Pawn->bRoleMenu)
+            return Stop(TEXT("lost Anchor pawn"));
+        if(!Frame){
+            Pawn->SelectRole(Relay::Anchor);
+            if(Pawn->RelayRole!=Relay::Anchor || Pawn->RelayWeaponSlot || !Pawn->SupportReady() ||
+               Pawn->Loaded()!=4 || Pawn->Spare()!=24 || Pawn->Health!=Pawn->MaxHP()) return Stop(TEXT("Anchor kit unavailable"));
+            ArmedLife=Pawn->Wounds.Life;
+            FocusController=&PC;
+            FocusOwner=Pawn;
+            Watch=Hero.GetMesh();
+            // Both stock flag maps have a screen directly ahead of spawn.
+            // Face the open transverse lane and fire toward the apron.
+            const FVector Start=Hero.GetActorLocation();
+            AnchorAim=FRotator(-11.,Start.Y<0.?80.:-80.,0.);
+            UE_LOG(LogTemp,Display,TEXT("REEL armed f=0 life=%u granted=0"),ArmedLife);
+        }
+        if(FocusOwner.Get()!=Pawn || FocusController.Get()!=&PC || ArmedLife!=Pawn->Wounds.Life ||
+           Pawn->RelayRole!=Relay::Anchor || Pawn->RelayWeaponSlot) return Stop(TEXT("Anchor role changed"));
+        PC.SetControlRotation(AnchorAim);
+        const bool Slide=Frame>=141 && Frame<146;
+        if(Slide!=Strafing){Strafing=Slide;Press(PC,EKeys::D,Slide);}
+        const bool Aid=Frame>=120 && Frame<122;
+        if(Aid!=SupportHeld){SupportHeld=Aid;Press(PC,EKeys::E,Aid);}
+        const bool Attack=(Frame>=60 && Frame<62) || (Frame>=144 && Frame<146);
+        if(Attack!=Held){
+            Held=Attack;
+            if(Held) RightHeld=Frame>=144;
+            Press(PC,RightHeld?EKeys::RightMouseButton:EKeys::LeftMouseButton,Held);
+            if(!Held) RightHeld=false;
+        }
+        Frame3rd(World,Hero,Dt);
+        if(FScreenshotRequest::IsScreenshotRequested()) return Stop(TEXT("outstanding screenshot"));
+        FScreenshotRequest::RequestScreenshot(Folder/FString::Printf(TEXT("fp/F%05d.png"),Frame),false,false);
+        ++Frame;
+    }
+
+    bool SampleAnchor(AArenaState& State,AArenaRunner& Hero,APlayerController& PC,
+                      const UStaticMeshComponent& Body,const UStaticMeshComponent& Sleeve,const FLinearColor& Signal)
+    {
+        const auto* Pawn=Cast<ARelayRunner>(&Hero);
+        if(!Pawn || !PC.PlayerCameraManager || !Pawn->Scorecard() || Hero.FiringCollector(uint8(ArenaCatalog::EForm::Anchor))!=&Body ||
+           !Body.DoesSocketExist(TEXT("Muzzle")) || !Body.GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation().Equals(FVector(32.63,0.,.11),.01) ||
+           Body.GetAttachParent()!=Sleeve.GetAttachParent() || !Body.GetRelativeTransform().Equals(FTransform::Identity,.001) ||
+           Body.IsCollisionEnabled() || Sleeve.IsCollisionEnabled() || !Body.bOnlyOwnerSee || Body.bOwnerNoSee ||
+           Body.FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+           !Sleeve.GetRelativeRotation().IsNearlyZero(.001) || !Sleeve.GetRelativeScale3D().Equals(FVector::OneVector,.001))
+            return false;
+        const auto& View=PC.PlayerCameraManager->GetCameraCacheView();
+        if(!ArenaVortexGripProof::MeasureAnchor(Hero,Body,Sleeve,CaptureFrame,View)) return false;
+        FString BodyMaps,SleeveMaps;
+        const int32 StockSize=ArenaReelTextures::Resident(Body,TEXT("Anchor158"),&BodyMaps);
+        const int32 SleeveSize=ArenaReelTextures::Resident(Sleeve,TEXT("Anchor158"),&SleeveMaps);
+        const FVector Muzzle=View.TransformWorldToFirstPerson(Body.GetSocketLocation(TEXT("Muzzle")),false);
+        const double Focal=.5*Width/FMath::Tan(FMath::DegreesToRadians(.5*View.FOV));
+        auto Project=[&](const FVector& At){
+            const FVector V=View.Rotation.UnrotateVector(At-View.Location);
+            return FVector2D(V.Y,-V.Z)*(Focal/FMath::Max(1.,V.X));
+        };
+        const FVector2D XY=Project(Muzzle);
+        const auto Stem=Sleeve.GetRelativeLocation();
+        UE_LOG(LogTemp,Display,TEXT("REEL anchor f=%d engine=%llu owner=%d life=%u round=%d slot=%d ammo=%d reserve=%d hp=%d shield=%d until=%.4f ready=%d next=%.4f now=%.4f lmb=%d rmb=%d aid=%d maps=%s sleeve=%s stroke=%.5f,%.5f,%.5f signal=%.5f,%.5f,%.5f tip=%.4f,%.4f,%.4f xy=%.3f,%.3f"),
+            CaptureFrame,uint64(GFrameCounter),Pawn->Scorecard()->GetPlayerId(),ArmedLife,SurfaceRound,ArenaCatalog::Kit(Pawn),
+            Pawn->Loaded(),Pawn->Spare(),int32(Pawn->Health),int32(Pawn->Barrier),Pawn->BarrierUntil,int32(Pawn->SupportReady()),Pawn->ReadyAt,State.Elapsed,
+            int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),int32(PC.IsInputKeyDown(EKeys::E)),
+            *BodyMaps,*SleeveMaps,Stem.X,Stem.Y,Stem.Z,Signal.R,Signal.G,Signal.B,Muzzle.X,Muzzle.Y,Muzzle.Z,XY.X,XY.Y);
+        if(StockSize<2048 || SleeveSize<2048) return false;
+        auto* Shell=AnchorShell.Get();
+        if(!Shell) return true;
+        if(!Shell->IsRegistered() || !Shell->IsVisible() || Shell->bHiddenInGame || !Shell->GetStaticMesh() ||
+           Shell->GetStaticMesh()->GetOutermost()->GetName()!=TEXT("/Game/Projectiles/SM_Proj_Rocket")) return false;
+        UProceduralMeshComponent* Jet=nullptr;
+        for(USceneComponent* Child:Shell->GetAttachChildren()){
+            if(Child && Child->ComponentHasTag(TEXT("ArenaProjectileChassis"))){
+                if(Jet) return false;
+                Jet=Cast<UProceduralMeshComponent>(Child);
+            }
+        }
+        if(!Jet || Jet->GetNumSections()!=2 || !Jet->IsRegistered() || !Jet->IsVisible() || Jet->bHiddenInGame ||
+           !Jet->GetComponentTransform().Equals(Shell->GetComponentTransform(),.001)) return false;
+        const auto At=Shell->GetComponentLocation();
+        const auto Scale=Shell->GetComponentScale();
+        const double Depth=(At-View.Location)|View.Rotation.Vector();
+        double Tail=DBL_MAX,Head=-DBL_MAX,Near=DBL_MAX;
+        FBox2D Box(ForceInit);
+        for(int32 I=0;I<2;++I){
+            auto* Section=Jet->GetProcMeshSection(I);
+            if(!Section || !Section->bSectionVisible || !Jet->GetMaterial(I) || Section->ProcIndexBuffer.IsEmpty()) return false;
+            for(const auto& Vertex:Section->ProcVertexBuffer){
+                const FVector P=Jet->GetComponentTransform().TransformPosition(Vertex.Position);
+                const double X=(P-At)|Shell->GetForwardVector();
+                Tail=FMath::Min(Tail,X);
+                Head=FMath::Max(Head,X);
+                Near=FMath::Min(Near,(P-View.Location)|View.Rotation.Vector());
+                Box+=Project(P);
+            }
+        }
+        const auto Pixel=Project(At);
+        UE_LOG(LogTemp,Display,TEXT("REEL anchorFlight f=%d engine=%llu shot=%d object=%u jet=%u at=%.4f,%.4f,%.4f xy=%.3f,%.3f depth=%.4f scale=%.6f tail=%.4f head=%.4f near=%.4f span=%.3f,%.3f"),
+            CaptureFrame,uint64(GFrameCounter),AnchorStart,Shell->GetUniqueID(),Jet->GetUniqueID(),At.X,At.Y,At.Z,Pixel.X,Pixel.Y,
+            Depth,Scale.X,Tail,Head,Near,Box.GetSize().X,Box.GetSize().Y);
+        return Scale.Equals(FVector(Scale.X),.001);
+    }
+
     void SurfacePost(UWorld* World,ELevelTick,float)
     {
         // Observe the live owner's components after input. Do not change residency,
@@ -1746,7 +1885,8 @@ struct FReel
         FString Mesh=TEXT("none");
         const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
         if(CaptureFrame==0) SurfaceRound=State->RoundNumber;
-        if(!Gear || Hero->Frozen || Gear->InventoryLife()!=ArmedLife || Gear->Local.Life!=ArmedLife ||
+        if(!Gear || Hero->Frozen || (Anchor?Hero->Wounds.Life!=ArmedLife:
+           Gear->InventoryLife()!=ArmedLife || Gear->Local.Life!=ArmedLife) ||
            State->RoundNumber!=SurfaceRound) return Stop(TEXT("surface life or round changed"));
         const bool Legacy=!Circuit && (FocusKey==2 || FocusKey==3);
         const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
@@ -1782,7 +1922,7 @@ struct FReel
                 if(CaptureFrame>=32 && ArmWidth<2048) return Stop(TEXT("Missing or undersized character arm maps"));
                 ++Sleeves;
             }
-            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || ContactSurface() || RotarySurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || ContactSurface() || RotarySurface() || Anchor) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
@@ -1790,7 +1930,7 @@ struct FReel
                 ++Actions;
                 if(Duet && Stock->GetAttachParent()) Slides[int32(Stock->GetAttachParent()->GetRelativeLocation().Y<0.)]=Stock;
                 Stroke=Stock->GetRelativeLocation();
-                if(OwnerOptics || ContactSurface()) Drum=Stock;
+                if(OwnerOptics || ContactSurface() || Anchor) Drum=Stock;
                 if(Vortex || VaultSurface() || WispSurface() || RotarySurface()){
                     Drum=Stock;
                     const auto& Pose=Stock->GetRelativeTransform();
@@ -1841,6 +1981,14 @@ struct FReel
                     break;
                 }
                 Params.AddIgnoredComponent(Blocker);
+            }
+        }
+        if(Anchor && CaptureFrame>=30){
+            if(Item.Form!=ArenaCatalog::EForm::Anchor || !Body || !Drum || Collectors!=1 || Actions!=1 || Hands!=2 ||
+               !SampleAnchor(*State,*Hero,*PC,*Body,*Drum,Signal)){
+                UE_LOG(LogTemp,Warning,TEXT("REEL invalid Anchor f=%d collectors=%d actions=%d hands=%d flights=%d"),
+                    CaptureFrame,Collectors,Actions,Hands,AnchorCount);
+                return Stop(TEXT("invalid Anchor assembly"));
             }
         }
         if(BeaconSurface() && CaptureFrame>=30){
@@ -2122,6 +2270,7 @@ struct FReel
         if(Knife) return FilmKnife(*World,*Mode,*State,*Hero,*PC,Dt);
         const double Now=World->GetTimeSeconds();
         CaptureFrame=Frame;
+        if(Anchor) return FilmAnchor(*World,*Hero,*PC,Dt);
         if(!Ice && !ContactSurface() && !BeaconSurface() && Hero->Health<400) Hero->Health=500;
         if(Hero->bMenu) Press(*PC,EKeys::Escape,true),Press(*PC,EKeys::Escape,false);
 
@@ -2413,6 +2562,14 @@ void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Valu
 
 void ObserveLaunch(UStaticMeshComponent* Mesh,const USceneComponent* Visible,uint8 Form,bool Right)
 {
+    if(ActiveReel && !ActiveReel->Done && ActiveReel->Anchor && Form==uint8(ArenaCatalog::EForm::Anchor)){
+        if(ActiveReel->AnchorShell.IsValid() || Mesh!=Visible || ActiveReel->AnchorCount+1!=ActiveReel->Accepted ||
+           ActiveReel->CaptureFrame!=(ActiveReel->AnchorCount==0?60:144))
+            ++ActiveReel->Stray;
+        ActiveReel->AnchorShell=Mesh;
+        ActiveReel->AnchorStart=ActiveReel->CaptureFrame;
+        ++ActiveReel->AnchorCount;
+    }
     if(ActiveReel && !ActiveReel->Done && ActiveReel->BeaconSurface() && Form==uint8(ArenaCatalog::EForm::Translocator)){
         if(ActiveReel->BeaconCore.IsValid() || (ActiveReel->Disc!=FReel::EDisc::Launch &&
            ActiveReel->Disc!=FReel::EDisc::Airborne &&

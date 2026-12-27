@@ -186,7 +186,7 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
             const FVector Axis=Space.InverseTransformVectorNoScale(Drum.GetRightVector());
             Json.Appendf(TEXT(",\"collarRad\":%.10f"),FMath::Atan2(Axis.Z,Axis.Y));
         }
-        if(Body->GetStaticMesh()->GetName()==TEXT("SM_ImpactHammer158")){
+        if(Body->GetStaticMesh()->GetName()==TEXT("SM_ImpactHammer158") || Body->GetStaticMesh()->GetName()==TEXT("SM_Anchor158")){
             const FVector Stroke=Space.InverseTransformPosition(Drum.GetComponentLocation());
             Json.Appendf(TEXT(",\"pistonCm\":%.8f"),Stroke.X);
         }
@@ -366,7 +366,7 @@ static bool MeasureFlux(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     return Frame==299 && Samples==270 && Dumps==5 && !Blocked;
 }
 
-enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator };
+enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator, Anchor };
 
 struct FCircuitGripStudy
 {
@@ -389,6 +389,11 @@ static const FCircuitGripStudy* CircuitStudy(EGripTrial Trial)
     case EGripTrial::Chorus: return &Chorus;
     case EGripTrial::Minigun: return &Minigun;
     case EGripTrial::Hammer: return &Hammer;
+    case EGripTrial::Anchor:{
+        static constexpr FCircuitGripStudy Anchor={TEXT("SM_Anchor158"),TEXT("SM_Anchor158_Action"),
+            TEXT("AnchorGripStudy"),TEXT("ANCHOR"),{35,60,65,82,144}};
+        return &Anchor;
+    }
     case EGripTrial::Translocator:{
         static constexpr FCircuitGripStudy Disc={TEXT("SM_Translocator158"),TEXT("SM_Translocator158_Action"),
             TEXT("TranslocatorGripStudy"),TEXT("TRANSLOCATOR"),{35,60,68,144,175}};
@@ -487,6 +492,12 @@ static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const US
 {
     return MeasurePair(Hero,Body,Drum,Frame,View,
                        !View?EGripTrial::Vortex:Glacier?EGripTrial::Glacier:EGripTrial::Pulse);
+}
+
+static bool MeasureAnchor(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Sleeve,
+                          int32 Frame,const FMinimalViewInfo& View)
+{
+    return MeasurePair(Hero,Body,Sleeve,Frame,&View,EGripTrial::Anchor);
 }
 
 static bool MeasureTranslocator(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Disc,
