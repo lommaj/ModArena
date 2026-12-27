@@ -172,7 +172,10 @@ public:
                 const bool Tactical=Item.Form==EForm::Spark || Item.Form==EForm::Wave || Item.Form==EForm::SaltPrism ||
                     Item.Form==EForm::Fold || Item.Form==EForm::Skip || Item.Form==EForm::Chime || Item.Form==EForm::Reach ||
                     Item.Form==EForm::M4A1S || Item.Form==EForm::Veil || Item.Form==EForm::Deagle || Item.Form==EForm::Knot;
+                const bool Left=Hand->ComponentHasTag(TEXT("ArenaSupportGrip")) || Hand->ComponentHasTag(TEXT("ArenaPrimeHand"));
+                if(!ArenaView::MatchesCharacterGrip(Hand,Left)) return Fail(TEXT("grip and outfit differ"));
                 for(const FName Slot:Hand->GetMaterialSlotNames()){
+                    if(Slot==TEXT("Outfit")) continue;
                     auto* Surface=Hand->GetMaterial(Hand->GetMaterialIndex(Slot));
                     if(auto* MID=Cast<UMaterialInstanceDynamic>(Surface)) Surface=MID->Parent;
                     const FString Target=FString::Printf(TEXT("/Game/Rigs/Grip/Surface158/MI_Grip158_%s_%s"),

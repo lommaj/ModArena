@@ -312,10 +312,12 @@ static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const US
         FResult& Result=Support?Left:Right;
         if(Result.Faces || !Glove->IsRegistered() || !Glove->bOnlyOwnerSee || Glove->bOwnerNoSee ||
            Glove->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson || !Glove->GetSkinnedAsset() ||
-           Glove->GetSkinnedAsset()->GetName()!=(Support?TEXT("SK_Glove_L"):TEXT("SK_Glove_R")) ||
+           !ArenaView::MatchesCharacterGrip(Glove,Support) ||
            !Tree.Check(*Glove,Drum,Result) || !Fixed.Check(*Glove,Body,Support?LeftFixed:RightFixed)) return false;
         (Support?LeftHand:RightHand)=Glove;
     }
+    if(Frame==1 && RightHand && LeftHand)
+        UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s left=%s"),*RightHand->GetSkinnedAsset()->GetName(),*LeftHand->GetSkinnedAsset()->GetName());
     UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
         View?TEXT("OWNER"):TEXT("VORTEX"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
         FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,

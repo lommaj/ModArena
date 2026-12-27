@@ -13,14 +13,15 @@ from mathutils import Vector as V
 from mathutils.bvhtree import BVHTree
 
 assert bpy.app.background and "--" in sys.argv
-args=sys.argv[sys.argv.index("--")+1:]
-assert args[2:] in ([],["audit"],["motion"])
-audit_only=args[2:]==["audit"]
-motion_only=args[2:]==["motion"]
-out,src=map(Path,args[:2])
-assert out.resolve() == Path("D:/MA/HandLab/Smooth")
-log = out/("Motion.log" if motion_only else "Audit.log" if audit_only else "Build.log")
-log.write_text("")
+if __name__ == '__main__':
+    args=sys.argv[sys.argv.index("--")+1:]
+    assert args[2:] in ([],["audit"],["motion"])
+    audit_only=args[2:]==["audit"]
+    motion_only=args[2:]==["motion"]
+    out,src=map(Path,args[:2])
+    assert out.resolve() == Path("D:/MA/HandLab/Smooth")
+    log = out/("Motion.log" if motion_only else "Audit.log" if audit_only else "Build.log")
+    log.write_text("")
 
 def say(line):
     with log.open("a") as f:
@@ -668,8 +669,9 @@ def main():
     if errors:raise RuntimeError("Unresolved collector contact")
     say("HAND ready")
 
-try:
-    main()
-except Exception:
-    say(traceback.format_exc())
-    raise
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        say(traceback.format_exc())
+        raise

@@ -748,6 +748,27 @@ function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[l
     "ownerPaths=$paired closeNoGlint=$short maxPathPx=$maxPx"
 }
 
+function Get-RecordedGrip([string]$Log){
+    # LOD0 counts from the clean staged imports. Both sides must be from
+    # the same actor. Unreal checks the actual assets and the live MID.
+    $sizes=@{
+        CS_CT=@(20115,14573,20114,14592)
+        CS_T=@(20533,14954,20498,14960)
+        Q3F_Trooper=@(20163,14692,20168,14671)
+        Q3_Ranger=@(20160,14627,20297,14697)
+        Q3_Visor=@(20148,14642,20213,14663)
+        UT_Commando=@(20481,14897,20501,14890)
+        UT_Xan=@(20644,15065,20608,15056)
+        Variant_Cryo=@(20334,14786,20257,14734)
+    }
+    $record=@(Select-String -LiteralPath $Log -Pattern 'GRIP_ROSTER ')
+    if($record.Count -ne 1 -or $record[0].Line -cnotmatch 'GRIP_ROSTER right=SK_(\w+)_R left=SK_\1_L\s*$' -or $Matches[1] -cnotin $sizes.Keys){
+        throw "Missing, mixed or unknown grip meshes in $Log"
+    }
+    $n=$sizes[$Matches[1]]
+    @{right=@{faces=$n[0];vertices=$n[1]};left=@{faces=$n[2];vertices=$n[3]}}
+}
+
 function Measure-OwnerOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$Frames){
     # No pre-roll for texture residency. The view may first attach on tick 0 or 1.
     $rail=$Playlist -eq 'InstaFreeze'
@@ -852,13 +873,14 @@ function Measure-OwnerOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$
            [array]::LastIndexOf($lines,$summary[0]) -le [array]::LastIndexOf($lines,$grips[-1])){
             throw "Missing, incomplete or blocked owner grip study in $Log"
         }
+        $counts=Get-RecordedGrip $Log
         $faces=if($rail){860}else{700}
         $movingMin=$fixedMin=1.
         $fixedMax=0.
         for($i=0;$i -lt $grips.Count;++$i){
             $f=$first+$i
             $engine=$clock+$f
-            if($grips[$i] -cnotmatch "OWNER_GRIP f=$f frame=$engine rotor=$faces right=23168 left=23168 rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$"){
+            if($grips[$i] -cnotmatch "OWNER_GRIP f=$f frame=$engine rotor=$faces right=$($counts.right.faces) left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$"){
                 throw "Invalid or intersecting owner grip at f=$f in $Log"
             }
             # Measurements saturate at 1 cm. A distant slide is fine, but
@@ -880,6 +902,7 @@ function Measure-OwnerOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$
 }
 
 function Measure-ReelVortex([string]$Log,[string]$Life,[int]$Frames){
+    $counts=Get-RecordedGrip $Log
     # Cold switch at frame 1. Record the four actual resident widths on BOTH
     # mounts, including the warm-up frames before the ordinary lighting check.
     $records=@(Select-String -LiteralPath $Log -Pattern 'REEL vortex f=')
@@ -934,7 +957,7 @@ function Measure-ReelVortex([string]$Log,[string]$Life,[int]$Frames){
             throw "Vortex angle $now after $angle at frame $f for pocket $index in $Log"
         }
         $angle=$now
-        if($grips[$i].Line -cnotmatch "VORTEX_GRIP f=$f frame=(\d+) rotor=(37704) right=(23168) left=(23168) rGapCm=(\d+\.\d+) lGapCm=(\d+\.\d+) rHits=0 lHits=0 rFixedCm=(\d+\.\d+) lFixedCm=(\d+\.\d+) rFixedHits=0 lFixedHits=0\s*$" -or
+        if($grips[$i].Line -cnotmatch "VORTEX_GRIP f=$f frame=(\d+) rotor=(37704) right=($($counts.right.faces)) left=($($counts.left.faces)) rGapCm=(\d+\.\d+) lGapCm=(\d+\.\d+) rHits=0 lHits=0 rFixedCm=(\d+\.\d+) lFixedCm=(\d+\.\d+) rFixedHits=0 lFixedHits=0\s*$" -or
            [long]$Matches[1] -le $lastFrame){throw "Vortex grip contact or stale sample f=$f in $Log"}
         $lastFrame=[long]$Matches[1]
         if([double]$Matches[7] -le 0 -or [double]$Matches[7] -ge 1 -or
@@ -1181,7 +1204,8 @@ function Assert-OwnerGripExports([string]$Log,[bool]$Rail){
     $mesh=if($Rail){'SM_Glacier158'}else{'SM_Pulse158'}
     $bodyFaces,$actionFaces,$sample=if($Rail){12212,860,58}else{30156,700,63}
     $tip=if($Rail){65.12,0.,-1.31}else{48.81,0.,-1.86}
-    $slots='Binding,Ceramic,Leather,Rubber,Signal,Titanium,Woven'
+    $counts=Get-RecordedGrip $Log
+    $slots='Binding,Ceramic,Leather,Outfit,Rubber,Signal,Titanium,Woven'
     $lines=Get-Content -LiteralPath $Log
     foreach($f in 1,45,$sample,70,83){
         $path=Join-Path $folder ('OwnerGrip-{0:D3}.json' -f $f)
@@ -1217,8 +1241,8 @@ function Assert-OwnerGripExports([string]$Log,[bool]$Rail){
         }
         foreach($side in 'left','right'){
             $hand=$data.$side
-            if($hand.f.Count -ne 23168 -or $hand.v.Count -ne 17025 -or $hand.uv.Count -ne $hand.v.Count -or
-               $hand.weights.Count -ne $hand.v.Count -or $hand.bones.Count -ne 19 -or $hand.sections.Count -ne 7){
+            if($hand.f.Count -ne $counts[$side].faces -or $hand.v.Count -ne $counts[$side].vertices -or $hand.uv.Count -ne $hand.v.Count -or
+               $hand.weights.Count -ne $hand.v.Count -or $hand.bones.Count -ne 19 -or $hand.sections.Count -ne 8){
                 throw "Incomplete $side glove in $path"
             }
             $end=0
@@ -1226,6 +1250,7 @@ function Assert-OwnerGripExports([string]$Log,[bool]$Rail){
                 if($s.Count -ne 3 -or $s[1] -ne $end -or $s[2] -lt 1 -or $s[2] -ne [int]$s[2]){
                     throw "Missing or overlapping $side glove section in $path"
                 }
+                if($s[0] -ceq 'Outfit' -and $s[2] -ne ($counts[$side].faces-19552)){throw "Wrong outfit coverage in $path"}
                 $end+=[int]$s[2]
                 $s[0]
             }

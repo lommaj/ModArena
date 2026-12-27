@@ -118,8 +118,11 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
        Glove->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Glove->GetGenerateOverlapEvents() ||
        !Glove->bOnlyOwnerSee || bool(Glove->bHiddenInGame)!=(Missing || Sleeve) ||
        Glove->GetAttachParent()!=Body || !Glove->GetRelativeTransform().Equals(FTransform::Identity) ||
-       !Glove->GetSkinnedAsset() || Glove->GetSkinnedAsset()->GetName()!=TEXT("SK_Glove_R") ||
-       Glove->GetNumMaterials()!=7 || Glove->GetBoneIndex(TEXT("index_03"))==INDEX_NONE ||
+       !Glove->GetSkinnedAsset() ||
+       (Row.Form==ArenaCatalog::EForm::Sleeve ?
+            Glove->GetSkinnedAsset()->GetName()!=TEXT("SK_Glove_R") || Glove->GetNumMaterials()!=7 :
+            !ArenaView::MatchesCharacterGrip(Glove,false)) ||
+       Glove->GetBoneIndex(TEXT("index_03"))==INDEX_NONE ||
        !Model.ClosedIndex.GetLocation().Equals(FVector(5.,4.87,-12.54),.05)) return false;
     if(!Missing && (!Safe(Model.Mechanism.Part.Get()) || !Model.Mechanism.Part->bOnlyOwnerSee ||
        Model.Mechanism.Part->GetAttachParent()!=Body || Model.Mechanism.Part->GetStaticMesh()->GetName()!=

@@ -5,6 +5,7 @@
 namespace ArenaCatalog { enum class EForm : uint8; struct FRow; }
 
 class AActor;
+class UPoseableMeshComponent;
 class UStaticMeshComponent;
 class UProceduralMeshComponent;
 class AArenaState;
@@ -35,6 +36,7 @@ FFraming Framing(ArenaCatalog::EForm Form,double Aspect,bool bInjector=false);
 #if WITH_EDITOR
 FString CharacterArmPath(const AActor* Subject);
 bool MatchesCharacter(const UStaticMeshComponent* Arm);
+bool MatchesCharacterGrip(const UPoseableMeshComponent* Hand,bool Left);
 #endif
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS

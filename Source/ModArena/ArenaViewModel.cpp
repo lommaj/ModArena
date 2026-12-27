@@ -38,12 +38,24 @@ namespace ArenaView
 using ArenaCatalog::EForm;
 // A pose-specific extract of the character, with its original UVs. Don't
 // infer the outfit from the weapon, playlist or the local viewer's profile.
-static FString ArmPackage(const USkeletalMesh* Skin)
+static FString RosterName(const USkeletalMesh* Skin)
 {
     if(!Skin) return {};
     FString Name=Skin->GetOutermost()->GetName();
     if(!Name.RemoveFromStart(TEXT("/Game/Rigs/Roster/SK_")) || Name.Contains(TEXT("/"))) return {};
-    return FString(ArmRoot)+Name;
+    return Name;
+}
+
+static FString ArmPackage(const USkeletalMesh* Skin)
+{
+    const FString Name=RosterName(Skin);
+    return Name.IsEmpty()?FString{}:FString(ArmRoot)+Name;
+}
+
+static FString GripPackage(const USkeletalMesh* Skin,bool Left)
+{
+    const FString Name=RosterName(Skin);
+    return Name.IsEmpty()?FString{}:FString(TEXT("/Game/Rigs/Grip/Roster158/SK_"))+Name+(Left?TEXT("_L"):TEXT("_R"));
 }
 
 #if WITH_EDITOR
@@ -58,6 +70,17 @@ bool MatchesCharacter(const UStaticMeshComponent* Arm)
     const auto* Runner=Arm?Cast<AArenaRunner>(Arm->GetOwner()):nullptr;
     return Runner && Arm->GetStaticMesh() && Arm->GetStaticMesh()->GetOutermost()->GetName()==CharacterArmPath(Runner) &&
         Arm->GetNumMaterials()==1 && Arm->GetMaterial(0) && Arm->GetMaterial(0)==Runner->GetMesh()->GetMaterial(0);
+}
+
+bool MatchesCharacterGrip(const UPoseableMeshComponent* Hand,bool Left)
+{
+    const auto* Runner=Hand?Cast<AArenaRunner>(Hand->GetOwner()):nullptr;
+    const auto* Subject=Runner?Runner->GetMesh():nullptr;
+    if(!Subject || !Hand->GetSkinnedAsset() || !Subject->GetMaterial(0)) return false;
+    const FString Path=GripPackage(Subject->GetSkeletalMeshAsset(),Left);
+    return !Path.IsEmpty() && Hand->GetSkinnedAsset()->GetPathName()==Path+TEXT(".")+FPackageName::GetShortName(Path) &&
+        Hand->GetNumMaterials()==8 && Hand->GetMaterialIndex(TEXT("Outfit"))==7 &&
+        Hand->GetMaterial(7)==Subject->GetMaterial(0);
 }
 #endif
 enum ECoat { Rubber, Graphite, Titanium, Porcelain, Signal, Flux, Glass, Count };
@@ -1537,6 +1560,58 @@ void ArenaView::DrawHeldReload(UProceduralMeshComponent* Gun,const AArenaState* 
 
 struct FArenaViewModel
 {
+    // Each camera hand follows its own displayed pawn. Cache even a missing
+    // package until the outfit or kit changes. Team MIDs can change in place.
+    struct FGripBinding
+    {
+        TWeakObjectPtr<USkeletalMesh> Source;
+        bool Bound=false,Tactical=false,Character=false,Mirrored=false;
+
+        static USkeletalMesh* Load(const FString& Path)
+        {
+            auto* Mesh=!Path.IsEmpty() && FPackageName::DoesPackageExist(Path)?
+                LoadObject<USkeletalMesh>(nullptr,*Path):nullptr;
+            if(!Mesh) return nullptr;
+            for(const FName Bone:FArenaGripBoneCache::BoneNames)
+                if(Mesh->GetRefSkeleton().FindBoneIndex(Bone)==INDEX_NONE) return nullptr;
+            return Mesh;
+        }
+
+        // Returns true when the caller must solve a fresh pose. Keep the
+        // original left mesh and mirrored-right fallback for older installs.
+        bool Sync(UPoseableMeshComponent* Hand,const USkeletalMeshComponent* Outfit,bool Left,bool UseTactical,
+            USkinnedAsset* MirrorFallback=nullptr)
+        {
+            auto* Fabric=Outfit?Outfit->GetMaterial(0):nullptr;
+            auto* Skin=Fabric?Outfit->GetSkeletalMeshAsset():nullptr;
+            const bool Change=!Bound || Source.IsStale() || Source.Get()!=Skin || Tactical!=UseTactical;
+            if(Change){
+                Bound=true;
+                Source=Skin;
+                Tactical=UseTactical;
+                auto* Mesh=Load(ArenaView::GripPackage(Skin,Left));
+                Character=Mesh && Mesh->GetMaterials().Num()==8 && Mesh->GetMaterials()[7].MaterialSlotName==TEXT("Outfit");
+                if(!Character){
+                    Mesh=Left && Tactical?Load(TEXT("/Game/Rigs/Grip/Tactical158/SK_Glove_L158")):nullptr;
+                    if(!Mesh) Mesh=Load(Left?TEXT("/Game/Rigs/Grip/SK_Glove_L"):TEXT("/Game/Rigs/Grip/SK_Glove_R"));
+                }
+                Mirrored=!Mesh && MirrorFallback;
+                USkinnedAsset* Next=Mesh?Mesh:MirrorFallback;
+                Hand->EmptyOverrideMaterials();
+                // PoseableMesh initializes RequiredBones on a bone-count
+                // change. All roster extracts intentionally have equal counts.
+                if(Hand->GetSkinnedAsset() && Hand->GetSkinnedAsset()!=Next)
+                    Hand->SetSkinnedAssetAndUpdate(nullptr);
+                Hand->SetSkinnedAssetAndUpdate(Next);
+                if(Hand->GetSkinnedAsset()) ApplyGripSurface(Hand,Tactical);
+            }
+            if((Character || Mirrored) && Hand->GetMaterialIndex(TEXT("Outfit"))==7 && Hand->GetMaterial(7)!=Fabric)
+                Hand->SetMaterial(7,Fabric);
+            return Change;
+        }
+    };
+    FGripBinding RightBinding,SupportBinding,PrimeBinding;
+
     // G can be held through firing, reloading or changing slots. This
     // owner-only left hand has a constant grasp independent of recoil.
     TWeakObjectPtr<UPoseableMeshComponent> PrimeHand;
@@ -1572,9 +1647,6 @@ struct FArenaViewModel
         const FPrimeFit* Fit=nullptr;
         for(const auto& Entry:Fits) if(Entry.Type==Kind){Fit=&Entry;break;}
         if(!Fit) return false;
-        if(PrimeKind==Kind && PrimeHand.IsValid() && PrimeProp.IsValid() && PrimeLight.IsValid()) return true;
-        auto* Mesh=FPackageName::DoesPackageExist(Fit->Path)?LoadObject<UStaticMesh>(nullptr,Fit->Path):nullptr;
-        if(!Mesh || Mesh->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
         auto Mount=[](UPrimitiveComponent* Part,USceneComponent* Root){
             Part->SetupAttachment(Root);
             Part->SetOnlyOwnerSee(true);
@@ -1590,16 +1662,18 @@ struct FArenaViewModel
             Part->RegisterComponent();
         };
         if(!PrimeHand.IsValid()){
-            auto* Skin=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Rigs/Grip/SK_Glove_L"));
-            if(!Skin) return false;
             auto* Hand=NewObject<UPoseableMeshComponent>(Hero);
             Hand->ComponentTags.Add(TEXT("ArenaPrimeHand"));
-            Hand->SetSkinnedAssetAndUpdate(Skin);
-            ApplyGripSurface(Hand,false);
             Mount(Hand,Body.Get());
             PrimeHand=Hand;
+            PrimeBinding={};
         }
         auto* Hand=PrimeHand.Get();
+        const bool Changed=PrimeBinding.Sync(Hand,Hero->GetMesh(),true,false);
+        if(!Hand->GetSkinnedAsset()) return false;
+        if(!Changed && PrimeKind==Kind && PrimeProp.IsValid() && PrimeLight.IsValid()) return true;
+        auto* Mesh=FPackageName::DoesPackageExist(Fit->Path)?LoadObject<UStaticMesh>(nullptr,Fit->Path):nullptr;
+        if(!Mesh || Mesh->GetMaterialIndex(TEXT("Ion"))==INDEX_NONE) return false;
         if(!PrimeProp.IsValid()){
             auto* Part=NewObject<UStaticMeshComponent>(Hero);
             Part->ComponentTags.Add(TEXT("ArenaPrimeProp"));
@@ -1635,6 +1709,7 @@ struct FArenaViewModel
         Sleeve.AddToTranslation(Palm.GetLocation()-Sleeve.TransformPosition(Joint));
         Hand->SetBoneTransformByName(TEXT("cuff"),Sleeve,EBoneSpaces::ComponentSpace);
         Hand->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
+        Hand->RefreshBoneTransforms();
         const int32 Signal=Hand->GetMaterialIndex(TEXT("Signal"));
         if(Signal!=INDEX_NONE && GripSignal.IsValid()) Hand->SetMaterial(Signal,GripSignal.Get());
         PrimeProp->EmptyOverrideMaterials();
@@ -1770,6 +1845,28 @@ struct FArenaViewModel
         for(int32 i=0;i<UE_ARRAY_COUNT(Labels);++i) Hand->SetMaterial(Slots[i],Surfaces[i]);
     }
 
+    void SyncGrip(AArenaRunner* Hero)
+    {
+        if(!Grip.IsValid()) return;
+        // The hidden Lance glove stays stock. Its visible arm is handled by SyncArm.
+        const auto* Outfit=Form==ArenaView::EForm::Sleeve?nullptr:Hero->GetMesh();
+        const bool Tactical=TacticalGlove(Form) && !Hero->IsA<ARelayRunner>();
+        if(!RightBinding.Sync(Grip.Get(),Outfit,false,Tactical)) return;
+        bTacticalGrip=Tactical;
+        GripBones.InitializeFromMesh(Grip.Get());
+        ClosedIndex=GripBones.bValid[3]?GripBones.RefCS[3]:FTransform::Identity;
+        LastPressure=-1.;
+        LastGripStamp=-1.f;
+        const int32 Signal=Grip->GetMaterialIndex(TEXT("Signal"));
+        GripSignal=Signal==INDEX_NONE?nullptr:Grip->CreateDynamicMaterialInstance(Signal);
+        LastGripTeam=-2;
+        LastGripForm=ArenaView::EForm::Count;
+        if(PrimeHand.IsValid() && GripSignal.IsValid()){
+            const int32 PrimeSlot=PrimeHand->GetMaterialIndex(TEXT("Signal"));
+            if(PrimeSlot!=INDEX_NONE) PrimeHand->SetMaterial(PrimeSlot,GripSignal.Get());
+        }
+    }
+
     void UpdateGrip(float Flash,bool Stable,bool Reduced)
     {
         UpdateGrip(Flash,1.f,0.f,0.f,0.f,Stable,Reduced,-1,false);
@@ -1847,12 +1944,13 @@ struct FArenaViewModel
         const double Pressure=Inputs.bVault?.75+.25*Handling.Pressure:
             Handling.Pressure*(Inputs.bGlacier?.15:1.);
         if(FitForm==LastFittedGrip && FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f) && LastPressure==Pressure) return;
+        const bool bRebound=LastPressure<0.;
         LastGripStamp=Stamp;
         LastPressure=Pressure;
         if(!ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs)) return;
         // A cold swap can follow the component tick. Commit the new grip
         // before this frame is skinned, including at zero trigger pressure.
-        const bool bCommitGrip=Fitted || LastFittedGrip!=ArenaView::EForm::Count;
+        const bool bCommitGrip=Fitted || LastFittedGrip!=ArenaView::EForm::Count || bRebound;
         LastFittedGrip=FitForm;
         ON_SCOPE_EXIT { if(bCommitGrip) Grip->RefreshBoneTransforms(); };
         if(Pressure<=0.) return;
@@ -1916,28 +2014,18 @@ struct FArenaViewModel
             Part->SetVisibility(false);
             Part->RegisterComponent();
         };
-        // Only the tactical left hand uses recomputed tangents and the
-        // low-gloss materials. Never carry its overrides across a kit switch.
-        const bool Tactical=bTacticalGrip;
-        if(!Support.IsValid() || bTacticalSupport!=Tactical){
-            const bool Create=!Support.IsValid();
-            auto* Hand=Create?NewObject<UPoseableMeshComponent>(Hero):Support.Get();
-            if(Create) Hand->ComponentTags.Add(TEXT("ArenaSupportGrip"));
-            auto LoadLeft=[](const TCHAR* Path)->USkeletalMesh*{
-                auto* Mesh=FPackageName::DoesPackageExist(Path)?LoadObject<USkeletalMesh>(nullptr,Path):nullptr;
-                return Mesh && Mesh->GetRefSkeleton().FindBoneIndex(TEXT("index_02"))!=INDEX_NONE?Mesh:nullptr;
-            };
-            auto* LeftMesh=Tactical?LoadLeft(TEXT("/Game/Rigs/Grip/Tactical158/SK_Glove_L158")):nullptr;
-            if(!LeftMesh) LeftMesh=LoadLeft(TEXT("/Game/Rigs/Grip/SK_Glove_L"));
-            bSupportIsLeft=LeftMesh!=nullptr;
-            bTacticalSupport=Tactical;
-            Hand->EmptyOverrideMaterials();
-            Hand->SetSkinnedAssetAndUpdate(LeftMesh?LeftMesh:Grip->GetSkinnedAsset());
-            ApplyGripSurface(Hand,Tactical);
-            SupportBones=FArenaGripBoneCache{};
-            SupportBones.InitializeFromMesh(Hand);
-            if(Create) Mount(Hand);
+        if(!Support.IsValid()){
+            auto* Hand=NewObject<UPoseableMeshComponent>(Hero);
+            Hand->ComponentTags.Add(TEXT("ArenaSupportGrip"));
+            Mount(Hand);
             Support=Hand;
+            SupportBinding={};
+        }
+        const bool Rebound=SupportBinding.Sync(Support.Get(),Hero->GetMesh(),true,bTacticalGrip,Grip->GetSkinnedAsset());
+        if(Rebound){
+            bSupportIsLeft=!SupportBinding.Mirrored;
+            bTacticalSupport=bTacticalGrip;
+            SupportBones.InitializeFromMesh(Support.Get());
             SupportForm=EForm::Count;
             LastSupportPressure=-1.f;
         }
@@ -2209,7 +2297,7 @@ struct FArenaViewModel
                 Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
-                if(Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || Form==EForm::Vortex ||
+                if(Rebound || Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || Form==EForm::Vortex ||
                    Form==EForm::Pulse || Form==EForm::Beam || bInjector) Support->RefreshBoneTransforms();
             }
         }
@@ -2361,39 +2449,16 @@ struct FArenaViewModel
             LocalShell->bForceMipStreaming=true;
             Collector=Make(LocalShell,Body.Get());
             Collector->ComponentTags.Add(TEXT("ArenaCollector"));
-            constexpr const TCHAR* GripPath=TEXT("/Game/Rigs/Grip/SK_Glove_R");
-            auto* Mesh=FPackageName::DoesPackageExist(GripPath)?LoadObject<USkeletalMesh>(nullptr,GripPath):nullptr;
-            if(Mesh && Mesh->GetRefSkeleton().FindBoneIndex(TEXT("index_02"))!=INDEX_NONE){
-                auto* Glove=NewObject<UPoseableMeshComponent>(Hero);
-                Glove->SetSkinnedAssetAndUpdate(Mesh);
-                Glove->ComponentTags.Add(TEXT("ArenaGrip"));
-                Grip=Make(Glove,Body.Get());
-                GripBones.InitializeFromMesh(Glove);
-                if(GripBones.bValid[3]) ClosedIndex=GripBones.RefCS[3];
-                LastGripStamp=-1.f;
-            }else{
-                UE_LOG(LogTemp,Warning,TEXT("GRIP unavailable %s"),GripPath);
-            }
+            auto* Glove=NewObject<UPoseableMeshComponent>(Hero);
+            Glove->ComponentTags.Add(TEXT("ArenaGrip"));
+            Grip=Make(Glove,Body.Get());
+            RightBinding={};
             Hero->Eyes->SetEnableFirstPersonFieldOfView(true);
             Hero->Eyes->SetFirstPersonFieldOfView(76.f);
             Hero->Eyes->SetEnableFirstPersonScale(true);
             Hero->Eyes->SetFirstPersonScale(.309f);
         }
-        // Relay Spy borrows the Modern Strike knife but keeps the team's field kit.
-        const bool Tactical=TacticalGlove(Form) && !Hero->IsA<ARelayRunner>();
-        if(Grip.IsValid() && (!GripSignal.IsValid() || bTacticalGrip!=Tactical)){
-            bTacticalGrip=Tactical;
-            Grip->EmptyOverrideMaterials();
-            ApplyGripSurface(Grip.Get(),bTacticalGrip);
-            const int32 SigIdx=Grip->GetMaterialIndex(TEXT("Signal"));
-            GripSignal=SigIdx==INDEX_NONE?nullptr:Grip->CreateDynamicMaterialInstance(SigIdx);
-            if(PrimeHand.IsValid() && GripSignal.IsValid()){
-                const int32 PrimeSlot=PrimeHand->GetMaterialIndex(TEXT("Signal"));
-                if(PrimeSlot!=INDEX_NONE) PrimeHand->SetMaterial(PrimeSlot,GripSignal.Get());
-            }
-            LastGripTeam=-2;
-            LastGripForm=ArenaView::EForm::Count;
-        }
+        SyncGrip(Hero);
         // Body remains the shared transform and visibility parent. Removing the
         // inactive geometry keeps the previous form hidden after any menu closes.
         if(LanceArm.IsValid()){
@@ -2597,7 +2662,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         Model.SeenSwift=Gear?Gear->SwiftSequence():0;
         Model.SwiftFlash=0.f;
         Model.SeenHeat=Gear?Gear->HeatSequence():0;
-    }
+    }else Model.SyncGrip(this);
     Model.SyncLight(this,Viewer==this);
     if(!Model.Body->IsVisible()) Model.Body->SetVisibility(true,true);
     const bool Dual=Entry.Form==EForm::Duet && Gear && Gear->IsDualWielding() &&
@@ -2609,7 +2674,7 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if(!Other.Body.IsValid()){
             Other.CollectorPath=Entry.Collector;
             Other.Build(this,State->Alloy,Entry);
-        }
+        }else Other.SyncGrip(this);
         if(!Other.Body->IsVisible()) Other.Body->SetVisibility(true,true);
     }
 
@@ -3268,6 +3333,79 @@ bool ASaltRunner::VerifySpectatorGear(const AArenaRunner* Focus,const AArenaStat
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 #include "ArenaCollectorProof.inl"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaCharacterGripTest,"ModArena.Gear.CharacterGrip",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaCharacterGripTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!World) return false;
+    const auto Previous=ArenaView::Review;
+    ON_SCOPE_EXIT { ArenaView::Review=Previous; World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Hero=World->SpawnActor<AArenaRunner>();
+    if(!Hero || !PC || !State || !State->Alloy) return false;
+    State->bFromLobby=State->Ready=true;
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Hero);
+    PC->SetViewTarget(Hero);
+    ArenaView::Review={};
+    ArenaView::Review.Subject=Hero;
+    ArenaView::Review.Item=&ArenaCatalog::Base[0];
+    auto* Outfit=Hero->GetMesh();
+    auto Wear=[&](USkeletalMesh* Skin){
+        Outfit->EmptyOverrideMaterials();
+        Outfit->SetSkeletalMesh(Skin);
+        Hero->UpdateViewModel(State,0.f);
+    };
+    // Start before the replicated outfit is available, keeping the same
+    // hands and carbine through all eight skin changes at zero recoil.
+    Wear(nullptr);
+    auto* Model=Hero->ViewModel.Get();
+    if(!Model || !Model->Grip.IsValid() || !Model->Support.IsValid()) return false;
+    auto* Right=Model->Grip.Get();
+    auto* Left=Model->Support.Get();
+    auto Fallback=[&]{
+        return Right->GetSkinnedAsset() && Right->GetSkinnedAsset()->GetName()==TEXT("SK_Glove_R") &&
+            Left->GetSkinnedAsset() && Left->GetSkinnedAsset()->GetName()==TEXT("SK_Glove_L") &&
+            Right->GetNumMaterials()==7 && Left->GetNumMaterials()==7;
+    };
+    auto Matched=[&]{
+        return Right==Model->Grip.Get() && Left==Model->Support.Get() && Right->IsVisible() && Left->IsVisible() &&
+            ArenaView::MatchesCharacterGrip(Right,false) && ArenaView::MatchesCharacterGrip(Left,true) &&
+            !ArenaView::MatchesCharacterGrip(Right,true);
+    };
+    if(!TestTrue(TEXT("Late outfit uses fallback"),Fallback())) return false;
+    TArray<FTransform> Rest;
+    for(auto* Hand:{Right,Left}) for(const FName Bone:FArenaGripBoneCache::BoneNames)
+        Rest.Add(Hand->GetBoneTransformByName(Bone,EBoneSpaces::ComponentSpace));
+    for(const TCHAR* Name:{TEXT("Variant_Cryo"),TEXT("Q3_Ranger"),TEXT("Q3_Visor"),TEXT("Q3F_Trooper"),
+        TEXT("UT_Commando"),TEXT("UT_Xan"),TEXT("CS_CT"),TEXT("CS_T")}){
+        auto* Skin=LoadObject<USkeletalMesh>(nullptr,*(FString(TEXT("/Game/Rigs/Roster/SK_"))+Name));
+        if(!TestNotNull(Name,Skin)) return false;
+        Wear(Skin);
+        if(!TestTrue(FString::Printf(TEXT("Exact matched pair %s"),Name),Matched())) return false;
+        int32 I=0;
+        for(auto* Hand:{Right,Left}) for(const FName Bone:FArenaGripBoneCache::BoneNames)
+            if(!TestTrue(FString::Printf(TEXT("Grip pose %s %s"),Name,*Bone.ToString()),
+                Rest[I++].Equals(Hand->GetBoneTransformByName(Bone,EBoneSpaces::ComponentSpace),.01))) return false;
+    }
+    const auto* Signal=Model->GripSignal.Get();
+    if(!TestNotNull(TEXT("Team material"),Outfit->CreateDynamicMaterialInstance(0))) return false;
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Team-only change preserves the wrist"),Matched() && Signal && Signal==Model->GripSignal.Get());
+    ArenaView::Review.Item=&ArenaCatalog::Rows(TEXT("salt"))[3];
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Tactical handoff"),Matched() && Model->bTacticalGrip && Model->bTacticalSupport);
+    ArenaView::Review.Item=&ArenaCatalog::Rows(TEXT("instafreeze"))[0];
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Glacier restores Field"),Matched() && !Model->bTacticalGrip && !Model->bTacticalSupport);
+    Wear(nullptr);
+    TestTrue(TEXT("Outfit loss clears both overrides"),Fallback() && !ArenaView::MatchesCharacterGrip(Left,true));
+    return !HasAnyErrors();
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaThrowMotionTest,"ModArena.Salt.GrenadeMotion",
     EAutomationTestFlags::EditorContext|EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)

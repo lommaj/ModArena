@@ -4,6 +4,8 @@ python MeasureGripVisibility.py "D:/MA/Playtests158/PT103/Study/*/OwnerGrip-045.
 Prints JSON lines. Projected counts include self-occlusion. Visible counts also
 include all three other opaque meshes. Pixel-center geometry only, two-sided,
 no HUD, alpha, temporal filtering or post FX. Not a contact or fidelity test.
+For roster hands, each side's "outfit" counts only the Outfit material.
+These pixels also belong to the existing bone regions. Legacy hands omit it.
 """
 import argparse
 import glob
@@ -74,7 +76,7 @@ def raster(points, faces):
 
 
 def hem(vertices, points, bones):
-    # HandForge's 24-sided terminal ring is 2.6 cm past the cuff joint
+    # Both the original ring and the roster rim lie 2.6 cm past the cuff joint
     # on its 9 cm axis, including the actual posed longitudinal stretch.
     c, h = np.array(bones["cuff"]), np.array(bones["hand"])
     axis = c - h
@@ -127,12 +129,29 @@ def hand_stats(hand, points, faces, winner, nearest, side):
         record["visible"] += shown
     if sum(row["projected"] for row in regions.values()) != len(p):
         raise ValueError("root dominates a visible triangle")
-    return dict(projected=len(p), visible=int(visible.sum()),
-                hiddenBy={name: int((nearest[p] == i).sum())
-                          for i, name in enumerate(PARTS) if name != side},
-                hemGapPx=hem(np.asarray(hand["v"]), points,
-                             {b[0]: b[1:] for b in hand["bones"]}),
-                regions=regions, visibleByBone=bones)
+    result = dict(projected=len(p), visible=int(visible.sum()),
+                  hiddenBy={name: int((nearest[p] == i).sum())
+                            for i, name in enumerate(PARTS) if name != side},
+                  hemGapPx=hem(np.asarray(hand["v"]), points,
+                               {b[0]: b[1:] for b in hand["bones"]}),
+                  regions=regions, visibleByBone=bones)
+    # The cuff bone also drives the seals and meter. Attribute coverage by
+    # the winning triangle's actual section, without rendering the sleeve alone.
+    sections = hand.get("sections", [])
+    if any(row[0] == "Outfit" for row in sections):
+        end = 0
+        for slot, first, count in sections:
+            if type(first) is not int or type(count) is not int or first != end or count <= 0:
+                raise ValueError("noncontiguous hand section ranges")
+            end += count
+            if slot == "Outfit":
+                if "outfit" in result:
+                    raise ValueError("duplicate Outfit section")
+                mask = (winner[p] >= first) & (winner[p] < end)
+                result["outfit"] = dict(projected=int(mask.sum()), visible=int((mask & visible).sum()))
+        if end != len(faces):
+            raise ValueError("section ranges do not cover the entire hand")
+    return result
 
 
 def measure(data):
