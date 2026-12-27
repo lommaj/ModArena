@@ -44,23 +44,25 @@ $chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 
 $hammerSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 10 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $miniSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 11 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $discSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 12 -and !$Sustain -and !$AlternateHold
-$anchorSurface=$SurfaceArena -in 'Sunlock','Cableworks' -and $Modes[0] -eq 'Relay' -and $WeaponKey -eq 4 -and !$Sustain -and !$AlternateHold
+$relaySurface=$SurfaceArena -in 'Sunlock','Cableworks' -and $Modes[0] -eq 'Relay' -and !$Sustain -and !$AlternateHold
+$anchorSurface=$relaySurface -and $WeaponKey -eq 4
+$swiftSurface=$relaySurface -and $WeaponKey -eq 1
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
 }
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
-    if($anchorSurface){
-        if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife){throw 'Anchor requires one five-second Relay capture'}
+    if($anchorSurface -or $swiftSurface){
+        if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife){throw 'Swift and Anchor require one five-second Relay capture'}
         $SurfaceArena=if($SurfaceArena -eq 'Sunlock'){'Sunlock'}else{'Cableworks'}
-    }elseif($SurfaceArena -in 'Sunlock','Cableworks'){throw 'Use Relay key 4 without other switches on Sunlock and Cableworks'}
+    }elseif($SurfaceArena -in 'Sunlock','Cableworks'){throw 'Use Relay key 1 or 4 without other switches on Sunlock and Cableworks'}
     elseif($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
        (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$discSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
         throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11. Circuit 12 uses neither switch.'
     }else{$SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}}
 }
-if($WeaponKey -and !$railSurface -and !$anchorSurface -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
+if($WeaponKey -and !$railSurface -and !$anchorSurface -and !$swiftSurface -and ($Modes.Count -ne 1 -or $Modes[0] -notin 'ArenaDM','Circuit' -or
    ($Modes[0] -eq 'ArenaDM' -and $WeaponKey -gt 10))){throw 'WeaponKey requires ArenaDM 1..10 or Circuit 1..12 alone'}
 if($Knife -and ($Modes.Count -ne 1 -or $Modes[0] -ne 'Salt' -or $Seconds -ne 5 -or $WeaponKey -or $Sustain -or $AlternateHold)){
     throw 'Knife requires -Modes Salt -Seconds 5 alone'
@@ -170,6 +172,7 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     }
     if($Playlist -eq 'Instagib'){$label='LANCE'}
     if($Playlist -eq 'Relay' -and $Key -eq 4){$label='ANCHOR'}
+    if($Playlist -eq 'Relay' -and $Key -eq 1){$label='SWIFT'}
     if($Playlist -eq 'InstaFreeze'){$label='GLACIER'}
     if(!$label){throw "No $Playlist item at key $Key"}
     $start=@(Select-String -LiteralPath $Log -Pattern 'REEL focus ')
@@ -181,6 +184,11 @@ function Assert-FocusedReel([string]$Log,[int]$Count,[int]$Key,[bool]$Continuous
     }
     $items=@(Select-String -LiteralPath $Log -Pattern 'REEL circuit ')
     if($Playlist -eq 'Relay'){
+        if($Key -eq 1){
+            if($Count -ne 300 -or $Continuous -or $Alt -or $items.Count){throw 'Unexpected Swift capture mode'}
+            Assert-SwiftShots $shots.Line
+            return
+        }
         if($Count -ne 300 -or $Continuous -or $Alt -or $Key -ne 4 -or $items.Count -or $shots.Count -ne 2 -or
            $shots[0].Line -cnotmatch 'REEL shot f=60 key=4 slot=3 display=3 life=(\d+) held=1 heavy=0 valid=1\s*$' -or
            $shots[1].Line -cnotmatch "REEL shot f=144 key=4 slot=3 display=3 life=$($Matches[1]) held=1 heavy=1 valid=1\s*$"){
@@ -1478,6 +1486,221 @@ function Measure-ChorusSurface([string]$Log,[int]$Life,[bool]$Link){
     " turns=$fired linked=$([int]$Link) maxAngleError=$worst gripSamples=270 dumps=5 minClearPx=$minClear minFlashPx=$minFlash maxFlashGapPx=$maxFlash $paths"
 }
 
+function Assert-SwiftPoses([string]$Log,[long]$Clock,[double]$Fov,[hashtable]$Tips,[hashtable]$Counts){
+    $folder=Split-Path -Parent $Log
+    if(@(Get-ChildItem -LiteralPath $folder -Filter 'OwnerGrip-*.json' -File).Count -ne 5){throw 'Expected five Swift poses'}
+    $focal=640./[math]::Tan([math]::PI*$Fov/360.)
+    foreach($f in 35,61,67,73,115){
+        $path=Join-Path $folder ('OwnerGrip-{0:D3}.json' -f $f)
+        $s=Get-Content -LiteralPath $path -Raw -ErrorAction Stop|ConvertFrom-Json -ErrorAction Stop
+        $pose=$Tips[$f]
+        if($s.frame -ne $f -or $s.engine -ne $Clock+$f -or $s.mesh -cne 'SM_Swift158' -or $s.units -cne 'UE collector cm' -or
+           $s.body.v.Count -ne 25408 -or $s.rotor.v.Count -ne 1336 -or $s.body.f.Count -ne 30660 -or $s.rotor.f.Count -ne 1448 -or
+           $s.leftFinFaces -ne 724 -or $s.leftFinVertices -ne 668 -or $s.camera.Count -ne 4 -or $s.fov -ne $Fov -or
+           (SwiftDistance $s.muzzle @(45.,0.,.87)) -gt .001 -or (SwiftDistance $s.muzzleLeft @(45.,-2.055,.87)) -gt .001 -or
+           (SwiftDistance $s.muzzleRight @(45.,2.055,.87)) -gt .001 -or $null -eq $s.leftFinCm -or $null -eq $s.rightFinCm -or
+           (SwiftDistance @($s.leftFinCm,$s.rightFinCm) $pose.fins) -gt .001){throw "Invalid Swift assembly at f=$f"}
+        foreach($side in 'right','left'){Assert-RosterHand $s.$side $side $Counts[$side] $path}
+        # Both fins share one occluder, but each must remain on its side and
+        # only the selected bank may move. Measure the actual posed geometry.
+        foreach($bank in 0,1){
+            $base=668*$bank
+            $low=[double]::PositiveInfinity
+            $high=[double]::NegativeInfinity
+            for($i=724*$bank;$i -lt 724*($bank+1);++$i){
+                $face=$s.rotor.f[$i]
+                if($face.Count -ne 3){throw "Incomplete Swift fin in $path"}
+                foreach($ix in $face){
+                    if(($ix -isnot [long] -and $ix -isnot [int]) -or $ix -lt $base -or $ix -ge $base+668){
+                        throw "Crossed Swift fin indices at f=$f"
+                    }
+                }
+            }
+            for($i=$base;$i -lt $base+668;++$i){
+                $p=$s.rotor.v[$i]
+                $y=$p[1]*(2*$bank-1)
+                if($p.Count -ne 3 -or $y -lt .448 -or $y -gt 1.936 -or $p[2] -lt 4.687 -or $p[2] -gt 6.731){
+                    throw "Wrong Swift fin mount at f=$f"
+                }
+                $low=[math]::Min($low,[double]$p[0])
+                $high=[math]::Max($high,[double]$p[0])
+            }
+            $x=$pose.fins[$bank]-4.51*$bank
+            if([math]::Abs($low-22.26094-$x) -gt .001 -or [math]::Abs($high-27.243-$x) -gt .001){
+                throw "Incorrect Swift fin travel at f=$f"
+            }
+        }
+        foreach($point in $s.camera){
+            if($point.Count -ne 3){throw "Missing Swift camera vector at f=$f"}
+            foreach($v in $point){if($v -isnot [ValueType] -or !([math]::Abs([double]$v) -lt 1000)){throw "Invalid Swift camera at f=$f"}}
+        }
+        $ports=foreach($tip in $s.muzzleLeft,$s.muzzleRight){
+            $at=[double[]]$s.camera[0]
+            foreach($i in 0..2){
+                foreach($j in 0..2){$at[$i]+=$tip[$j]*($s.camera[$j+1][$i]-$s.camera[0][$i])}
+            }
+            if($at[0] -le 10.){throw "Clipped Swift muzzle at f=$f"}
+            ,@(($at[1]*$focal/$at[0]),(-$at[2]*$focal/$at[0]))
+        }
+        if((SwiftDistance $ports[$pose.port] $pose.xy) -gt .01){throw "Incorrect calibrated Swift muzzle f=$f"}
+        if($f -eq 35){$rest=$ports}
+    }
+    # Validate all launches against the independently projected banks,
+    # including those without a full geometry dump. The transverse move
+    # and recoil may shift the screen X slightly, but never to the bridge.
+    $width=$rest[1][0]-$rest[0][0]
+    if($width -lt 10.){throw 'Swift ports are not visibly separated'}
+    foreach($pose in $Tips.Values){
+        if([math]::Abs($pose.xy[0]-$rest[$pose.port][0]) -ge $width/3.){
+            throw 'Swift muzzle crossed port lanes'
+        }
+    }
+}
+
+# Relay key 1 is the Courier kit. Haste accelerates movement, not the
+# nailgun clock. Carry the 95 ms remainder across the first uninterrupted
+# hold, then start the independent 670 ms alternate at the new press.
+function Assert-SwiftShots([string[]]$Shots){
+    if($Shots.Count -ne 9){throw 'Expected eight Swift primaries and one alternate'}
+    for($i=0;$i -lt $Shots.Count;++$i){
+        $alt=[int]($i -eq 8)
+        $f=if($alt){144}else{60+[math]::Ceiling(5.7*$i)}
+        if($Shots[$i] -cnotmatch "REEL shot f=$f key=1 slot=0 display=0 life=([1-9]\d*) held=1 heavy=$alt valid=1\s*$"){
+            throw "Missing accepted Swift launch at f=$f"
+        }
+        if(!$i){$id=$Matches[1]}
+        if($Matches[1] -ne $id){throw 'Courier respawned during the hold'}
+    }
+}
+
+function Measure-SwiftSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena){
+    $lines=Get-Content -LiteralPath $Log
+    $views=@($lines -cmatch 'REEL swift ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'SWIFT_GRIP_STUDY ')
+    $shots=@($lines -cmatch 'REEL shot ')
+    $nails=@($lines -cmatch 'REEL nail ')
+    $barrels=@($lines -cmatch 'REEL barrel ')
+    $exits=@($lines -cmatch 'EXIT mesh view=owner ')
+    Assert-SwiftShots $shots
+    $counts=Get-RecordedGrip $Log
+    if($Life -le 0 -or $Eyes.Count -ne 270 -or $views.Count -ne 270 -or $grips.Count -ne 270 -or
+       $barrels.Count -ne $shots.Count -or $nails.Count -ne $shots.Count -or $exits.Count -ne $shots.Count -or
+       $summary.Count -ne 1 -or $summary[0] -cnotmatch 'SWIFT_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
+       @($lines -cmatch "TEAMAI start map=$Arena mode=CTF bots=[1-9]\d* ").Count -ne 1 -or
+       @($lines -cmatch "REEL armed f=0 life=$Life granted=0\s*$").Count -ne 1 -or
+       ($lines -cmatch 'REEL (refill|beam|approach|glint) ')){throw 'Incomplete Courier match or launch evidence'}
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    $pattern="REEL swift f=(\d+) engine=(\d+) owner=(\d+) life=$Life round=(\d+) slot=0 ammo=(\d+) reserve=144 hp=(\d+) haste=($n) ready=([01]) next=($n) now=($n) lmb=([01]) rmb=([01]) aid=([01]) maps=$maps left=$maps right=$maps fins=($n),($n) seq=(\d+) port=([01]) signal=($v) tip=($v) xy=($n,$n)\s*$"
+    function SwiftDistance([double[]]$A,[double[]]$B){
+        if($A.Count -ne $B.Count -or $A.Count -notin 2,3){throw 'Invalid Swift vector'}
+        $d=0.
+        for($j=0;$j -lt $A.Count;++$j){$d+=($A[$j]-$B[$j])*($A[$j]-$B[$j])}
+        [math]::Sqrt($d)
+    }
+    function SwiftSmooth([double]$T){
+        $t=[math]::Max(0.,[math]::Min($T,1.))
+        $t*$t*(3.-2.*$t)
+    }
+    $tips=@{}; $objects=@{}
+    $total=$changes=0
+    $maxGrip=$maxGap=0.
+    $last=-100
+    $focal=640./[math]::Tan([math]::PI*$Fov/360.)
+    for($f=30;$f -lt 300;++$f){
+        if($views[$f-30] -cnotmatch $pattern){throw "Missing Swift telemetry or atlas f=$f"}
+        if($f -eq 30){
+            $clock=[long]$Matches[2]-30; $owner=$Matches[3]; $round=$Matches[4]
+            $start=[double]$Matches[10]; $base=[long]$Matches[16]; $port=[int]$Matches[17]
+        }
+        $tick=$clock+$f
+        $fired=$total -lt $shots.Count -and $shots[$total].Contains("REEL shot f=$f ")
+        if($fired){
+            if($total -and $port -ne [int]$Matches[17]){++$changes}
+            $port=[int]$Matches[17]
+            $last=$f; ++$total
+        }
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $tick -or $Matches[3] -ne $owner -or $Matches[4] -ne $round -or
+           [int]$Matches[5] -ne 36-$total -or [int]$Matches[6] -notin 1..100 -or [long]$Matches[16] -ne $base+$total -or
+           [int]$Matches[17] -ne $port -or [math]::Abs(([double]$Matches[10]-$start)-($f-30)/60.) -gt .001 -or
+           [int]$Matches[11] -ne [int]($f -ge 60 -and $f -lt 105) -or [int]$Matches[12] -ne [int]($f -ge 144 -and $f -lt 180) -or
+           [int]$Matches[13] -ne [int]($f -in 120,121)){throw "Wrong Swift clock, input, sequence, port or inventory at f=$f"}
+        $cast=[int]($f -ge 120)
+        if([math]::Abs([double]$Matches[7]-($start+1.5+3)*$cast) -gt .001 -or [int]$Matches[8] -ne 1-$cast -or
+           [math]::Abs([double]$Matches[9]-($start+1.5+14)*$cast) -gt .001){throw "Bad Courier haste or cooldown at f=$f"}
+        $age=[math]::Min(1.,($f-$last+1)/6.3)
+        $stroke=-2.*((SwiftSmooth ($age/.27))-(SwiftSmooth (($age-.34)/.66)))
+        $signal=[double[]]($Matches[18] -split ',')
+        $fins=[double[]]@($Matches[14],$Matches[15])
+        # The steady idle varies with the moving pose. The long alternate
+        # briefly drains the lamp until its 670 ms cooldown completes.
+        $gain=$signal[0]
+        $idle=$f -lt 60 -or ($f -ge 106 -and $f -lt 144) -or $f -ge 185
+        $elapsed=$f-$last
+        if($gain -lt .23 -or $gain -gt 2.45001 -or ($idle -and ($gain -lt .79 -or $gain -gt .95)) -or
+           ($fired -and [math]::Abs($gain-2.45) -gt .00001) -or
+           ($f -eq 150 -and ($gain -lt .30 -or $gain -gt .48)) -or
+           ($f -ge 151 -and $f -le 184 -and (($gain-$previous) -lt .004 -or ($gain-$previous) -gt .025)) -or
+           ($elapsed -in 2..5 -and $gain -ge $previous) -or ($elapsed -ge 4 -and $gain -gt 1.35)){
+            throw "Wrong Swift idle, peak or signal decay at f=$f"
+        }
+        $previous=$gain
+        if([math]::Abs($fins[$port]-$stroke) -gt .001 -or [math]::Abs($fins[1-$port]) -gt .001 -or
+           [math]::Abs($signal[1]-.34191*$gain) -gt .00001 -or
+           [math]::Abs($signal[2]-.03434*$gain) -gt .00001){throw "Wrong Swift fins or signal at f=$f"}
+        $tip=[double[]]($Matches[19] -split ',')
+        $xy=[double[]]($Matches[20] -split ',')
+        $tips[$f]=@{port=$port; xy=$xy; fins=$fins; tip=$tip}
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$tick rotor=1448 right=$($counts.right.faces) left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[2] -le 0 -or [double]$Matches[3] -le 0 -or [double]$Matches[4] -le 0){
+            throw "Invalid Swift hand clearance at f=$f"
+        }
+        $maxGrip=[math]::Max($maxGrip,[math]::Max([double]$Matches[3],[double]$Matches[4]))
+        if($maxGrip -ge .5){throw "Unseated Swift grip at f=$f"}
+        if(!$fired){continue}
+        $i=$total-1
+        $alt=[int]($f -eq 144)
+        $seq=$base+$total
+        if($nails[$i] -cnotmatch "REEL nail f=$f engine=$tick id=([1-9]\d*) carrier=Sphere proxy=SteelGlow port=$port seq=$seq tip=($v) xy=($n,$n)\s*$"){
+            throw "Missing visible Swift projectile for port $port at f=$f"
+        }
+        $id=$Matches[1]
+        $pos=[double[]]($Matches[2] -split ',')
+        $pixel=[double[]]($Matches[3] -split ',')
+        $gap=SwiftDistance $tip $pos
+        $px=SwiftDistance $xy $pixel
+        $maxGap=[math]::Max($maxGap,$px)
+        $depth=(SwiftDistance $pos $Eyes[$f])/[math]::Sqrt(1.+($pixel[0]*$pixel[0]+$pixel[1]*$pixel[1])/($focal*$focal))
+        # Actor tick sets size from the camera cache. After camera recoil
+        # the independently sampled proxy must sit on the new socket.
+        if($exits[$i] -cnotmatch "EXIT mesh view=owner form=Swift alt=$alt id=$id engine=$tick visible=1 scale=($n) depth=($n) gap=($n)\s*$"){
+            throw "Unpaired Swift owner exit at f=$f"
+        }
+        $cached=[double]$Matches[2]
+        $scale=[math]::Min(.10,[math]::Max(.0026*$cached,(SwiftSmooth (($cached-24.)/266.))))
+        if($objects.ContainsKey($id) -or $gap -gt .01 -or $px -gt .05 -or $depth -le 10. -or
+           [math]::Abs($pixel[0]) -gt 640 -or [math]::Abs($pixel[1]) -gt 360 -or
+           [math]::Abs($cached-$depth) -gt 2. -or [math]::Abs([double]$Matches[1]-$scale) -gt .00001 -or
+           [math]::Abs([double]$Matches[3]) -gt .01 -or
+           $barrels[$i] -cnotmatch "REEL barrel f=$f mesh=SM_Swift158 id=$id gapCm=($n) gapPx=($n) depth=($n) focal=($n) scale=($n) engine=$tick socket=1\s*$" -or
+           [math]::Abs([double]$Matches[1]-$gap) -gt .0003 -or [math]::Abs([double]$Matches[2]-$px) -gt .002 -or
+           [math]::Abs([double]$Matches[3]-$depth) -gt .002 -or [math]::Abs([double]$Matches[4]-$focal) -gt .01 -or
+           [math]::Abs([double]$Matches[5]-$scale) -gt .00001){throw "Swift nail or muzzle mismatch at f=$f"}
+        $objects[$id]=$true
+    }
+    # NetId parity belongs to the whole match. Another player's projectile
+    # between two of ours may repeat a port, but both feeds must be exercised.
+    if($total -ne 9 -or $changes -lt 2 -or (SwiftDistance $Eyes[59] $Eyes[60]) -gt .01 -or
+       (SwiftDistance $Eyes[143] $Eyes[144]) -lt 1. -or
+       @($lines -cmatch "RELAY support id=$owner role=0 allies=\d+\s*$").Count -ne 1){
+        throw 'Incomplete Swift feeds, steady/moving launches or Courier ability'
+    }
+    Assert-SwiftPoses $Log $clock $Fov $tips $counts
+    " swift owner=$owner nails=$total changes=$changes ammo=27 reserve=144 haste=3 maxGapPx=$maxGap maxGripCm=$maxGrip"
+}
+
 function Measure-AnchorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena){
     $lines=Get-Content -LiteralPath $Log
     $views=@($lines -cmatch 'REEL anchor ')
@@ -2211,6 +2434,8 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
     $anchor=$Playlist -eq 'Relay' -and $Key -eq 4
     if($anchor){$mesh='SM_Anchor158'; $anchorEyes=@{}}
+    $swift=$Playlist -eq 'Relay' -and $Key -eq 1
+    if($swift){$mesh='SM_Swift158'; $swiftEyes=@{}}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
     $circuit=$Playlist -eq 'Circuit'
     $wisp=$circuit -and $Key -eq 8
@@ -2228,10 +2453,10 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($hammer){'SM_ImpactHammer158'}elseif($mini){'SM_Minigun158'}elseif($disc){'SM_Translocator158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
-    $lens=if($circuit -or $anchor){74}elseif($Playlist -eq 'Instagib'){53}else{76}
+    $lens=if($circuit -or $anchor -or $swift){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor -or $swift){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -2298,6 +2523,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         # It is the only tick allowed to displace this eye over a metre.
         if($disc){$discEyes[$next]=$eye}
         if($anchor){$anchorEyes[$next]=$eye}
+        if($swift){$swiftEyes[$next]=$eye}
         if(!$disc -or $next -ne 144){$maxStep=[Math]::Max($maxStep,[Math]::Sqrt($step))}
         $maxDrift=[Math]::Max($maxDrift,[Math]::Sqrt($drift))
         if($maxStep -gt 100){throw "Surface eye jumped $maxStep cm at frame $next in $Log"}
@@ -2367,12 +2593,13 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         elseif($hammer){Measure-HammerSurface $Log $life $AlternateHold.IsPresent}
         elseif($disc){Measure-TranslocatorSurface $Log $life $discEyes $fov}
         elseif($anchor){Measure-AnchorSurface $Log $life $anchorEyes $fov $Arena}
+        elseif($swift){Measure-SwiftSurface $Log $life $swiftEyes $fov $Arena}
         elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
         elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
     if($OwnerOptics){$optics+=Measure-OwnerOptics $Log $Playlist $life $frames}
-    if($Live -and ($flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor -or $mesh -eq 'SM_Vortex158')){
+    if($Live -and ($flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor -or $swift -or $mesh -eq 'SM_Vortex158')){
         Assert-LiveRoster $Log $mesh
     }
     "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"
@@ -2791,6 +3018,7 @@ foreach($mode in $Modes){
     if($hammerSurface){$argv+='-HammerGripStudy','-PulseProof'}
     if($discSurface){$argv+='-TranslocatorGripStudy','-PulseProof','-LaunchProof'}
     if($anchorSurface){$argv+='-AnchorGripStudy','-PulseProof','-LaunchProof'}
+    if($swiftSurface){$argv+='-SwiftGripStudy','-PulseProof','-LaunchProof'}
     if($miniSurface){$argv+='-MinigunGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}

@@ -1,8 +1,11 @@
 """Build Swift r03 in background Blender with MA_ATELIER set outside Content.
 Options --study (fit/lighting), --review (existing bake), --audit (existing FBX).
+Use --refit <approved folder> for the same atlas and byte-identical FBXs.
 """
+import hashlib
 import json
 import os
+import shutil
 from math import radians, tan, sin, cos, tau, atan2
 from pathlib import Path
 import sys
@@ -17,8 +20,25 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
+from SwiftFinish158 import surface
 from Pulse158 import fastener
 from Vortex158 import connected
+
+# --refit reuses an existing UV atlas. The reviewed source and exports must
+# travel together, as matching bounds and face counts cannot prove UV identity.
+REFIT_INPUTS = {
+    "SwiftSource.blend": "aa12d52504b4baf60f36ee1cdba534971385f5ef57f5cd8881463bf3adbf0df4",
+    "fbx/SM_Swift158.fbx": "fa6ed9a2cc02463ea5dda3b5bab6196d6a838a7b45c5f77daefaeec103e48dcd",
+    "fbx/SM_Swift158_Action.fbx": "5bfb841a20c5c9adb25605b016cbb252ce6946f0614b4229784ade96841bd982",
+    "fbx/SM_Swift158_Right.fbx": "0a2fcc7e82d17014d8f6ddd2249dbc7ee61370d2f7520fe6bfb8735dc9f3d470",
+}
+
+
+def check_refit(folder):
+    for name, expected in REFIT_INPUTS.items():
+        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != expected:
+            raise ValueError(f"Swift r03 refit input changed: {name}")
+
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Swift158'
@@ -41,11 +61,8 @@ def palette():
         'Black': ((.071,.076,.084),.092,.442,.56,(.136,.134,.125),5.,(1,2,4),(0,0,0),0,.056,'grip'),
     })
     mats=forge.build_procedural_materials(GLOW,3)
-    for name in ('Chalk','Char','Coal','Satin'):
-        studio.scuff(mats[name],(.383,.379,.354))
-        for node in mats[name].node_tree.nodes:
-            if node.type=='TEX_VORONOI' and node.feature=='DISTANCE_TO_EDGE':
-                node.inputs['Scale'].default_value=.76
+    for name in ('Chalk','Stream','Fin','Char','Coal','Gunmetal','DarkSteel','Black','BlackRubber'):
+        surface(mats[name])
     return mats
 
 
@@ -233,7 +250,7 @@ def render(objs,folder):
             ('play-pulse',None,None,0,None),('play-sun',None,None,0,None)]:
         if "--quick" in sys.argv and key not in ("play","front","pickup","side","rear","right","pulse"):
             continue
-        if STUDY and key in ('glance','opposite','play-pulse','play-sun'):
+        if STUDY and key not in ('side','play','detail','play-sun','pulse','rear','front','pickup'):
             continue
         active = key in ('pulse','play-pulse')
         objs[1].matrix_world = slide_tab(1. if active else 0.)
@@ -360,24 +377,42 @@ def main():
     folder=ROOT/('study' if STUDY else 'review')
     for d in (folder,ROOT/'fbx',ROOT/'textures'):
         d.mkdir(parents=True,exist_ok=True)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    prior = Path(sys.argv[sys.argv.index('--refit')+1]).resolve() if '--refit' in sys.argv else None
+    if prior:
+        if prior == ROOT:
+            raise ValueError('Choose a separate refit output folder')
+        check_refit(prior)
+        bpy.ops.wm.open_mainfile(filepath=str(prior/'SwiftSource.blend'))
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
     sc=bpy.context.scene
     sc.unit_settings.system='METRIC'
     sc.unit_settings.scale_length=.01
     bpy.context.preferences.filepaths.save_version=0
     forge.configure_cycles(sc,samples=8,use_gpu=True)
-    objs=make_meshes()
+    if prior:
+        objs=[bpy.data.objects['SM_'+NAME+s] for s in SUFFIXES]
+        keys=[[m.name for m in obj.data.materials] for obj in objs]
+        for mat in bpy.data.materials:
+            mat.name='Previous_'+mat.name
+        mats=palette()
+        for obj,slots in zip(objs,keys):
+            for i,name in enumerate(slots):
+                obj.data.materials[i]=mats[name]
+    else:
+        objs=make_meshes()
     source=measure(objs)
     if STUDY:
         bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'SwiftStudy.blend'),compress=True)
         if '--fit' not in sys.argv:render(objs,folder)
         return
-    forge.unwrap_combined_uv0(objs)
-    # Guarantee a full moat on both sides of every island in a shared bake.
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.pack_islands(rotate=True,margin_method='ADD',margin=.005)
-    bpy.ops.object.mode_set(mode='OBJECT')
+    if not prior:
+        forge.unwrap_combined_uv0(objs)
+        # Guarantee a full moat on both sides of every island in a shared bake.
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.pack_islands(rotate=True,margin_method='ADD',margin=.005)
+        bpy.ops.object.mode_set(mode='OBJECT')
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'SwiftSource.blend'),compress=True)
     tex = bake(objs)
     for key,label in zip(('base_color','normal','orm','emissive'),('BaseColor','Normal','ORM','Emissive')):
@@ -386,7 +421,11 @@ def main():
         tex[key] = str(target)
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
     for obj in objs:
-        forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+        path=ROOT/'fbx'/(obj.name+'.fbx')
+        if prior:
+            shutil.copyfile(prior/'fbx'/path.name,path)
+        else:
+            forge.export_fbx([obj],path)
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'SwiftBaked.blend'),compress=True)
     if "--fast" not in sys.argv:render(objs,folder)
     result = audit()

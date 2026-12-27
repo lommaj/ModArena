@@ -173,7 +173,8 @@ struct FMeshTree
 // Optional, bounded diagnostic for solving local wrist corrections. A study can
 // continue past a penetration, but must still fail the take at the final sample.
 static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshComponent* Body,UPoseableMeshComponent& Right,
-                       UPoseableMeshComponent* Left,int32 Frame,const FMinimalViewInfo* View)
+                       UPoseableMeshComponent* Left,int32 Frame,const FMinimalViewInfo* View,
+                       const UStaticMeshComponent* RightFin=nullptr)
 {
     FString Folder;
     if(!FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Folder) || FPaths::IsRelative(Folder)) return false;
@@ -197,6 +198,13 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
         }
         const FVector Tip=Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("Muzzle")));
         Json.Appendf(TEXT(",\"engine\":%llu,\"muzzle\":[%.7f,%.7f,%.7f]"),uint64(GFrameCounter),Tip.X,Tip.Y,Tip.Z);
+        if(RightFin){
+            const FVector A=Space.InverseTransformPosition(Drum.GetComponentLocation());
+            const FVector B=Space.InverseTransformPosition(RightFin->GetComponentLocation());
+            Json.Appendf(TEXT(",\"leftFinCm\":%.8f,\"rightFinCm\":%.8f"),A.X,B.X);
+            Json.Appendf(TEXT(",\"muzzleLeft\":[%.7f,%.7f,%.7f],\"muzzleRight\":[%.7f,%.7f,%.7f]"),
+                         Tip.X,Tip.Y-2.055,Tip.Z,Tip.X,Tip.Y+2.055,Tip.Z);
+        }
         Json.Appendf(TEXT(",\"mesh\":\"%s\",\"fov\":%.7f,\"camera\":["),*Body->GetStaticMesh()->GetName(),View->FOV);
         int32 Count=0;
         for(const auto& P:{FVector::ZeroVector,FVector::ForwardVector,FVector::RightVector,FVector::UpVector}){
@@ -296,8 +304,27 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
         Json+=TEXT("]}");
         return Count==Skin.Num();
     };
-    if(!Hardware(TEXT("body"),*Body) || !Hardware(TEXT("rotor"),Drum) ||
-       !Hand(TEXT("right"),Right) || (Left && !Hand(TEXT("left"),*Left))) return false;
+    if(!Hardware(TEXT("body"),*Body)) return false;
+    if(RightFin){
+        // Keep both independently posed fins in the single visibility occluder.
+        // Record the split so a study can check each part against its own stroke.
+        TArray<FVector> Points;
+        TArray<uint32> Indices;
+        for(const UStaticMeshComponent* Part:{&Drum,RightFin}){
+            const auto& LOD=Part->GetStaticMesh()->GetRenderData()->LODResources[0];
+            const auto& Vertices=LOD.VertexBuffers.PositionVertexBuffer;
+            const auto Xf=Part->GetComponentTransform().GetRelativeTransform(Space);
+            const uint32 Base=uint32(Points.Num());
+            for(uint32 I=0;I<Vertices.GetNumVertices();++I)
+                Points.Add(Xf.TransformPosition(FVector(Vertices.VertexPosition(I))));
+            const auto Faces=LOD.IndexBuffer.GetArrayView();
+            for(int32 I=0;I<Faces.Num();++I) Indices.Add(Base+Faces[I]);
+            if(Part==&Drum) Json.Appendf(TEXT(",\"leftFinFaces\":%d,\"leftFinVertices\":%d"),Indices.Num()/3,Points.Num());
+        }
+        if(!Geometry(TEXT("rotor"),Points.Num(),[&](int32 I){ return Points[I]; },Indices)) return false;
+        Json+=TEXT("}");
+    }else if(!Hardware(TEXT("rotor"),Drum)) return false;
+    if(!Hand(TEXT("right"),Right) || (Left && !Hand(TEXT("left"),*Left))) return false;
     Json+=TEXT("}");
     const FString Path=Folder/FString::Printf(TEXT("%sGrip-%03d.json"),Body->GetStaticMesh()->GetName()==TEXT("SM_Vortex158")?TEXT("Vortex"):TEXT("Owner"),Frame);
     return FFileHelper::SaveStringToFile(Json,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -366,7 +393,7 @@ static bool MeasureFlux(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     return Frame==299 && Samples==270 && Dumps==5 && !Blocked;
 }
 
-enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator, Anchor };
+enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator, Anchor, Swift };
 
 struct FCircuitGripStudy
 {
@@ -389,6 +416,11 @@ static const FCircuitGripStudy* CircuitStudy(EGripTrial Trial)
     case EGripTrial::Chorus: return &Chorus;
     case EGripTrial::Minigun: return &Minigun;
     case EGripTrial::Hammer: return &Hammer;
+    case EGripTrial::Swift:{
+        static constexpr FCircuitGripStudy Swift={TEXT("SM_Swift158"),TEXT("SM_Swift158_Action"),
+            TEXT("SwiftGripStudy"),TEXT("SWIFT"),{35,61,67,73,115}};
+        return &Swift;
+    }
     case EGripTrial::Anchor:{
         static constexpr FCircuitGripStudy Anchor={TEXT("SM_Anchor158"),TEXT("SM_Anchor158_Action"),
             TEXT("AnchorGripStudy"),TEXT("ANCHOR"),{35,60,65,82,144}};
@@ -404,7 +436,7 @@ static const FCircuitGripStudy* CircuitStudy(EGripTrial Trial)
 }
 
 static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame,
-                        const FMinimalViewInfo* View,EGripTrial Trial)
+                        const FMinimalViewInfo* View,EGripTrial Trial,const UStaticMeshComponent* RightFin=nullptr)
 {
     static FMeshTree Tree,Fixed; // Cache rigid meshes only, never a posed glove.
     const auto* Parent=Drum.GetAttachParent();
@@ -423,6 +455,20 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
        !Tree.Prepare(Drum.GetStaticMesh())) return false;
     if(Body.GetOwner()!=&Hero || !Body.IsRegistered() || !Body.IsVisible() || Body.bHiddenInGame ||
        !Fixed.Prepare(Body.GetStaticMesh())) return false;
+    static FMeshTree Second;
+    if((Trial==EGripTrial::Swift)!=(RightFin!=nullptr)) return false;
+    if(RightFin){
+        if(!Body.DoesSocketExist(TEXT("Muzzle")) || RightFin->GetAttachParent()!=Parent ||
+           RightFin->GetOwner()!=&Hero || !RightFin->IsRegistered() || !RightFin->IsVisible() || RightFin->bHiddenInGame ||
+           !RightFin->GetStaticMesh() || RightFin->GetStaticMesh()->GetName()!=TEXT("SM_Swift158_Right") ||
+           !RightFin->ComponentHasTag(TEXT("ArenaSwiftRight")) || Drum.ComponentHasTag(TEXT("ArenaSwiftRight")) ||
+           !Second.Prepare(RightFin->GetStaticMesh())) return false;
+        for(const UStaticMeshComponent* Fin:{&Drum,RightFin})
+            if(!Fin->ComponentHasTag(TEXT("ArenaMechanism")) || !Fin->bOnlyOwnerSee || Fin->bOwnerNoSee ||
+               Fin->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+               Fin->GetCollisionEnabled()!=ECollisionEnabled::NoCollision ||
+               !Fin->GetRelativeTransform().Equals(FTransform(FVector(Fin->GetRelativeLocation().X,0.,0.)),.0001)) return false;
+    }
     FResult Right,Left,RightFixed,LeftFixed;
     UPoseableMeshComponent* RightHand=nullptr;
     UPoseableMeshComponent* LeftHand=nullptr;
@@ -436,6 +482,12 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
            Glove->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson || !Glove->GetSkinnedAsset() ||
            !ArenaView::MatchesCharacterGrip(Glove,Support) ||
            !Tree.Check(*Glove,Drum,Result) || !Fixed.Check(*Glove,Body,Support?LeftFixed:RightFixed)) return false;
+        if(RightFin){
+            FResult Other;
+            if(!Second.Check(*Glove,*RightFin,Other) || Other.Faces!=Result.Faces) return false;
+            Result.GapSq=FMath::Min(Result.GapSq,Other.GapSq);
+            Result.Hits+=Other.Hits;
+        }
         (Support?LeftHand:RightHand)=Glove;
     }
     if(!RightHand || !Right.Faces || (OneHand ? LeftHand!=nullptr : (!LeftHand || !Left.Faces))) return false;
@@ -448,7 +500,8 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         if(Frame==(Circuit?30:1))
             UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s left=%s"),*RightHand->GetSkinnedAsset()->GetName(),*LeftHand->GetSkinnedAsset()->GetName());
         UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
-            Vortex?TEXT("VORTEX"):TEXT("OWNER"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
+            Vortex?TEXT("VORTEX"):TEXT("OWNER"),Frame,uint64(GFrameCounter),
+            Tree.Faces.Num()+(RightFin?Second.Faces.Num():0),Right.Faces,Left.Faces,
             FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,
             FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
     }
@@ -462,7 +515,7 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         Blocked+=int32(!Clear);
         // Dump selected phases while testing all equipped hands every frame.
         for(int32 Sample:Circuit->Frames) if(Frame==Sample){
-            if(!WriteStudy(Drum,&Body,*RightHand,LeftHand,Frame,View)) return false;
+            if(!WriteStudy(Drum,&Body,*RightHand,LeftHand,Frame,View,RightFin)) return false;
             ++Dumps;
         }
         if(Frame<299) return true;
@@ -499,6 +552,12 @@ static bool MeasureAnchor(AArenaRunner& Hero,const UStaticMeshComponent& Body,co
                           int32 Frame,const FMinimalViewInfo& View)
 {
     return MeasurePair(Hero,Body,Sleeve,Frame,&View,EGripTrial::Anchor);
+}
+
+static bool MeasureSwift(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& LeftFin,
+                         const UStaticMeshComponent& RightFin,int32 Frame,const FMinimalViewInfo& View)
+{
+    return MeasurePair(Hero,Body,LeftFin,Frame,&View,EGripTrial::Swift,&RightFin);
 }
 
 static bool MeasureTranslocator(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Disc,

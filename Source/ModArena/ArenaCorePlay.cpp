@@ -985,8 +985,8 @@ bool AArenaMode::LaunchRelayProjectile(AArenaRunner* Who,uint8 RoleIndex,bool He
             ArenaProjectileArt::Dress(Shape,Match,RoleIndex,false,false,Heavy,false,true);
             Orb.Visual=Shape;
             // An input can arrive after the flight tick. Seat the visible
-            // rocket at the launch port now without advancing the solver.
-            if(RoleIndex==Relay::Anchor && !Sentry)
+            // rocket or nail at its port now without advancing the solver.
+            if((RoleIndex==Relay::Anchor || RoleIndex==Relay::Courier) && !Sentry)
                 ArenaProjectileArt::Update(Shape,Match,Orb.At,Orb.Velocity,RoleIndex,false,false,
                     Orb.TrailTimer,0.f,Heavy,false,true,FVector::UpVector,&Orb.Exit);
         }
@@ -1764,7 +1764,8 @@ bool FArenaSwiftFeedCueTest::RunTest(const FString&)
         const auto& Orb=Mode->CoreSim->Moving.Last();
         const double Side=FVector::DotProduct(Orb.At-Start,Aim.Rotation().RotateVector(FVector::RightVector));
         return Gear->SwiftSequence()==Sequence && Gear->LastSwiftRight()==(Side>0.) &&
-            FMath::IsNearlyEqual(FMath::Abs(Side),6.,.001) && Orb.Heavy==Heavy;
+            FMath::IsNearlyEqual(FMath::Abs(Side),6.,.001) && Orb.Heavy==Heavy &&
+            Orb.Exit.RightPort==(Side>0.) && Orb.Velocity.Equals(Aim*2800.,.001) && Orb.StepsLeft==190;
     };
     if(!TestTrue(TEXT("First accepted side"),Launch(A,false,1))) return false;
     const bool Right=First->LastSwiftRight();

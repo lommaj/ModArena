@@ -1126,7 +1126,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
     }
 #if WITH_EDITOR
     const bool Immediate=AtLip && Exit->Owner && State->HasAuthority() &&
-        (Arch==EArchetype::TranslocatorDisc || (bRelay && Kind==Relay::Anchor));
+        (Arch==EArchetype::TranslocatorDisc || (bRelay && (Kind==Relay::Anchor || Kind==Relay::Courier)));
     if(AtLip && Exit->Audit && Visual && (Immediate ? Dt==0.f : Dt>0.f)){
         if(!Exit->Owner && Arch==EArchetype::TranslocatorDisc){
             // Initial replication and prediction can both run before this draw.

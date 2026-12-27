@@ -3169,6 +3169,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             Level=.16f+3.4f*FMath::Max(ChamberPulse,Recovery);
         }
         if(Model.Form==EForm::Knot) Level=0.f;
+        // Keep the narrow amber cells legible against the recessed dark plate.
+        if(Model.Form==EForm::Courier) Level=FMath::Min(.32f*Level,FullMotion?2.45f:1.35f);
         if(Model.Form==EForm::Pulse){
             // Red drives the seven UV-coded meter rows. The low glow reads
             // during recovery and the full display peaks only on discharge.
