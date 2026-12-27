@@ -523,7 +523,17 @@ if($translocator){
     $keys=[regex]::Matches($server,'REMOTE input (\w+ (?:down|up))')
     $uses=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=11 deadline=([\d.]+) alt=(\d) disc=([1-9]\d*) root=([-\d.,]+)")
     $exits=[regex]::Matches($client,'EXIT mesh view=world form=Translocator alt=0 id=(\d+) engine=(\d+) visible=1 scale=([\d.]+) depth=([\d.]+) gap=([\d.]+)')
-    if($casts.Count -ne 2 -or $uses.Count -ne 2 -or $exits.Count -ne 1 -or
+    $contacts=@{}
+    $vector='-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+'
+    foreach($line in [regex]::Matches($client,'DISC contact (.+)')){
+        if($line.Groups[1].Value.Trim() -notmatch "^id=(\d+) engine=(\d+) before=($vector) hit=($vector)$"){
+            throw 'Malformed beacon contact'
+        }
+        $contacts.Add($Matches[2],@{core=$Matches[1];before=[double[]]$Matches[3].Split(',');hit=[double[]]$Matches[4].Split(',')})
+    }
+    $originRows=[regex]::Matches($client,'DISC origin id=(\d+) engine=(\d+) first=(-?\d+\.\d+,-?\d+\.\d+,-?\d+\.\d+)\s*$','Multiline')
+    if($originRows.Count -ne 1 -or [regex]::Matches($client,'DISC origin ').Count -ne 1 -or
+       $casts.Count -ne 2 -or $uses.Count -ne 2 -or $exits.Count -ne 1 -or
        ($keys|ForEach-Object{$_.Groups[1].Value}) -join '/' -cne 'Equals down/Equals up/LMB down/LMB up/RMB down/RMB up' -or
        [regex]::Matches($server,'REMOTE accepted ').Count -ne 2 -or [regex]::Matches($server,'CIRCUIT cast ').Count -ne 2 -or
        [regex]::Matches($server,'PULSE_SEND ').Count -ne 2 -or [regex]::Matches($client,'PULSE_RECV ').Count -ne 2 -or
@@ -537,6 +547,12 @@ if($translocator){
     [double[]]$destination=$uses[1].Groups[5].Value.Split(',')
     [double[]]$landing=$casts[1].Groups[3].Value.Split(',')
     $travelCm=Get-PeerDistance $homeRoot $destination
+    # Open floor at Z=0. Simulation stops 2 cm above that plane.
+    if([math]::Abs($landing[2]-2.) -gt .01){throw 'Unexpected Foundry beacon surface'}
+    $serverHit=@($landing[0],$landing[1],0.)
+    $contactFrames=0
+    $floorCrossed=$false
+    $maxContactError=0.
     if($travelCm -lt 150 -or (Get-PeerDistance $landing $destination) -gt 100 -or
        [math]::Abs($destination[0]-$landing[0]) -gt 5 -or [math]::Abs($destination[1]-$landing[1]) -gt 5 -or
        $destination[2]-$landing[2] -lt 80){throw 'Wrong Translocator destination'}
@@ -618,6 +634,11 @@ if($translocator){
     $begin=[int]$discs[0].f
     $retire=$begin+$discs.Count
     $exitRow=$exits[0].Groups
+    $sync=$originRows[0].Groups
+    if($sync[1].Value -ne $exitRow[1].Value -or $sync[2].Value -ne $exitRow[2].Value){
+        throw 'Unbound Translocator prediction origin'
+    }
+    [double[]]$origin=$sync[3].Value.Split(',')
     if($begin -lt 30 -or $retire+42 -gt $count -or $discs[0].engine -ne $exitRow[2].Value -or
        $discs[0].core -ne $exitRow[1].Value -or [double]$exitRow[5].Value -gt .01 -or
        [math]::Abs([double]$exitRow[3].Value-1.25) -gt .001){throw 'Wrong beacon launch, exit or recovery window'}
@@ -710,8 +731,30 @@ if($translocator){
                    $d -gt 4 -or $px -gt 4 -or $headPx -lt 100 -or [double]$part.prev -gt 4){
                     throw 'Disc does not match the rendered cradle'
                 }
-                $origin=$sim
-                $bias=foreach($j in 0..2){$at[$j]-$sim[$j]}
+                # Sync and prediction can both run in the first drawn tick.
+                # The visual starts on the posed axle, but the blend starts
+                # at the initial predicted point. Bound any intervening
+                # motion by one tick at stock speed on this downward shot.
+                $syncStep=Get-PeerDistance $origin $sim
+                [double[]]$nextSim=$discs[1].sim.Split(',')
+                # PredictAt clamps negative snapshot age to zero. If both
+                # samples coincide with sync there is no direction yet.
+                if((Get-PeerDistance $origin $nextSim) -le .15){
+                    if($syncStep -gt .15 -or [int]$discs[2].field){throw 'Invalid repeated beacon origin'}
+                    $nextSim=$discs[2].sim.Split(',')
+                }
+                $vx=$nextSim[0]-$origin[0]
+                $vy=$nextSim[1]-$origin[1]
+                $length=[math]::Sqrt($vx*$vx+$vy*$vy)
+                if($length -lt .15){throw 'Stationary first beacon prediction'}
+                $along=(($sim[0]-$origin[0])*$vx+($sim[1]-$origin[1])*$vy)/$length
+                $across=(($sim[0]-$origin[0])*$vy-($sim[1]-$origin[1])*$vx)/$length
+                if($along -lt -.15 -or $along -gt $length+.15 -or [math]::Abs($across) -gt .15 -or
+                   $syncStep -gt 1650.*[double]$pose.dt+.15 -or $origin[2] -lt $sim[2]-.15 -or
+                   (Get-PeerDistance $origin $at) -gt 145.){
+                    throw 'Prediction origin outside the beacon launch tick'
+                }
+                $bias=foreach($j in 0..2){$at[$j]-$origin[$j]}
             }
             if([int]$part.field){
                 if(!$landed){
@@ -738,7 +781,43 @@ if($translocator){
                     $u=[math]::Min(1.,$distance/240.)
                     $v=[math]::Min(1.,$distance/120.)
                     $predicted=foreach($j in 0..2){$sim[$j]+$bias[$j]*(1.-$u*$u*(3.-2.*$u))}
-                    $join=[math]::Max($join,(Get-PeerDistance $at $predicted))
+                    $rawPoint=$at
+                    if($contacts.ContainsKey($part.engine)){
+                        # Until the free segment actually crosses the floor,
+                        # a vertical clearance check can lift the hub in place.
+                        # Only the first true crossing latches the horizontal hit.
+                        $sample=$contacts[$part.engine]
+                        $rawPoint=$sample.before
+                        $hit=$sample.hit
+                        if($sample.core -ne $part.core -or $rawPoint[2] -gt 1.5001 -or $tilt -gt .05 -or
+                           [math]::Abs($hit[2]) -gt .01 -or $priorDisc[2] -lt 1.49 -or
+                           (Get-PeerDistance $at @($hit[0],$hit[1],($hit[2]+1.5))) -gt .02){
+                            throw "Invalid predicted floor contact at $i"
+                        }
+                        if($floorCrossed){
+                            if($rawPoint[2] -gt 0. -or (Get-PeerDistance $at $priorDisc) -gt .02){
+                                throw "Predicted beacon slid before the field packet at $i"
+                            }
+                        }elseif($rawPoint[2] -le 0.){
+                            $ratio=$priorDisc[2]/($priorDisc[2]-$rawPoint[2])
+                            $sweepHit=foreach($j in 0..1){$priorDisc[$j]+$ratio*($rawPoint[$j]-$priorDisc[$j])}
+                            if((Get-PeerDistance ($sweepHit+@(0.)) $hit) -gt .05){
+                                throw "Contact off predicted floor sweep at $i"
+                            }
+                            $floorCrossed=$true
+                        }elseif((Get-PeerDistance @($rawPoint[0],$rawPoint[1],0.) $hit) -gt .05){
+                            throw "Near-floor correction shifted the disc horizontally at $i"
+                        }
+                        # Allow for packet quantization, a 120 Hz gravity
+                        # substep vs continuous extrapolation, and the 1.5 cm
+                        # hub clearance at this angle. Bound the final snap.
+                        $maxContactError=[math]::Max($maxContactError,(Get-PeerDistance $hit $serverHit))
+                        if($maxContactError -gt 4.){throw "Predicted contact missed server landing at $i"}
+                        $contactFrames++
+                    }elseif($contactFrames -or $at[2] -lt 1.4999){
+                        throw "Missing predicted beacon contact at $i"
+                    }
+                    $join=[math]::Max($join,(Get-PeerDistance $rawPoint $predicted))
                     $phase=[math]::IEEERemainder([double]$part.yaw-$priorYaw-540.*[double]$pose.dt,360.)
                     # Yaw is a world bearing. It is not the disc's spin
                     # about its own normal while the launch plane levels.
@@ -772,12 +851,17 @@ if($translocator){
         if($i -ge $retire+5 -and !$recover){throw "Shooter away from landed beacon at $i"}
         $prior=$pose
     }
+    if($contactFrames -ne $contacts.Count){throw 'Orphaned predicted beacon contact'}
     if(!$transitionFrames -or !$levelFrames -or $landed -lt 30 -or $discs.Count-$landed -lt 3 -or $recover -lt 30 -or
        [math]::Abs($turn-90*$expected) -gt .05){throw 'Incomplete Translocator flight, landing or return'}
     $summary.Remove('muzzleErrorCm')
     $summary.Remove('travelCm')
     $summary.beacon=$discId
     $summary.handoffFrame=$begin
+    $summary.firstPredictionStepCm=$syncStep
+    $summary.predictedContactFrames=$contactFrames
+    $summary.predictedFloorCrossing=$floorCrossed
+    $summary.maxPredictedContactErrorCm=$maxContactError
     $summary.hubGapCm=$hubGap
     $summary.hubGapPx=$screenGap
     $summary.handoffYawError=$yawGap

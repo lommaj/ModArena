@@ -16,6 +16,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "Components/BoxComponent.h"
 #endif
 #if WITH_EDITOR
 namespace ArenaReactionReel {
@@ -36,6 +37,45 @@ struct FDiscPose
     TWeakObjectPtr<const UStaticMeshComponent> Mounted;
     FQuat Start=FQuat::Identity;
     double Size=1.,Time=0.;
+    TOptional<FVector> Floor;
+
+    // A predicted position can advance beyond a floor before its planted
+    // snapshot arrives. Hold only the picture, never the replicated path.
+    bool CatchFloor(UWorld& World,const FVector& From,FVector& To)
+    {
+        constexpr double Seat=1.5;
+        if(Floor.IsSet() && To.Z>Floor->Z) Floor.Reset();
+        if(Floor.IsSet()){
+            To=Floor.GetValue()+FVector::UpVector*Seat;
+            return true;
+        }
+        if(To.Z>=From.Z) return false;
+        // Foundry uses movable world-dynamic panels for its solid floors.
+        // Characters must neither catch the disc nor mask a floor behind them.
+        FCollisionObjectQueryParams Objects;
+        Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+        Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+        const auto Surface=[&](const FVector& A,const FVector& B,FVector& Point){
+            TArray<FHitResult> Hits;
+            World.LineTraceMultiByObjectType(Hits,A,B,Objects,FCollisionQueryParams(SCENE_QUERY_STAT(DiscFloor),false));
+            for(const auto& Hit:Hits){
+                const auto* C=Hit.GetComponent();
+                if(!C || C->GetCollisionResponseToChannel(ECC_Visibility)!=ECR_Block ||
+                   (C->GetCollisionObjectType()!=ECC_WorldStatic && !Cast<AArenaState>(C->GetOwner()))) continue;
+                if(!Hit.ImpactNormal.Equals(FVector::UpVector,.001)) return false;
+                Point=Hit.ImpactPoint;
+                return true;
+            }
+            return false;
+        };
+        FVector Point;
+        // Only latch a true crossing. A rim just skimming a ledge can
+        // clear it on the next frame, so lift that sample vertically.
+        if(Surface(From,To,Point)) Floor=Point;
+        else if(!Surface(To,To-FVector::UpVector*Seat,Point)) return false;
+        To=Point+FVector::UpVector*Seat;
+        return true;
+    }
 
     void Release(const UStaticMeshComponent& Part,const FMinimalViewInfo* View=nullptr)
     {
@@ -979,7 +1019,7 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
         }
     }
     if(Exit && Exit->Started) Exit->Previous=FlightAt;
-    const auto* Disc=Exit?Exit->Disc.Get():nullptr;
+    auto* Disc=Exit?Exit->Disc.Get():nullptr;
     const double Release=Disc && Launching?FMath::SmoothStep(0.,120.,AtLip?0.:FVector::Dist(Exit->First,FlightAt)):1.;
     FRotator Rot = Core->GetComponentRotation();
     const double Now = State->GetWorld() ? State->GetWorld()->GetTimeSeconds() : 0.0;
@@ -1039,6 +1079,20 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
         if((FlightAt-Previous).SizeSquared()<=FMath::Square(1.5*Velocity.Size()*Dt+4.))
             State->TraceRemains(Previous,FlightAt,Core,bCircuit && Kind==CircuitPlay::Bloom?1.6f:1.35f);
     }
+    if(Disc && !bField && !AtLip && Release>=1. && State->GetNetMode()==NM_Client){
+#if WITH_EDITOR
+        const FVector Before=At;
+#endif
+        if(Disc->CatchFloor(*State->GetWorld(),Core->GetComponentLocation(),At)){
+#if WITH_EDITOR
+            if(Exit->Audit && Dt>0.f){
+                const FVector Hit=At-FVector::UpVector*1.5;
+                UE_LOG(LogTemp,Display,TEXT("DISC contact id=%u engine=%llu before=%.5f,%.5f,%.5f hit=%.5f,%.5f,%.5f"),
+                    Core->GetUniqueID(),uint64(GFrameCounter),Before.X,Before.Y,Before.Z,Hit.X,Hit.Y,Hit.Z);
+            }
+#endif
+        }
+    }
     Core->SetWorldLocationAndRotation(At, Rot);
     if (Arch == EArchetype::TranslocatorDisc && Visual)
     {
@@ -1072,6 +1126,11 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
 #if WITH_EDITOR
     const bool LocalDisc=AtLip && Exit->Owner && Arch==EArchetype::TranslocatorDisc && State->HasAuthority();
     if(AtLip && Exit->Audit && Visual && (LocalDisc ? Dt==0.f : Dt>0.f)){
+        if(!Exit->Owner && Arch==EArchetype::TranslocatorDisc){
+            // Initial replication and prediction can both run before this draw.
+            UE_LOG(LogTemp,Display,TEXT("DISC origin id=%u engine=%llu first=%.5f,%.5f,%.5f"),
+                Core->GetUniqueID(),GFrameCounter,Exit->First.X,Exit->First.Y,Exit->First.Z);
+        }
         if(Exit->Owner && Wisp) ArenaReactionReel::ObserveWispMesh(Core);
         const auto* Visible=Visual->ComponentHasTag(TEXT("ArenaLaunchProxy"))?static_cast<const USceneComponent*>(Visual):Core;
         const FVector Draw=Core->GetComponentLocation();
@@ -1452,6 +1511,38 @@ bool FArenaBeaconArtTest::RunTest(const FString&)
     if(!TestTrue(TEXT("Disc releases at held scale and orientation"),Released &&
         Released->GetComponentScale().Equals(FVector(.52),.001) &&
         Core->GetComponentQuat().Equals(Release.Disc->Start,.001))) return false;
+    // Reproduce the last two observer samples before an overdue floor packet.
+    auto* Pad=NewObject<UBoxComponent>(State);
+    Pad->SetBoxExtent(FVector(100.,100.,5.));
+    Pad->SetWorldLocation(FVector(-1152.,223.,-5.));
+    Pad->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Pad->SetCollisionObjectType(ECC_WorldDynamic);
+    Pad->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+    Pad->RegisterComponent();
+    FVector Predicted(-1152.55086,223.38049,-1.03721);
+    const FVector Prior(-1143.86916,202.35444,15.11422);
+    auto* Crossing=NewObject<UBoxComponent>(State);
+    Crossing->SetBoxExtent(FVector(50.,50.,1.));
+    Crossing->SetWorldLocation(FVector(-1152.,223.,7.));
+    Crossing->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Crossing->SetCollisionObjectType(ECC_Pawn);
+    Crossing->SetCollisionResponseToChannel(ECC_Visibility,ECR_Block);
+    Crossing->RegisterComponent();
+    FVector Edge(-1152.,322.,.7);
+    TestTrue(TEXT("Skimming the floor edge clears the rim without sticking"),
+        Release.Disc->CatchFloor(*World,Prior,Edge) && !Release.Disc->Floor.IsSet() &&
+        Edge.Equals(FVector(-1152.,322.,1.5),.001));
+    FVector Beyond(-1152.,334.,.4);
+    TestFalse(TEXT("No false floor past the ledge"),Release.Disc->CatchFloor(*World,Edge,Beyond));
+    TestTrue(TEXT("Late landing packet keeps visible disc above floor"),
+        Release.Disc->CatchFloor(*World,Prior,Predicted) && FMath::Abs(Predicted.Z-1.5)<.001);
+    FVector Later=Predicted+FVector(-9.,21.,-16.);
+    TestTrue(TEXT("Extra prediction cannot drag the disc under the floor"),
+        Release.Disc->CatchFloor(*World,Predicted,Later) && Later.Equals(Predicted,.001));
+    FVector Corrected=Prior;
+    TestFalse(TEXT("Above-floor correction resumes flight"),Release.Disc->CatchFloor(*World,Later,Corrected));
+    Crossing->DestroyComponent();
+    Pad->DestroyComponent();
     const FVector Surface(175.,-512.,100.);
     Update(Core,State,Surface+FVector::UpVector*2.,FVector::ZeroVector,Slot,true,true,
            Timer,0.f,false,false,false,FVector::UpVector,&Release);
