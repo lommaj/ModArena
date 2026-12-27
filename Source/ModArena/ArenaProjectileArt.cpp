@@ -29,6 +29,37 @@ namespace ArenaReactionReel {
 
 namespace ArenaProjectileArt
 {
+// A detachable beacon changes lenses on release. Preserve the angle at
+// which the player saw the loaded face, then level it during free flight.
+struct FDiscPose
+{
+    TWeakObjectPtr<const UStaticMeshComponent> Mounted;
+    FQuat Start=FQuat::Identity;
+    double Size=1.,Time=0.;
+
+    void Release(const UStaticMeshComponent& Part,const FMinimalViewInfo* View=nullptr)
+    {
+        Start=Part.GetComponentQuat();
+        Size=Part.GetComponentScale().GetAbsMax();
+        if(!View) return;
+        const FVector P=Part.GetComponentTransform().TransformPosition(FVector(20.,0.,.5));
+        const FVector Q=View->TransformWorldToFirstPerson(P,false);
+        const FVector Across=View->Rotation.RotateVector(FVector::RightVector);
+        Size*=FVector::Dist(Q,View->TransformWorldToFirstPerson(P+Across,false));
+        // The shorter first-person lens displaces the off-axis ray. Swing
+        // the whole rigid disc between those rays without shearing its rim.
+        Start=FQuat::FindBetweenNormals((P-View->Location).GetSafeNormal(),
+            (Q-View->Location).GetSafeNormal())*Start;
+    }
+
+    FQuat Rotation(double Now,double Travel) const
+    {
+        const FQuat Level=FQuat::FindBetweenNormals(Start.GetUpVector(),FVector::UpVector);
+        const FQuat Spin(FVector::UpVector,FMath::DegreesToRadians(540.*(Now-Time)));
+        return FQuat::Slerp(FQuat::Identity,Level,Travel)*Start*Spin;
+    }
+};
+
 // The player can fire before camera update, arm sway and recoil have ticked.
 // Keep a weak, one-frame reference to the drawn barrel. No projectile follows
 // the shooter on subsequent frames, even when the simulation array relocates.
@@ -39,6 +70,7 @@ struct FOwnerPose
     FVector Offset=FVector::ZeroVector;
     FVector Tip;
     FDelegateHandle Hook;
+    TSharedPtr<FDiscPose> Disc;
     ~FOwnerPose(){ if(Hook.IsValid()) FWorldDelegates::OnWorldPostActorTick.Remove(Hook); }
 
     void Finish(UWorld* World,ELevelTick,float)
@@ -56,6 +88,13 @@ struct FOwnerPose
         if(!Updated.ContainsNaN() && FVector::DistSquared(Updated,Tip)<FMath::Square(30.)){
             Tip=Updated;
             Mesh->SetWorldLocation(Tip);
+            if(Disc && Disc->Mounted.IsValid()){
+                Disc->Release(*Disc->Mounted.Get(),&View);
+                Mesh->SetWorldRotation(Disc->Start);
+                for(USceneComponent* Child:Mesh->GetAttachChildren())
+                    if(Child && Child->ComponentHasTag(TEXT("ArenaBeaconPivot")))
+                        Child->SetWorldScale3D(FVector(Disc->Size));
+            }
         }
     }
 };
@@ -244,6 +283,9 @@ static const ArenaCatalog::FRow* LaunchRow(uint8 Kind,bool Circuit,bool Relay)
 
 static FVector PortOffset(const ArenaCatalog::FRow& Row,bool Right)
 {
+    // The socket marks the leading rim. The entire carried disc detaches,
+    // so put the flight pivot on the axle six centimetres behind the rim.
+    if(Row.Form==ArenaCatalog::EForm::Translocator) return FVector(-6.,0.,0.);
     // Swift's exported center is the bridge between the two tubes.
     return Row.Form==ArenaCatalog::EForm::Courier?FVector(0,Right?2.055:-2.055,0):FVector::ZeroVector;
 }
@@ -805,6 +847,27 @@ void Dress(UStaticMeshComponent* Core, AArenaState* State, uint8 Kind, bool bCir
     }
 }
 
+static void MatchDisc(FBarrelExit& Exit,const UStaticMeshComponent& Stock)
+{
+    // Read the actual indexed arrow before the empty mount continues cycling.
+    const auto* Disc=&Stock;
+    if(const auto* Mount=Stock.GetAttachParent()){
+        for(const USceneComponent* Child:Mount->GetAttachChildren()){
+            const auto* Part=Cast<UStaticMeshComponent>(Child);
+            if(Part && Part->IsRegistered() && Part->ComponentHasTag(TEXT("ArenaMechanism")) &&
+               Part->GetStaticMesh() && Part->GetStaticMesh()->GetFName()==TEXT("SM_Translocator158_Action")){
+                Disc=Part;
+                break;
+            }
+        }
+    }
+    if(!Exit.Disc) Exit.Disc=MakeShared<FDiscPose>();
+    Exit.Disc->Time=Stock.GetWorld()->GetTimeSeconds();
+    Exit.Disc->Mounted=Disc;
+    const auto* PC=Exit.Owner?Stock.GetWorld()->GetFirstPlayerController():nullptr;
+    Exit.Disc->Release(*Disc,PC && PC->PlayerCameraManager?&PC->PlayerCameraManager->GetCameraCacheView():nullptr);
+}
+
 static void BeginExit(FBarrelExit& Exit,AArenaState& State,UStaticMeshComponent* Core,
                       const ArenaCatalog::FRow* Row,const FVector& FlightAt,const AActor* IgnoreShell=nullptr)
 {
@@ -813,6 +876,7 @@ static void BeginExit(FBarrelExit& Exit,AArenaState& State,UStaticMeshComponent*
     const UStaticMeshComponent* Barrel=nullptr;
     Exit.Started=Row && FindTip(State,*Row,Exit,Exit.Tip,Exit.Owner,&Barrel,IgnoreShell) &&
         FVector::DistSquared(Exit.Tip,FlightAt)<=FMath::Square(145.);
+    if(Exit.Started && Row->Form==ArenaCatalog::EForm::Translocator) MatchDisc(Exit,*Barrel);
     if(Exit.Started && Exit.Owner){
         Exit.Pose=MakeShared<FOwnerPose>();
         Exit.Pose->Tip=Exit.Tip;
@@ -821,6 +885,7 @@ static void BeginExit(FBarrelExit& Exit,AArenaState& State,UStaticMeshComponent*
             Barrel->GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation():ArenaView::Muzzle(Row->Form);
         Exit.Pose->Offset=Local+PortOffset(*Row,Exit.RightPort);
         Exit.Pose->Shell=Core;
+        Exit.Pose->Disc=Exit.Disc;
         Exit.Pose->Barrel=Barrel;
         Exit.Pose->Hook=FWorldDelegates::OnWorldPostActorTick.AddSP(Exit.Pose.ToSharedRef(),&FOwnerPose::Finish);
     }
@@ -873,6 +938,9 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
     FLaunchFrame LaunchView;
     bool Launching=false;
     bool AtLip=false;
+    // A point-blank placement can settle before the camera's late update.
+    // Once seated, the mount must never pull the disc off its contact plane.
+    if(Exit && bField && Arch==EArchetype::TranslocatorDisc) Exit->Pose.Reset();
     if(Exit && Exit->Player!=INDEX_NONE && !Exit->Finished && !bField && !bShard){
         const auto* Row=LaunchRow(Kind,bCircuit,bRelay);
         if(!Exit->Started){
@@ -899,8 +967,11 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
             if(AtLip && Dt>0.f && State->GetNetMode()==NM_Client && !Exit->Owner){
                 FVector Posed;
                 bool Local=false;
-                if(Row && FindTip(*State,*Row,*Exit,Posed,Local) && !Local && FVector::DistSquared(Posed,Exit->Tip)<30.*30.)
+                const UStaticMeshComponent* Stock=nullptr;
+                if(Row && FindTip(*State,*Row,*Exit,Posed,Local,&Stock) && !Local && FVector::DistSquared(Posed,Exit->Tip)<30.*30.){
                     Exit->Tip=Posed;
+                    if(Arch==EArchetype::TranslocatorDisc) MatchDisc(*Exit,*Stock);
+                }
             }
             At=AtLip?Exit->Tip:Exit->Position(FlightAt);
             LaunchView.OwnerExit=Exit->Owner;
@@ -908,6 +979,8 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
         }
     }
     if(Exit && Exit->Started) Exit->Previous=FlightAt;
+    const auto* Disc=Exit?Exit->Disc.Get():nullptr;
+    const double Release=Disc && Launching?FMath::SmoothStep(0.,120.,AtLip?0.:FVector::Dist(Exit->First,FlightAt)):1.;
     FRotator Rot = Core->GetComponentRotation();
     const double Now = State->GetWorld() ? State->GetWorld()->GetTimeSeconds() : 0.0;
     if (Arch == EArchetype::ShockCore)
@@ -933,8 +1006,10 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
     else if (Arch == EArchetype::TranslocatorDisc)
     {
         const FVector Normal = bField ? BeaconNormal.GetSafeNormal(UE_SMALL_NUMBER,FVector::UpVector) : FVector::UpVector;
-        Rot = bField ? FRotationMatrix::MakeFromZ(Normal).Rotator()
-                     : FRotator(0.f, float(FMath::Fmod(Now * 540.0, 360.0)), 0.f);
+        // Seat the existing face against the surface without resetting the
+        // orange compass to an arbitrary world bearing on the landing tick.
+        Rot = bField ? (FQuat::FindBetweenNormals(Core->GetUpVector(),Normal)*Core->GetComponentQuat()).Rotator()
+                     : Disc ? Disc->Rotation(Now,Release).Rotator() : FRotator(0.f,FMath::Fmod(Now*540.,360.),0.f);
     }
     else if (Arch == EArchetype::RipperBlade)
     {
@@ -983,14 +1058,20 @@ void Update(UStaticMeshComponent* Core, AArenaState* State, const FVector& Fligh
         // Sticky globs sit 2 cm from a wall, floor or ceiling. Vault has
         // no replicated surface normal, so retain at least 3.7 cm of gel
         // in every direction, even on a split droplet close to the eye.
-        const double Settled = Arch == EArchetype::BioGlob && bField ? .84 + .08*FMath::Sin(Now*10.) :
+        double Settled = Arch == EArchetype::BioGlob && bField ? .84 + .08*FMath::Sin(Now*10.) :
             Arch==EArchetype::TranslocatorDisc && bField ? 1. : 0.;
+        if(Arch==EArchetype::TranslocatorDisc && Visual->ComponentHasTag(TEXT("ArenaBeaconPivot"))){
+            // Keep the carried diameter on release. Ordinary projectile
+            // attenuation shrank the same disc to a speck between poses.
+            Settled=Disc?FMath::Lerp(Disc->Size,1.,Release):1.;
+        }
         LaunchView.Apply(Core, Visual, At, Arch, Settled, IsEclipseBolt(Kind,bCircuit,bRelay));
         if(FromBarrel && Arch==EArchetype::ShockCore)
             Core->SetWorldScale3D(Core->GetComponentScale()*Visual->GetComponentScale());
     }
 #if WITH_EDITOR
-    if(AtLip && Exit->Audit && Visual && Dt>0.f){
+    const bool LocalDisc=AtLip && Exit->Owner && Arch==EArchetype::TranslocatorDisc && State->HasAuthority();
+    if(AtLip && Exit->Audit && Visual && (LocalDisc ? Dt==0.f : Dt>0.f)){
         if(Exit->Owner && Wisp) ArenaReactionReel::ObserveWispMesh(Core);
         const auto* Visible=Visual->ComponentHasTag(TEXT("ArenaLaunchProxy"))?static_cast<const USceneComponent*>(Visual):Core;
         const FVector Draw=Core->GetComponentLocation();
@@ -1350,7 +1431,33 @@ bool FArenaBeaconArtTest::RunTest(const FString&)
     Core->RegisterComponent();
     constexpr uint8 Slot = CircuitPlay::Translocator;
     float Timer = 0.f;
+    FBarrelExit Release;
+    Release.Started=true;
+    Release.Disc=MakeShared<FDiscPose>();
+    Release.Disc->Start=FRotator(-38.,18.,-7.).Quaternion();
+    Release.Disc->Size=.52f;
+    Release.First=FVector(175.,-512.,100.);
+    Release.Tip=Release.First;
+    Release.Frame=GFrameCounter;
+    Release.Player=1;
+    Release.Disc->Time=World->GetTimeSeconds();
+    Release.Pose=MakeShared<FOwnerPose>();
+    Release.Pose->Tip=Release.Tip;
+    TestTrue(TEXT("Last held angle survives the launch and levels during flight"),
+        Release.Disc->Rotation(Release.Disc->Time,0.).Equals(Release.Disc->Start,.001) &&
+        Release.Disc->Rotation(Release.Disc->Time+.05,.5).GetUpVector().Z>Release.Disc->Start.GetUpVector().Z &&
+        Release.Disc->Rotation(Release.Disc->Time+.10,1.).GetUpVector().Equals(FVector::UpVector,.001));
+    Update(Core,State,Release.First,FVector(80,30,120),Slot,true,false,Timer,0.f,false,false,false,FVector::UpVector,&Release);
+    auto* Released=FindChassis(Core);
+    if(!TestTrue(TEXT("Disc releases at held scale and orientation"),Released &&
+        Released->GetComponentScale().Equals(FVector(.52),.001) &&
+        Core->GetComponentQuat().Equals(Release.Disc->Start,.001))) return false;
     const FVector Surface(175.,-512.,100.);
+    Update(Core,State,Surface+FVector::UpVector*2.,FVector::ZeroVector,Slot,true,true,
+           Timer,0.f,false,false,false,FVector::UpVector,&Release);
+    TestTrue(TEXT("Same-frame floor contact cancels the late launch pose"),
+        !Release.Pose && Released->GetComponentLocation().Equals(Surface+FVector::UpVector*1.5,.001) &&
+        Released->GetUpVector().Equals(FVector::UpVector,.001) && Released->GetComponentScale().Equals(FVector::OneVector,.001));
     for (FVector Normal : {FVector::ZeroVector,FVector::UpVector,FVector::ForwardVector,-FVector::UpVector})
     {
         const bool Landed = !Normal.IsZero();

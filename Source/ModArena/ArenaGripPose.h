@@ -52,6 +52,7 @@ struct FArenaGripInputs
     bool bChorus = false;
     bool bMinigun = false;
     bool bHammer = false;
+    bool bTranslocator = false;
     bool bGlacier = false;
     bool bVeil = false;
     bool bSaltDeagle = false;

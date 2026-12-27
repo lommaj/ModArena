@@ -1913,6 +1913,7 @@ struct FArenaViewModel
         Inputs.bDuetLeft=bDuetLeft && !RightBinding.Mirrored;
         Inputs.bPulse=bAlignToWeapon && Form==ArenaCatalog::EForm::Pulse;
         Inputs.bFlux=bAlignToWeapon && Form==ArenaCatalog::EForm::Flux;
+        Inputs.bTranslocator=bAlignToWeapon && Form==ArenaCatalog::EForm::Translocator;
         Inputs.bHammer=bAlignToWeapon && Form==ArenaCatalog::EForm::ImpactHammer;
         Inputs.bMinigun=bAlignToWeapon && Form==ArenaCatalog::EForm::Minigun;
         Inputs.bChorus=bAlignToWeapon && Form==ArenaCatalog::EForm::Chorus;
@@ -1948,7 +1949,7 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        const bool Fitted=Inputs.bVortex || Inputs.bPulse || Inputs.bGlacier || Inputs.bFlux || Inputs.bChorus || Inputs.bMinigun || Inputs.bHammer;
+        const bool Fitted=Inputs.bVortex || Inputs.bPulse || Inputs.bGlacier || Inputs.bFlux || Inputs.bChorus || Inputs.bMinigun || Inputs.bHammer || Inputs.bTranslocator;
         const auto FitForm=Fitted?Form:ArenaView::EForm::Count;
         if(Inputs.bKnot || Inputs.bWrench || Inputs.bVault || Fitted || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp || Form==ArenaCatalog::EForm::Weaver ||

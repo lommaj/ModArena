@@ -1,9 +1,9 @@
 #requires -Version 7.4
 # A second local client films its replicated copy of the listen host.
-# Hammer stages the guest as the contact target. Ranged tests aim at a wall.
+# Hammer stages the guest for contact. Translocator aims at open floor.
 [CmdletBinding()]
 param(
-    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN','HAMMER')][string]$Mode='INSTAGIB',
+    [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN','HAMMER','TRANSLOCATOR')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
@@ -23,10 +23,11 @@ $duet=$Mode -eq 'DUET'
 $chorus=$Mode -eq 'CHORUS'
 $minigun=$Mode -eq 'MINIGUN'
 $hammer=$Mode -eq 'HAMMER'
-$circuit=$vault -or $wisp -or $chorus -or $minigun -or $hammer
+$translocator=$Mode -eq 'TRANSLOCATOR'
+$circuit=$vault -or $wisp -or $chorus -or $minigun -or $hammer -or $translocator
 $vortex=$Mode -eq 'VORTEX'
-$launcher=($circuit -and !$minigun -and !$hammer) -or $vortex
-if($Moving -and ($launcher -or $duet -or $minigun -or $hammer)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
+$launcher=($circuit -and !$minigun -and !$hammer -and !$translocator) -or $vortex
+if($Moving -and ($launcher -or $duet -or $minigun -or $hammer -or $translocator)){throw '-Moving supports only DM, INSTAGIB and INSTAFREEZE.'}
 $movement=if($Moving){'-moving'}else{''}
 $setting=if($Reduced){'low'}else{'full'}
 $dir=if($CheckOnly){(Resolve-Path -LiteralPath $CheckOnly).Path}else{
@@ -64,6 +65,7 @@ if(!$CheckOnly){
             if($vault){$opts+='-RemoteVault'}
             if($wisp){$opts+='-RemoteWisp'}
             if($chorus){$opts+='-RemoteChorus'}
+            if($translocator){$opts+=@('-RemoteTranslocator','-CircuitProof')}
             if($hammer){$opts+=@('-RemoteHammer','-CircuitProof')}
             if($minigun){$opts+='-RemoteMinigun'}
             if($vortex){$opts+='-RemoteVortex'}
@@ -108,13 +110,13 @@ if($Moving.IsPresent -ne ($client -match 'REMOTE motion ') -or $Moving.IsPresent
 }
 $want=if($minigun){16}elseif($chorus){12}elseif($duet){4}elseif($circuit){2}elseif($Mode -eq 'DM' -or $vortex){3}else{1}
 $expected=if($Reduced -and !$duet -and !$chorus){0}else{$want}
-$mesh=@{HAMMER='SM_ImpactHammer158';MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
-$action=@{HAMMER='impacthammer';MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
-$playlist=if($launcher -or $duet -or $minigun -or $hammer){'DM'}else{$Mode}
+$mesh=@{TRANSLOCATOR='SM_Translocator158';HAMMER='SM_ImpactHammer158';MINIGUN='SM_Minigun158';CHORUS='SM_Chorus158';DUET='SM_Duet158';INSTAGIB='SM_LanceSleeve';INSTAFREEZE='SM_Glacier158';DM='SM_Pulse158';VAULT='SM_Vault158';WISP='SM_Wisp158';VORTEX='SM_Vortex158'}[$Mode]
+$action=@{TRANSLOCATOR='translocator';HAMMER='impacthammer';MINIGUN='minigun';CHORUS='chorus';DUET='duet';INSTAGIB='lance';INSTAFREEZE='glacier';DM='pulse';VAULT='vault';WISP='wisp';VORTEX='splash'}[$Mode]
+$playlist=if($launcher -or $duet -or $minigun -or $hammer -or $translocator){'DM'}else{$Mode}
 $rows=[regex]::Matches($client,'REMOTE frame (.+)')
 $count=$rows.Count
-$maxFrames=if($duet){360}elseif($launcher -or $minigun -or $hammer){480}else{120}
-$minSpan=if($duet){100}else{170}
+$maxFrames=if($duet){360}elseif($launcher -or $minigun -or $hammer -or $translocator){480}else{120}
+$minSpan=if($translocator){45}elseif($duet){100}else{170}
 if($count -lt 120 -or $count -gt $maxFrames){throw 'Incomplete capture'}
 $source=[regex]::Match($server,"REMOTE ready role=host mode=$playlist id=(\d+) life=(\d+) guest=(\d+)")
 $id=$source.Groups[1].Value
@@ -127,7 +129,7 @@ if(!$source.Success -or $id -eq $guest -or !$client.Contains("REMOTE ready role=
    ($server+$client) -match 'PULSE_DROP|Fatal error:|Ensure condition failed'){
     throw 'Peer identity, input or completion mismatch'
 }
-$slot=if($hammer){9}elseif($minigun){10}elseif($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
+$slot=if($translocator){11}elseif($hammer){9}elseif($minigun){10}elseif($chorus){3}elseif($wisp){7}elseif($vault){2}elseif($vortex){5}else{0}
 $accepted=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=$slot deadline=(\d+\.\d+)")
 $sent=[regex]::Matches($server,'PULSE_SEND style=(\d+) alt=\d distance=[\d.]+ contact=1 dedicated=0 cloud=\d xyz=([-\d.,]+)')
 $received=[regex]::Matches($client,"PULSE_RECV action=$action type=\w+ style=(\d+) alt=\d distance=[\d.]+ contact=1 reduced=$([int]$Reduced.IsPresent) xyz=([-\d.,]+)")
@@ -193,7 +195,7 @@ foreach($row in $rows){
     $lastEngine=[long]$r.engine
     $seen.Add($r.engine,$r)
 }
-if(!$launcher -and !$duet -and !$minigun -and !$hammer -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
+if(!$launcher -and !$duet -and !$minigun -and !$hammer -and !$translocator -and $Mode -ne 'DM' -and ($low -ge 1 -or $light -lt 4)){throw 'Rail signal did not discharge and recover'}
 if($Mode -eq 'DM' -and !$Reduced -and ($high -lt 5 -or $light -ge 4)){throw 'Pulse meter did not respond and recover'}
 $gap=$null
 $time=$last-$first
@@ -430,7 +432,7 @@ if($launcher){
     foreach($obj in $objects.Values){
         if(!$obj.mesh -or $obj.trail -ne (!$Reduced -and !$chorus)){throw "Missing $Mode mesh or incorrect first trail state"}
     }
-}elseif(!$duet -and !$minigun -and !$hammer -and $Mode -ne 'DM'){
+}elseif(!$duet -and !$minigun -and !$hammer -and !$translocator -and $Mode -ne 'DM'){
     $draw=[regex]::Matches($client,"REMOTE draw span=$([int]$Reduced.IsPresent) start=([-\d.,]+) end=([-\d.,]+) engine=(\d+)")
     if($draw.Count -ne 1 -or $client -notmatch "REMOTE origin id=$id life=$life delta="){throw 'Missing first rendered beam'}
     $parts=$draw[0].Groups
@@ -440,7 +442,7 @@ if($launcher){
     $endError=Get-PeerDistance $parts[2].Value.Split(',') $to[3..5]
     Write-Host "First beam frame $($pose.f) gap $gap cm, end error $endError cm"
     if($gap -gt .5 -or $endError -gt .05){throw 'Remote beam missed its visible lip or original impact'}
-}elseif(!$duet -and !$hammer){
+}elseif(!$duet -and !$hammer -and !$translocator){
     # Pair the trace base with its actual posed tick, before the glint advances.
     $origins=[regex]::Matches($client,"REMOTE origin id=$id life=$life delta=[\d.]+ engine=(\d+)")
     $draws=[regex]::Matches($client,'\[\s*(\d+)\]LogTemp: Display: PULSE_DRAW span=[01] length=[\d.]+ path=[\d.]+ valid=1 origin=([-\d.,]+)')
@@ -455,7 +457,7 @@ if($launcher){
     if($gap -gt .5){throw "Remote Pulse missed the animated lip by $gap cm"}
 }
 $flashes=0
-if($Mode -eq 'DM' -or ($circuit -and !$hammer)){
+if($Mode -eq 'DM' -or ($circuit -and !$hammer -and !$translocator)){
     $cards=[regex]::Matches($client,'REMOTE flash f=(\d+) visible=(\d) radial=([.\d]+) near=([.\d-]+) far=([.\d-]+)')
     if($cards.Count -ne $count){throw 'Incomplete flash visibility record'}
     $show=$false
@@ -493,9 +495,310 @@ if($Mode -eq 'DM' -or ($circuit -and !$hammer)){
 }
 if($Reduced){
     if($flash -gt 0 -or $travel -gt .01){throw 'Unexpected motion in reduced FX'}
-}elseif(!$launcher -and !$minigun -and $travel -lt .1){throw 'No visible mechanism motion'}
+}elseif(!$launcher -and !$minigun -and !$translocator -and $travel -lt .1){throw 'No visible mechanism motion'}
 $summary=[ordered]@{mode=$Mode;setting=$setting;module=$sha;shots=$want;player=$id;life=$life;travelCm=$travel;
     muzzleErrorCm=$gap;seconds=$time;peakStepMs=1000*$peakStep;flash=$flash;visibleFlashes=$flashes;frames=$rows.Count}
+# Reproject the stationary 1280x720, 48 degree view from world coordinates.
+function Get-PeerPixel($Record, [double[]]$Point, [switch]$WithDepth){
+    [double[]]$eyePoint=$Record.eye.Split(',')
+    [double[]]$lookPoint=$Record.look.Split(',')
+    $lensRange=Get-PeerDistance $eyePoint $lookPoint
+    if($lensRange -lt 1 -or $Point.Count -ne 3){throw 'Invalid peer projection inputs'}
+    $axis=foreach($k in 0..2){($lookPoint[$k]-$eyePoint[$k])/$lensRange}
+    $horizontal=[math]::Sqrt($axis[0]*$axis[0]+$axis[1]*$axis[1])
+    if($horizontal -lt .001){throw 'Invalid peer camera orientation'}
+    $offset=foreach($k in 0..2){$Point[$k]-$eyePoint[$k]}
+    $along=($offset[0]*$axis[0]+$offset[1]*$axis[1])/$horizontal
+    $depth=$along*$horizontal+$offset[2]*$axis[2]
+    if(![double]::IsFinite($depth) -or $depth -lt 10){throw 'peer sample behind near plane'}
+    $focal=640./([math]::Tan([math]::PI*24/180)*$depth)
+    640.+$focal*($offset[1]*$axis[0]-$offset[0]*$axis[1])/$horizontal
+    360.-$focal*($horizontal*$offset[2]-$along*$axis[2])
+    if($WithDepth){$depth}
+}
+if($translocator){
+    # Two taps, one physical disc. The two utility events mark its floor
+    # contact and teleport destination. Neither is a firearm discharge.
+    $casts=[regex]::Matches($server,'REMOTE castDisc alt=(\d) t=([\d.]+) at=([-\d.,]+)')
+    $keys=[regex]::Matches($server,'REMOTE input (\w+ (?:down|up))')
+    $uses=[regex]::Matches($server,"REMOTE accepted n=(\d+) id=$id life=$life slot=11 deadline=([\d.]+) alt=(\d) disc=([1-9]\d*) root=([-\d.,]+)")
+    $exits=[regex]::Matches($client,'EXIT mesh view=world form=Translocator alt=0 id=(\d+) engine=(\d+) visible=1 scale=([\d.]+) depth=([\d.]+) gap=([\d.]+)')
+    if($casts.Count -ne 2 -or $uses.Count -ne 2 -or $exits.Count -ne 1 -or
+       ($keys|ForEach-Object{$_.Groups[1].Value}) -join '/' -cne 'Equals down/Equals up/LMB down/LMB up/RMB down/RMB up' -or
+       [regex]::Matches($server,'REMOTE accepted ').Count -ne 2 -or [regex]::Matches($server,'CIRCUIT cast ').Count -ne 2 -or
+       [regex]::Matches($server,'PULSE_SEND ').Count -ne 2 -or [regex]::Matches($client,'PULSE_RECV ').Count -ne 2 -or
+       [regex]::Matches($client,'EXIT mesh ').Count -ne 1 -or
+       $server -notmatch "REMOTE aim id=$id life=$life yaw=[-\d.]+ pitch=-38\.000\b" -or
+       ($client+$server) -match 'REMOTE (?:pickup|proxy|draw|origin|glint|flash) |BEAM_DRAW |PULSE_DRAW |EXIT trail '){
+        throw 'Unexpected Translocator inputs, utility events, projectile count or firearm effects'
+    }
+    $discId=$uses[0].Groups[4].Value
+    [double[]]$homeRoot=$uses[0].Groups[5].Value.Split(',')
+    [double[]]$destination=$uses[1].Groups[5].Value.Split(',')
+    [double[]]$landing=$casts[1].Groups[3].Value.Split(',')
+    $travelCm=Get-PeerDistance $homeRoot $destination
+    if($travelCm -lt 150 -or (Get-PeerDistance $landing $destination) -gt 100 -or
+       [math]::Abs($destination[0]-$landing[0]) -gt 5 -or [math]::Abs($destination[1]-$landing[1]) -gt 5 -or
+       $destination[2]-$landing[2] -lt 80){throw 'Wrong Translocator destination'}
+    for($i=0;$i -lt 2;++$i){
+        $use=$uses[$i].Groups
+        $cast=$casts[$i].Groups
+        $steps=if($i){0}else{220}
+        # The teleport pulse is at the fit candidate (88 cm half-height
+        # plus 4 cm). Gravity seats the capsule before the next snapshot.
+        $target=if($i){@($landing[0],$landing[1],($landing[2]+92.))}else{$landing}
+        if($casts[$i].Index -gt $keys[2+2*$i].Index -or $sent[$i].Index -lt $keys[2+2*$i].Index -or
+           [int]$use[1].Value -ne $i+1 -or [int]$use[3].Value -ne $i -or [int]$cast[1].Value -ne $i -or
+           $use[4].Value -ne $discId -or [math]::Abs([double]$use[2].Value-[double]$cast[2].Value-.410) -gt .0001 -or
+           ($i -and [double]$cast[2].Value -lt [double]$uses[0].Groups[2].Value+.749) -or
+           $keys[2+2*$i].Index -gt $uses[$i].Index -or $keys[3+2*$i].Index -lt $uses[$i].Index -or
+           $server -notmatch "CIRCUIT cast slot=11 alt=$i lanes=1 steps=$steps\b" -or
+           $cues[$i].Value -notmatch " alt=$i " -or $sent[$i].Value -notmatch "style=11 alt=$i " -or
+           $received[$i].Value -notmatch "type=utility style=11 alt=$i " -or
+           $client -notmatch "PULSE_RECV action=translocator .+alt=$i .+ posed=1\b"){
+            throw "Invalid Translocator action $i"
+        }
+        foreach($event in $sent[$i],$received[$i]){
+            $xyz=$event.Groups[2].Value.Split(',')
+            $dist=[double][regex]::Match($event.Value,'distance=([\d.]+)').Groups[1].Value
+            if($xyz.Count -ne 6 -or (Get-PeerDistance $xyz[3..5] $target) -gt .15 -or
+               [math]::Abs((Get-PeerDistance $xyz[0..2] $xyz[3..5])-$dist) -gt .15){
+                throw "Incorrect utility contact or distance for $i"
+            }
+        }
+    }
+    function Get-DiscRows($Label){
+        foreach($match in [regex]::Matches($client,"REMOTE $Label (.+)")){
+            $record=@{}
+            foreach($pair in $match.Groups[1].Value.Trim().Split(' ')){
+                $k,$v=$pair.Split('=',2)
+                if($v -notmatch '^-?\d+(?:\.\d+)?(?:,-?\d+(?:\.\d+)?)*$'){throw "Bad $Label $k"}
+                $record.Add($k,$v)
+            }
+            $record
+        }
+    }
+    function Get-DiscTilt($Sample){
+        if(!$Sample.ContainsKey('up') -or !$Sample.ContainsKey('axis')){throw 'Missing disc axis evidence'}
+        [double[]]$normal=$Sample.up.Split(',')
+        [double[]]$arrow=$Sample.axis.Split(',')
+        if([math]::Abs((Get-PeerDistance $normal @(0.,0.,0.))-1.) -gt .00001 -or
+           [math]::Abs((Get-PeerDistance $arrow @(0.,0.,0.))-1.) -gt .00001 -or
+           [math]::Abs($normal[0]*$arrow[0]+$normal[1]*$arrow[1]+$normal[2]*$arrow[2]) -gt .00001 -or
+           [math]::Abs([math]::IEEERemainder([math]::Atan2($arrow[1],$arrow[0])*180./[math]::PI-[double]$Sample.yaw,360.)) -gt .01){
+            throw "Invalid disc orientation at $($Sample.f)"
+        }
+        [math]::Acos([math]::Clamp($normal[2],-1.,1.))*180./[math]::PI
+    }
+    # Transport the original arrow through the shortest tilt change and
+    # resolve its spin around the local axle. World yaw alone varies with
+    # pitch even when the arrow has not turned relative to the disc.
+    function Test-DiscFlightAxes($Initial,$Current,[double]$TiltDegrees,[double]$Elapsed){
+        [double[]]$n=$Initial.up.Split(',')
+        [double[]]$a=$Initial.axis.Split(',')
+        $tiltRad=$TiltDegrees*[math]::PI/180.
+        $factor=[math]::Sin($tiltRad)/[math]::Sqrt($n[0]*$n[0]+$n[1]*$n[1])
+        $u=@(($n[0]*$factor),($n[1]*$factor),[math]::Cos($tiltRad))
+        $dot=$n[0]*$u[0]+$n[1]*$u[1]+$n[2]*$u[2]
+        $along=($a[0]*$u[0]+$a[1]*$u[1]+$a[2]*$u[2])/(1.+$dot)
+        $arm=foreach($j in 0..2){$a[$j]-($n[$j]+$u[$j])*$along}
+        $spin=3.*[math]::PI*$Elapsed
+        $arrow=foreach($j in 0..2){
+            $b=($j+1)%3
+            $c=($j+2)%3
+            $arm[$j]*[math]::Cos($spin)+($u[$b]*$arm[$c]-$u[$c]*$arm[$b])*[math]::Sin($spin)
+        }
+        (Get-PeerDistance $Current.up.Split(',') $u) -le .001 -and
+            (Get-PeerDistance $Current.axis.Split(',') $arrow) -le .001
+    }
+    $cradles=@(Get-DiscRows cradle)
+    $discs=@(Get-DiscRows disc)
+    $atlases=@(Get-DiscRows atlas)
+    if($cradles.Count -ne $count -or $atlases.Count -ne $count -or $discs.Count -lt 33){throw 'Missing disc evidence'}
+    $begin=[int]$discs[0].f
+    $retire=$begin+$discs.Count
+    $exitRow=$exits[0].Groups
+    if($begin -lt 30 -or $retire+42 -gt $count -or $discs[0].engine -ne $exitRow[2].Value -or
+       $discs[0].core -ne $exitRow[1].Value -or [double]$exitRow[5].Value -gt .01 -or
+       [math]::Abs([double]$exitRow[3].Value-1.25) -gt .001){throw 'Wrong beacon launch, exit or recovery window'}
+    $peakSeat=$turn=$peakArc=0.
+    $levelFrames=$transitionFrames=0
+    $minAtlas=$minDisc=1.e9
+    $landed=0
+    $recover=0
+    $join=0.
+    $events=0
+    for($i=0;$i -lt $count;++$i){
+        $held=$cradles[$i]
+        $pose=$seen[$held.engine]
+        $maps=$atlases[$i]
+        $free=$i -ge $begin -and $i -lt $retire
+        if(!$pose -or [int]$pose.f -ne $i -or [int]$held.f -ne $i -or [int]$maps.f -ne $i -or
+           [int]$maps.body -lt 256 -or $maps.body -ne $maps.rotor -or [int]$held.free -ne [int]$free -or
+           $rows[$i].Value -match 'NaN|Inf' -or [double]$pose.dt -le 0 -or
+           ($i -and [math]::Abs([double]$pose.t-[double]$prior.t-[double]$pose.dt) -gt .00002) -or
+           [int]$held.docked -ne [int](!$free) -or $held.held -ne $cradles[0].held -or [int]$held.held -le 0 -or
+           [double]$held.seat -lt 0 -or [double]$held.seat -gt .05 -or [int]$held.flash -ne -1 -or [double]$pose.flash -ne 0 -or
+           [math]::Abs([double]$held.scale-1.25) -gt .001 -or $pose.socket -cne 'hand_r' -or
+           ($i -and ($pose.eye -ne $prior.eye -or $pose.look -ne $prior.look)) -or
+           ($i -lt $retire-3 -and (Get-PeerDistance $held.root.Split(',') $homeRoot) -gt 1)){
+            throw "Invalid Translocator grip, visibility, camera or atlas at $i"
+        }
+        $heldTilt=Get-DiscTilt $held
+        $peakSeat=[math]::Max($peakSeat,[double]$held.seat)
+        $minAtlas=[math]::Min($minAtlas,[math]::Min([int]$maps.body,[int]$maps.rotor))
+        $x,$y=Get-PeerPixel $pose $pose.tip.Split(',')
+        [double[]]$uv=$pose.tipPx.Split(',')
+        [double[]]$grip=$pose.gripPx.Split(',')
+        $span=[math]::Sqrt([math]::Pow($x-$grip[0],2)+[math]::Pow($y-$grip[1],2))
+        if($uv.Count -ne 2 -or $grip.Count -ne 2 -or [math]::Abs($x-$uv[0]) -gt .01 -or
+           [math]::Abs($y-$uv[1]) -gt .01 -or [math]::Abs($span-[double]$pose.span) -gt .01 -or
+           $x -lt 48 -or $x -gt 1232 -or $y -lt 64 -or $y -gt 656){throw "Off-screen or unbound beacon at $i"}
+        # A full shot advances the indexed arrow by 90 degrees around
+        # (20,0,.5). Its offset must trace this arc even while hidden.
+        [double[]]$offset=$pose.stroke.Split(',')
+        [double[]]$rgb=$pose.signal.Split(',')
+        $angle=[math]::Acos([math]::Clamp(1.-$offset[0]/20.,-1.,1.))*180./[math]::PI
+        $seqNow=[int]$pose.seq
+        if($seqNow -gt $events){
+            $events++
+            if($seqNow -ne $events -or [math]::Abs($i-$(if($events -eq 1){$begin}else{$retire})) -gt 5 -or
+               $rgb[0] -lt 4){throw "Unexpected beacon cue at $i"}
+        }
+        if($offset.Count -ne 3 -or [math]::Abs($offset[2]) -gt .001 -or
+           [math]::Abs([math]::Pow(20.-$offset[0],2)+$offset[1]*$offset[1]-400.) -gt .01 -or
+           $offset[1] -gt .001 -or $angle -lt $turn-.05 -or $angle -gt 90*$seqNow+.05 -or
+           $rgb.Count -ne 3 -or $rgb[0] -lt 2.599 -or $rgb[0] -gt 8.001 -or
+           [math]::Abs($angle-90.*($seqNow-($rgb[0]-2.6)/5.4)) -gt .05 -or
+           [math]::Abs(.24*$rgb[0]-$rgb[1]) -gt .001 -or [math]::Abs(.012*$rgb[0]-$rgb[2]) -gt .001 -or
+           ((!$seqNow -or $i -ge $count-12) -and $rgb[0] -gt 2.601)){
+            throw "Beacon index or signal at $i"
+        }
+        $turn=$angle
+        if($free){
+            $part=$discs[$i-$begin]
+            $tilt=Get-DiscTilt $part
+            [double[]]$at=$part.at.Split(',')
+            [double[]]$sim=$part.sim.Split(',')
+            $dx,$dy,$depth=Get-PeerPixel $pose $at -WithDepth
+            $diameter=12.*[double]$part.scale*640./([math]::Tan([math]::PI*24/180)*$depth)
+            $d=Get-PeerDistance $at $pose.tip.Split(',')
+            $px=[math]::Sqrt([math]::Pow($dx-$x,2)+[math]::Pow($dy-$y,2))
+            $minDisc=[math]::Min($minDisc,$diameter)
+            if([int]$part.f -ne $i -or $part.engine -ne $pose.engine -or $part.id -ne $discId -or
+               $part.owner -ne $id -or $part.object -ne $discs[0].object -or $part.core -ne $discs[0].core -or
+               [int]$part.object -le 0 -or $part.object -in $part.core,$held.held -or $part.field -notin '0','1' -or
+               $part.atlas -ne $maps.rotor -or $dx -lt 32 -or $dx -gt 1248 -or $dy -lt 32 -or $dy -gt 688 -or
+               $diameter -lt 24 -or [math]::Abs($diameter-[double]$part.widthPx) -gt .005 -or
+               [math]::Abs($px-[double]$part.gapPx) -gt .005 -or [math]::Abs($d-[double]$part.gap) -gt .005 -or
+               [math]::Abs((Get-PeerDistance $at $prior.tip.Split(','))-[double]$part.prev) -gt .005){
+                throw "Unbound, missing or wrong beacon mesh at $i"
+            }
+            if($i -eq $begin){
+                $hx,$hy=Get-PeerPixel $pose $held.head.Split(',')
+                $headPx=[math]::Sqrt([math]::Pow($dx-$hx,2)+[math]::Pow($dy-$hy,2))
+                $yawGap=[math]::Abs([math]::IEEERemainder([double]$held.yaw-[double]$part.yaw,360.))
+                $hubGap=$d
+                $releaseTilt=$heldTilt
+                $releaseTime=[double]$pose.t
+                $normalError=Get-PeerDistance $held.up.Split(',') $part.up.Split(',')
+                $arrowError=Get-PeerDistance $held.axis.Split(',') $part.axis.Split(',')
+                $screenGap=$px
+                if($part.field -ne '0' -or [math]::Abs($depth-[double]$exitRow[4].Value) -gt .01 -or
+                   [math]::Abs([double]$part.scale-[double]$held.scale) -gt .001 -or $yawGap -gt .05 -or
+                   $normalError -gt .001 -or $arrowError -gt .001 -or $heldTilt -lt 5 -or
+                   $d -gt 4 -or $px -gt 4 -or $headPx -lt 100 -or [double]$part.prev -gt 4){
+                    throw 'Disc does not match the rendered cradle'
+                }
+                $origin=$sim
+                $bias=foreach($j in 0..2){$at[$j]-$sim[$j]}
+            }
+            if([int]$part.field){
+                if(!$landed){
+                    $floorPoint=$at
+                    $groundYaw=[double]$part.yaw
+                    if([math]::Abs([math]::IEEERemainder($groundYaw-$priorYaw,360.)) -gt .05){
+                        throw "Beacon reset its bearing on landing at $i"
+                    }
+                }
+                # Axle .5 minus LOD0 lower extent -.957 cm. Test the
+                # underside against the floor, including the observed scale.
+                $clearance=[double]$part.height-1.457*[double]$part.scale
+                if($tilt -gt .05 -or [int]$part.launch -ne -1 -or (Get-PeerDistance $sim $landing) -gt .1 -or
+                   (Get-PeerDistance $at @($sim[0],$sim[1],($sim[2]-.5))) -gt .02 -or
+                   (Get-PeerDistance $at $floorPoint) -gt .01 -or [math]::Abs([double]$part.yaw-$groundYaw) -gt .01 -or
+                   $clearance -lt 0 -or $clearance -gt .1 -or [math]::Abs([double]$part.scale-1.) -gt .001){
+                    throw "Unstable or misplaced floor beacon at $i"
+                }
+                $landed++
+            }else{
+                if($landed -or $part.launch -ne $id -or [double]$part.height -ne 0){throw "Beacon flight restarted at $i"}
+                if($i -gt $begin){
+                    $distance=Get-PeerDistance $sim $origin
+                    $u=[math]::Min(1.,$distance/240.)
+                    $v=[math]::Min(1.,$distance/120.)
+                    $predicted=foreach($j in 0..2){$sim[$j]+$bias[$j]*(1.-$u*$u*(3.-2.*$u))}
+                    $join=[math]::Max($join,(Get-PeerDistance $at $predicted))
+                    $phase=[math]::IEEERemainder([double]$part.yaw-$priorYaw-540.*[double]$pose.dt,360.)
+                    # Yaw is a world bearing. It is not the disc's spin
+                    # about its own normal while the launch plane levels.
+                    $expectedTilt=$releaseTilt*(1.-$v*$v*(3.-2.*$v))
+                    if(!(Test-DiscFlightAxes $discs[0] $part $expectedTilt ([double]$pose.t-$releaseTime)) -or
+                       $tilt -gt $priorTilt+.05 -or ($distance -ge 120. -and $tilt -gt .05)){
+                        throw "Beacon did not level over its first 120 cm at $i"
+                    }
+                    if($tilt -lt $releaseTilt-.05 -and $tilt -gt .05){$transitionFrames++}
+                    if($tilt -le .05 -and $priorTilt -le .05){
+                        $levelFrames++
+                        if([math]::Abs($phase) -gt .05){throw "Unexpected level spin at $i"}
+                    }
+                    if($join -gt .1 -or
+                       [math]::Abs([double]$part.scale-(1.25-.25*$v*$v*(3.-2.*$v))) -gt .001){
+                        throw "Wrong ballistic blend, diameter or spin at $i"
+                    }
+                }
+                $priorYaw=[double]$part.yaw
+                $priorTilt=$tilt
+            }
+            if($i -gt $begin){
+                $step=Get-PeerDistance $at $priorDisc
+                $peakArc=[math]::Max($step,$peakArc)
+                if($step -gt 2600.*[double]$pose.dt+12.){throw "Abrupt beacon step at $i"}
+            }
+            $priorDisc=$at
+        }elseif($i -ge $retire){
+            $recover=if((Get-PeerDistance $held.root.Split(',') $destination) -lt 6){$recover+1}else{0}
+        }
+        if($i -ge $retire+5 -and !$recover){throw "Shooter away from landed beacon at $i"}
+        $prior=$pose
+    }
+    if(!$transitionFrames -or !$levelFrames -or $landed -lt 30 -or $discs.Count-$landed -lt 3 -or $recover -lt 30 -or
+       [math]::Abs($turn-90*$expected) -gt .05){throw 'Incomplete Translocator flight, landing or return'}
+    $summary.Remove('muzzleErrorCm')
+    $summary.Remove('travelCm')
+    $summary.beacon=$discId
+    $summary.handoffFrame=$begin
+    $summary.hubGapCm=$hubGap
+    $summary.hubGapPx=$screenGap
+    $summary.handoffYawError=$yawGap
+    $summary.releaseTiltDegrees=$releaseTilt
+    $summary.handoffNormalError=$normalError
+    $summary.handoffAxisError=$arrowError
+    $summary.headDistancePx=$headPx
+    $summary.previousHubGapCm=[double]$discs[0].prev
+    $summary.minDiscDiameterPx=$minDisc
+    $summary.minResidentWidth=$minAtlas
+    $summary.maxGripGapCm=$peakSeat
+    $summary.maxBlendErrorCm=$join
+    $summary.maxFlightStepCm=$peakArc
+    $summary.airborneFrames=$discs.Count-$landed
+    $summary.transitionFrames=$transitionFrames
+    $summary.levelSpinSteps=$levelFrames
+    $summary.landedFrames=$landed
+    $summary.teleportCm=$travelCm
+    $summary.recoveredFrames=$recover
+    $summary.heldIndexDegrees=$turn
+}
 if($hammer){
     # No barrel discharge. The only allowed pulse geometry is the three cm
     # compression mark on the actual target, in both effects presets.
@@ -525,24 +828,6 @@ if($hammer){
        [regex]::Matches($server,'CIRCUIT cast ').Count -ne 2 -or
        ($client+$server) -match 'REMOTE (?:pickup|proxy|origin|glint|flash) |EXIT mesh |BEAM_DRAW |PULSE_DRAW span=0'){
         throw 'Missing Hammer staging, hits, cues or poses, or unexpected ranged effects'
-    }
-    # Use the same stationary 1280x720, 48 degree view to reproject the
-    # registered impact and each posed striking face from world coordinates.
-    function Get-HammerPixel($Record, [double[]]$Point){
-        [double[]]$eyePoint=$Record.eye.Split(',')
-        [double[]]$lookPoint=$Record.look.Split(',')
-        $lensRange=Get-PeerDistance $eyePoint $lookPoint
-        if($lensRange -lt 1 -or $Point.Count -ne 3){throw 'Invalid Hammer projection inputs'}
-        $axis=foreach($k in 0..2){($lookPoint[$k]-$eyePoint[$k])/$lensRange}
-        $horizontal=[math]::Sqrt($axis[0]*$axis[0]+$axis[1]*$axis[1])
-        if($horizontal -lt .001){throw 'Invalid Hammer camera orientation'}
-        $offset=foreach($k in 0..2){$Point[$k]-$eyePoint[$k]}
-        $along=($offset[0]*$axis[0]+$offset[1]*$axis[1])/$horizontal
-        $depth=$along*$horizontal+$offset[2]*$axis[2]
-        if(![double]::IsFinite($depth) -or $depth -lt 10){throw 'Hammer sample behind near plane'}
-        $focal=640./([math]::Tan([math]::PI*24/180)*$depth)
-        640.+$focal*($offset[1]*$axis[0]-$offset[0]*$axis[1])/$horizontal
-        360.-$focal*($horizontal*$offset[2]-$along*$axis[2])
     }
     $previousHP=200
     $markError=0.
@@ -615,7 +900,7 @@ if($hammer){
         # Check that the short mark is projected inside the stationary
         # 48 degree view. The physical piston and the 2.2/2.6 m gameplay
         # sweep do not coincide. Report their separation, not a muzzle gap.
-        $screenX,$screenY=Get-HammerPixel $pose $startMark
+        $screenX,$screenY=Get-PeerPixel $pose $startMark
         if($screenX -lt 8 -or $screenX -gt 1272 -or $screenY -lt 8 -or $screenY -gt 712){
             throw "Hammer contact outside the observer crop on swing $n"
         }
@@ -639,7 +924,7 @@ if($hammer){
         $x=-$stroke[0]
         $dt=[double]$pose.dt
         $hp=[int]$h[6].Value
-        $faceX,$faceY=Get-HammerPixel $pose $pose.tip.Split(',')
+        $faceX,$faceY=Get-PeerPixel $pose $pose.tip.Split(',')
         if($pose.tipPx -notmatch '^(-?\d+\.\d+),(-?\d+\.\d+)$' -or
            [math]::Abs($faceX-[double]$Matches[1]) -gt .02 -or [math]::Abs($faceY-[double]$Matches[2]) -gt .02 -or
            $faceX -lt 48 -or $faceX -gt 1232 -or $faceY -lt 64 -or $faceY -gt 656){

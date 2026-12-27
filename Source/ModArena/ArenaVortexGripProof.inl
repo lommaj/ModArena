@@ -190,6 +190,11 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
             const FVector Stroke=Space.InverseTransformPosition(Drum.GetComponentLocation());
             Json.Appendf(TEXT(",\"pistonCm\":%.8f"),Stroke.X);
         }
+        if(Body->GetStaticMesh()->GetName()==TEXT("SM_Translocator158")){
+            const FVector Axis=Space.InverseTransformVectorNoScale(Drum.GetForwardVector());
+            Json.Appendf(TEXT(",\"discRad\":%.10f,\"docked\":%s"),FMath::Atan2(Axis.Y,Axis.X),
+                         Drum.IsVisible()?TEXT("true"):TEXT("false"));
+        }
         const FVector Tip=Space.InverseTransformPosition(Body->GetSocketLocation(TEXT("Muzzle")));
         Json.Appendf(TEXT(",\"engine\":%llu,\"muzzle\":[%.7f,%.7f,%.7f]"),uint64(GFrameCounter),Tip.X,Tip.Y,Tip.Z);
         Json.Appendf(TEXT(",\"mesh\":\"%s\",\"fov\":%.7f,\"camera\":["),*Body->GetStaticMesh()->GetName(),View->FOV);
@@ -361,7 +366,7 @@ static bool MeasureFlux(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     return Frame==299 && Samples==270 && Dumps==5 && !Blocked;
 }
 
-enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer };
+enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator };
 
 struct FCircuitGripStudy
 {
@@ -384,6 +389,11 @@ static const FCircuitGripStudy* CircuitStudy(EGripTrial Trial)
     case EGripTrial::Chorus: return &Chorus;
     case EGripTrial::Minigun: return &Minigun;
     case EGripTrial::Hammer: return &Hammer;
+    case EGripTrial::Translocator:{
+        static constexpr FCircuitGripStudy Disc={TEXT("SM_Translocator158"),TEXT("SM_Translocator158_Action"),
+            TEXT("TranslocatorGripStudy"),TEXT("TRANSLOCATOR"),{35,60,68,144,175}};
+        return &Disc;
+    }
     default: return nullptr;
     }
 }
@@ -399,7 +409,10 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
        !Body.GetStaticMesh() || Body.GetStaticMesh()->GetName()!=Circuit->Body)) return false;
     const TCHAR* Expected=Circuit?Circuit->Moving:!View?TEXT("SM_Vortex158_Action"):
         Glacier?TEXT("SM_Glacier158_Action"):TEXT("SM_Pulse158_Action");
-    if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || !Drum.IsVisible() ||
+    // The deployed disc is hidden on the hand but still indexes on its pivot.
+    // Check the return envelope too. The reel verifies visibility against live state.
+    const bool OneHand=Trial==EGripTrial::Translocator;
+    if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || (!OneHand && !Drum.IsVisible()) ||
        Drum.bHiddenInGame || !Drum.GetStaticMesh() || Drum.GetStaticMesh()->GetName()!=Expected ||
        !Tree.Prepare(Drum.GetStaticMesh())) return false;
     if(Body.GetOwner()!=&Hero || !Body.IsRegistered() || !Body.IsVisible() || Body.bHiddenInGame ||
@@ -419,13 +432,20 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
            !Tree.Check(*Glove,Drum,Result) || !Fixed.Check(*Glove,Body,Support?LeftFixed:RightFixed)) return false;
         (Support?LeftHand:RightHand)=Glove;
     }
-    if(Frame==(Circuit?30:1) && RightHand && LeftHand)
-        UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s left=%s"),*RightHand->GetSkinnedAsset()->GetName(),*LeftHand->GetSkinnedAsset()->GetName());
-    UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
-        View?TEXT("OWNER"):TEXT("VORTEX"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
-        FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,
-        FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
-    if(!RightHand || !LeftHand || !Right.Faces || !Left.Faces) return false;
+    if(!RightHand || !Right.Faces || (OneHand ? LeftHand!=nullptr : (!LeftHand || !Left.Faces))) return false;
+    if(OneHand){
+        if(Frame==30) UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s"),*RightHand->GetSkinnedAsset()->GetName());
+        UE_LOG(LogTemp,Display,TEXT("OWNER_GRIP f=%d frame=%llu rotor=%d right=%d rGapCm=%.6f rHits=%d rFixedCm=%.6f rFixedHits=%d"),
+            Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,FMath::Sqrt(Right.GapSq),Right.Hits,
+            FMath::Sqrt(RightFixed.GapSq),RightFixed.Hits);
+    }else{
+        if(Frame==(Circuit?30:1))
+            UE_LOG(LogTemp,Display,TEXT("GRIP_ROSTER right=%s left=%s"),*RightHand->GetSkinnedAsset()->GetName(),*LeftHand->GetSkinnedAsset()->GetName());
+        UE_LOG(LogTemp,Display,TEXT("%s_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
+            View?TEXT("OWNER"):TEXT("VORTEX"),Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
+            FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,
+            FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
+    }
     const bool Clear=!Right.Hits && !Left.Hits && !RightFixed.Hits && !LeftFixed.Hits;
     if(Circuit){
         if(!FParse::Param(FCommandLine::Get(),Circuit->Flag)) return Clear;
@@ -434,7 +454,7 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         if(Frame!=30+Samples) return false;
         ++Samples;
         Blocked+=int32(!Clear);
-        // Dump the selected phases while testing both hands every frame.
+        // Dump selected phases while testing all equipped hands every frame.
         for(int32 Sample:Circuit->Frames) if(Frame==Sample){
             if(!WriteStudy(Drum,&Body,*RightHand,LeftHand,Frame,View)) return false;
             ++Dumps;
@@ -467,6 +487,12 @@ static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const US
 {
     return MeasurePair(Hero,Body,Drum,Frame,View,
                        !View?EGripTrial::Vortex:Glacier?EGripTrial::Glacier:EGripTrial::Pulse);
+}
+
+static bool MeasureTranslocator(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Disc,
+                                int32 Frame,const FMinimalViewInfo& View)
+{
+    return MeasurePair(Hero,Body,Disc,Frame,&View,EGripTrial::Translocator);
 }
 
 static bool MeasureHammer(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Head,

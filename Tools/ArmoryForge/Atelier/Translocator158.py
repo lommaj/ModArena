@@ -19,6 +19,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import HeroWeapons157 as forge
 import Glacier158 as studio
 from Flux158 import configure, screw
+from SurfaceDetail158 import finish
 
 ROOT = Path(os.environ['MA_ATELIER']).resolve()
 NAME = 'Translocator158'
@@ -28,6 +29,148 @@ SOCKETS = dict(grip_r=(0.,0.,-6.5),grip_l=(4.,-1.5,-7.5),muzzle=(26.,0.,.5))
 GLOW = 'ff860f'
 ION = (1.,.24,.012)
 ACTION_ION = (.035,.88,1.)
+
+
+def instrument_finish(material):
+    """Object-space wear in cm. Each mask travels with its own rigid part."""
+    tree = material.node_tree
+    node, link = tree.nodes.new, tree.links.new
+    pos = next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    bsdf = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    bump = next(n for n in tree.nodes if n.type=='BUMP')
+    xyz = node('ShaderNodeSeparateXYZ')
+    link(pos,xyz.inputs[0])
+    x,y,z = xyz.outputs
+
+    def op(kind,a,b=None):
+        n = node('ShaderNodeMath')
+        n.operation = kind
+        for i,v in enumerate((a,b)):
+            if isinstance(v,(float,int)):
+                n.inputs[i].default_value = v
+            elif v is not None:
+                link(v,n.inputs[i])
+        return n.outputs[0]
+
+    def ramp(value,start,end,lo=0.,hi=1.):
+        n = node('ShaderNodeMapRange')
+        link(value,n.inputs[0])
+        for socket,v in zip(list(n.inputs)[1:5],(start,end,lo,hi)):
+            socket.default_value = v
+        return n.outputs['Result']
+
+    def grain(axis):
+        scale = node('ShaderNodeVectorMath')
+        scale.operation = 'MULTIPLY'
+        link(pos,scale.inputs[0])
+        scale.inputs[1].default_value = axis
+        n = node('ShaderNodeTexNoise')
+        link(scale.outputs[0],n.inputs[0])
+        n.inputs['Scale'].default_value = 1.
+        n.inputs['Detail'].default_value = 2.
+        return n.outputs['Fac']
+
+    def layer(key,fac,color,blend='MIX'):
+        dest = bsdf.inputs[key]
+        original = dest.links[0].from_socket if dest.is_linked else (dest.default_value,)*3
+        link(forge.make_mix_rgba(tree.nodes,tree.links,fac,original,color,blend),dest)
+
+    def mul(a,b):
+        return op('MULTIPLY',a,b)
+
+    def add(a,b):
+        return op('ADD',a,b)
+
+    def band(value,center,width,fade):
+        return ramp(op('ABSOLUTE',add(value,-center)),fade,width)
+
+    def radius(a,b):
+        return op('SQRT',add(mul(a,a),mul(b,b)))
+
+    name = material.name
+    tile = bump.inputs['Height'].links[0].from_socket
+    relief = mul(tile,.29)
+    strength = .020
+    if name in ('Petrol','Marine'):
+        # A few salts in the cast alloy, and bare edges along the housing
+        # split, assembly screws and forward lip where the disc passes.
+        seats = ((-1.188,-2.643),(9.716,-2.662),(23.677,-3.237)) if name=='Petrol' else (
+            (1.115,-.01),(1.022,-2.717),(5.272,-.005),(7.4,-2.898))
+        wear = 0.
+        for u,v in seats:
+            dist = radius(add(x,-u),add(z,-v))
+            wear = op('MAXIMUM',wear,ramp(dist,.85,.177))
+        wear = mul(wear,ramp(op('ABSOLUTE',y),2.95,3.62))
+        if name=='Petrol':
+            join = band(x,0.,.21,.75)
+            nose = mul(ramp(x,23.,25.),ramp(z,-2.65,-1.3))
+            heel = mul(ramp(x,-6.8,-8.42),ramp(z,-1.1,.21))
+            wear = op('MAXIMUM',wear,op('MAXIMUM',join,add(nose,heel)))
+        streak = grain((.46,3.1,4.8))
+        fleck = grain((3.3,3.9,3.6))
+        cut = add(add(mul(fleck,.74),mul(streak,.26)),mul(wear,.25))
+        oxide = ramp(cut,.673,.738)
+        exposed = ramp(cut,.745,.82)
+        layer('Base Color',1.,ramp(streak,.26,.75,.76,1.27),'MULTIPLY')
+        layer('Base Color',oxide,(.148,.098,.058))
+        layer('Base Color',exposed,(.426,.405,.348))
+        layer('Roughness',oxide,(.503,)*3)
+        layer('Roughness',exposed,(.234,)*3)
+        layer('Metallic',exposed,(.81,)*3)
+        relief = add(relief,add(mul(fleck,.115),mul(oxide,-.71)))
+    elif name in ('Silver','Graphite'):
+        # Turned stainless skin with horizontal brush, two fine shoulder
+        # tracks and occasional transfer in the wake of the latch pads.
+        r = radius(add(x,-20.),y)
+        disc = mul(ramp(x,13.6,14.),ramp(z,-1.08,-.89))
+        rim = mul(disc,ramp(r,5.53,5.90))
+        striae = grain((.32,.32,8.7))
+        brush = grain((.4,4.1,4.5))
+        contact = mul(ramp(x,16.,17.),band(z,-1.1,.073,.23))
+        rings = mul(rim,add(band(z,-.046,.018,.063),band(z,.978,.016,.055)))
+        layer('Base Color',.68,ramp(brush,.3,.72,.66,1.28),'MULTIPLY')
+        layer('Base Color',disc,ramp(striae,.25,.76,.76,1.24),'MULTIPLY')
+        layer('Base Color',rings,(.111,.099,.079))
+        layer('Roughness',disc,ramp(striae,.29,.71,.151,.32))
+        if name=='Silver':
+            layer('Base Color',contact,(.511,.361,.193))
+            layer('Roughness',contact,(.197,)*3)
+        relief = add(mul(tile,.11),add(mul(striae,.13),mul(rings,-.56)))
+        strength = .014
+    elif name=='Porcelain':
+        # Polished ivory center. A narrow witness line where the face and
+        # gasket meet. Leave the three survey marks bright and unbroken.
+        r = radius(add(x,-20.),y)
+        dial = ramp(x,12.,14.)
+        edge = mul(dial,ramp(r,4.42,5.02))
+        line = mul(dial,band(r,4.713,.019,.066))
+        freckle = mul(edge,ramp(grain((3.41,3.15,.4)),.58,.697))
+        layer('Base Color',edge,(.451,.368,.272))
+        layer('Base Color',line,(.221,.175,.124))
+        layer('Base Color',freckle,(.09,.072,.056))
+        layer('Roughness',dial,ramp(tile,.24,.8,.36,.216))
+        relief = add(mul(tile,.097),add(mul(line,-.75),mul(freckle,-.44)))
+        strength = .011
+    elif name=='Orange':
+        # The thumb polishes the raised ribs. The orange compass inlay
+        # shares the lacquer, but has a cleaner, softer specular response.
+        switch = ramp(x,10.,6.)
+        rib = mul(switch,ramp(grain((1.7,.34,6.)),.45,.73))
+        layer('Base Color',rib,(1.,.294,.018))
+        layer('Roughness',rib,(.185,)*3)
+        relief = mul(tile,.141)
+    else:
+        # Raised elastomer ribs and the lower contact pad use a finer
+        # pressed grain than the hard-anodized body.
+        pattern = grain((4.9,5.1,5.4))
+        block = ramp(z,-5.,-7.)
+        layer('Base Color',block,ramp(pattern,.254,.728,.5,1.86),'MULTIPLY')
+        layer('Roughness',block,ramp(pattern,.24,.72,.615,.371))
+        relief = add(mul(tile,.44),mul(pattern,.63))
+        strength = .029
+    link(relief,bump.inputs['Height'])
+    bump.inputs['Strength'].default_value = .48
+    bump.inputs['Distance'].default_value = strength
 
 
 def palette():
@@ -42,8 +185,11 @@ def palette():
         'Orange': ((1.,.358,.021),.16,.22,.41,(1.,.84,.56),2,(2,3,2),(.91,.091,.002),.19,.028,'paint'),
     })
     mats = forge.build_procedural_materials(GLOW,3)
-    for name in ('Petrol','Marine','Graphite','Silver','Porcelain'):
-        studio.scuff(mats[name],(.34,.28,.22) if name!='Porcelain' else (.143,.127,.11))
+    for name,span,amount in [('Petrol',16.,.85),('Marine',13.,.66),('Graphite',10.,.49),
+                             ('Silver',12.,.43),('Porcelain',17.,.31),('Orange',12.,.22),
+                             ('Rubber',9.,.18),('Tread',9.,.22)]:
+        finish(mats[name],span=span,enamel=name in ('Porcelain','Orange'),amount=amount)
+        instrument_finish(mats[name])
     return mats
 
 
@@ -180,12 +326,124 @@ def meshes():
 def spin(deg):
     return Matrix.Translation(PIVOT) @ Matrix.Rotation(radians(-deg),4,'Z') @ Matrix.Translation(-PIVOT)
 
+def player_pose(cam, legacy=False):
+    # 16:9, stable, no bob. FViewMotion + FFraming (Wide=1, Tuck=.46).
+    pitch,yaw,roll = (0.,-20.,-20.) if legacy else (2.30,-17.24,-16.78)
+    inverse = (Matrix.Rotation(radians(-yaw),3,'Z') @ Matrix.Rotation(radians(-pitch),3,'Y') @
+               Matrix.Rotation(radians(roll),3,'X')).transposed()
+    mount = (-55.,18.6,11.25) if legacy else (-55.,16.318,12.31)
+    cam.location = inverse @ Vector(mount)/.96
+    fwd = inverse @ Vector((1,0,0))
+    up = inverse @ Vector((0,0,1))
+    cam.rotation_euler = Matrix((fwd.cross(up),up,-fwd)).transposed().to_euler()
+    cam.data.type = 'PERSP'
+    cam.data.sensor_fit = 'HORIZONTAL'
+    cam.data.sensor_width = 36
+    cam.data.lens = 18/tan(radians(37))
+
+
+def motion(frame):
+    # Local study of one unobstructed horizontal release and successful
+    # teleport. Integrate Circuit's semi-implicit 120 Hz steps in closed form.
+    # World yaw phase at release chosen as zero. No camera kick or net blend.
+    steps = min(80,max(0,frame-12))
+    flying = 12<=frame<92
+    settled = 92<=frame<156
+    away = flying or settled
+    travel = Vector((1650.,0.,260.-4.*(steps+1)))*(steps/120.) if away else Vector()
+    # The hidden mechanism keeps indexing. On return the visible disc is
+    # docked at the first detent and eases into the second over .33 seconds.
+    age = max(0.,min(1.,(frame-(156 if frame>=156 else 12))/(.33*120)))
+    indexed = (90. if frame>=156 else 0.)+90.*age*(2.-age)
+    angle = 540.*steps/120. if away else indexed
+    level = 2.6+5.4*(1.-age)**2 if frame>=12 else 2.6
+    return travel,angle,indexed,level
+
+
+def save_motion(objs,filename):
+    body,disc = objs
+    scene = bpy.context.scene
+    scene.frame_start,scene.frame_end = 0,216
+    scene.render.fps,scene.render.fps_base = 120,1.
+    cam = scene.camera
+    cam.name = 'Player 74'
+    cam.data.clip_end = 250.  # Exclude the distant landing stand from the player view.
+    player_pose(cam)
+    settled = motion(92)[0]
+    def insert(name):
+        c = cam.copy()
+        c.data = cam.data.copy()
+        scene.collection.objects.link(c)
+        c.name = name
+        return c
+    chase = insert('Flight')
+    seat = insert('Landing')
+    forge.point_camera(seat,settled+Vector((4,19,11)),settled+Vector((20,0,.25)),52)
+    close = insert('Compass')
+    forge.point_camera(close,(6,16,26),(20,0,.25),61)
+    # A local landing light and floor for the deployed view only. No helper
+    # geometry enters the meshes or FBXs. Seat per the +2 cm hit and -.5 cm correction.
+    floor = settled.z+PIVOT.z-1.50
+    bpy.ops.mesh.primitive_plane_add(size=270,location=(settled.x+20,0,floor))
+    deck = bpy.context.object
+    deck.name = 'Landing surface (study only)'
+    deck.data.materials.append(bpy.data.materials['Deck'])
+    for light in [ob for ob in scene.objects if ob.type=='LIGHT' and not ob.hide_render]:
+        extra = light.copy()
+        scene.collection.objects.link(extra)
+        extra.location += settled
+    for frame,name,view in ((0,'Ready',cam),(12,'Release',None),(19,'Free disc',chase),
+                            (92,'Settled',seat),(121,'Empty cradle',cam),
+                            (156,'Teleport and dock',None),(168,'Index',close),(196,'Ready again',cam)):
+        marker = scene.timeline_markers.new(name,frame=frame)
+        if view:
+            marker.camera = view
+    for light in scene.objects:
+        if light.type=='LIGHT' and light.data.type=='SUN':
+            light.hide_render = False
+            light.data.energy = .92
+    level = next(n for n in body.data.materials['Ion'].node_tree.nodes if n.type=='BSDF_PRINCIPLED').inputs['Emission Strength']
+    rows = []
+    for f in range(scene.frame_end+1):
+        offset,angle,indexed,level.default_value = motion(f)
+        # Pivot at the spindle with local Y mirrored to UE. Do not decompose
+        # a wrapped yaw here or the disc reverses at 180 degrees.
+        disc.location = spin(angle).translation+offset
+        disc.rotation_euler = (0,0,radians(-angle))
+        for prop in ('location','rotation_euler'):
+            disc.keyframe_insert(data_path=prop,frame=f)
+        level.keyframe_insert(data_path='default_value',frame=f)
+        if 12<=f<=92:
+            forge.point_camera(chase,offset+Vector((8,33,23)),offset+PIVOT,48)
+            chase.keyframe_insert(data_path='location',frame=f)
+        rows.append(dict(frame=f,hub=list(offset+PIVOT),disc_deg=angle,index_deg=indexed,
+                         signal=level.default_value,deployed=12<=f<156))
+    # Teleport is instantaneous, including when scrubbing between frames.
+    action = disc.animation_data.action
+    for layer in action.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                for curve in bag.fcurves:
+                    for key in curve.keyframe_points:
+                        key.interpolation = 'CONSTANT' if key.co.x==155 else 'LINEAR'
+    for f in range(scene.frame_end+1):
+        scene.frame_set(f)
+        assert ((disc.matrix_world@PIVOT)-Vector(rows[f]['hub'])).length<.00025
+        assert abs(level.default_value-rows[f]['signal'])<.0001
+        assert body.matrix_world==Matrix.Identity(4)
+    scene.frame_set(0)
+    scene.camera = cam
+    (ROOT/('study' if STUDY else 'review')/'motion.json').write_text(json.dumps(rows,indent=2))
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/filename),compress=True)
+
+
 def render(objs, folder):
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new('Beacon studio')
     scene.world.color = (.041,.052,.078)
     scene.cycles.use_denoising = True
-    scene.cycles.samples = 5 if STUDY else 14
+    scene.cycles.samples = 9 if STUDY else 16
     for eye,size,power,rgb in [
             ((35,36,50),39,48800,(1.,.89,.75)), ((27,-34,22),30,53500,(.58,.79,1.)),
             ((-45,24,20),24,20500,(.96,.98,1.)), ((15,18,-48),27,11500,(.82,.93,1.)),
@@ -199,20 +457,29 @@ def render(objs, folder):
     bpy.ops.object.camera_add()
     cam = scene.camera = bpy.context.object
     cam.data.clip_start = .1
-    scene.render.resolution_percentage = 75 if STUDY else 100
+    scene.render.resolution_percentage = 100
     scene.render.resolution_x,scene.render.resolution_y = 1280,720
     body,disc = objs
     # The two exported slots are both called Ion. In UE each mesh binds its
     # own MI. Separate their previews after export to show the distinct tint.
     slot = next(s for s in disc.material_slots if s.name=='Ion')
     slot.material = slot.material.copy()
-    signal = next(n for n in slot.material.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
-    for k in ('Base Color','Emission Color'):
-        signal.inputs[k].default_value = (*ACTION_ION,1.)
+    for obj,tint in ((body,ION),(disc,ACTION_ION)):
+        mat = next(s.material for s in obj.material_slots if s.name.partition('.')[0]=='Ion')
+        tree = mat.node_tree
+        signal = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+        for k,value in [('Base Color',(*tint,1.)),('Emission Color',(*tint,1.)),
+                        ('Metallic',.65),('Roughness',.25),('Emission Strength',2.6)]:
+            for edge in list(signal.inputs[k].links):
+                tree.links.remove(edge)
+            signal.inputs[k].default_value = value
     for key,eye,target,lens,scale in [
             ('pickup',(-29,54,14),(8,0,-6.6),49,None),
             ('side',(9,130,-7.),(9,0,-7.),0,38),
-            ('play',None,None,0,None),
+            ('play',None,None,0,None),('legacy',None,None,0,None),
+            ('housing',(-9,24,12),(1.5,0,-1.5),53,None),
+            ('dock',(6,21,12),(17,0,-1.1),56,None),
+            ('grip',(4,21,-9),(1,0,-10),48,None),
             ('front',(116,0,-7),(0,0,-7),0,38),
             ('rear',(-79,0,-7),(0,0,-7),0,38),
             ('detail',(6,16,26),(20,0,.25),61,None),
@@ -220,39 +487,46 @@ def render(objs, folder):
             ('underside',(25,-48,-29),(9,0,-5),42,None),
             ('play-quarter',None,None,0,None),
             ('empty',None,None,0,None),
+            ('play-sun',None,None,0,None),('play-shade',None,None,0,None),
             ('beacon',(4,19,11),(20,0,.25),52,None)]:
         if '--glove' in sys.argv and key not in ('side','play','pickup','play-quarter','empty'):
             continue
-        if STUDY and key not in ('side','play','pickup','detail'):
-            continue
         active = key in ('quarter','play-quarter','beacon')
         disc.matrix_world = spin(90 if active else 0)
-        signal.inputs['Emission Strength'].default_value = 5.4 if active else 2.48
-        disc.hide_render = key=='empty'
+        disc.hide_render = key in ('empty','dock')
         body.hide_render = key=='beacon'
         if key=='beacon':
-            z = min(v.co.z for v in disc.data.vertices)
-            bpy.ops.mesh.primitive_plane_add(size=210,location=(20.,0.,z-.0001))
+            bpy.ops.mesh.primitive_plane_add(size=210,location=(20.,0.,PIVOT.z-1.5))
             deck = bpy.context.object
             mat = bpy.data.materials.new('Deck')
             mat.diffuse_color = (.061,.072,.084,1.)
             deck.data.materials.append(mat)
         if eye is None:
-            pitch,yaw,roll = 0.,-20.,-20.
-            inverse = (Matrix.Rotation(radians(-yaw),3,'Z') @ Matrix.Rotation(radians(-pitch),3,'Y') @
-                       Matrix.Rotation(radians(roll),3,'X')).transposed()
-            cam.location = inverse @ Vector((-55.,18.6,11.25))/.96
-            fwd = inverse @ Vector((1,0,0))
-            up = inverse @ Vector((0,0,1))
-            cam.rotation_euler = Matrix((fwd.cross(up),up,-fwd)).transposed().to_euler()
-            cam.data.type = 'PERSP'
-            cam.data.sensor_fit = 'HORIZONTAL'
-            cam.data.sensor_width = 36
-            cam.data.lens = 18/tan(radians(37))
+            player_pose(cam,key=='legacy')
         else:
             forge.point_camera(cam,eye,target,lens,scale)
+        if key=='play-shade':
+            for light in scene.objects:
+                if light.type=='LIGHT':
+                    light.data.energy *= .19
+        if key=='play-sun':
+            scene.world.color = (.40,.55,.81)
+            bpy.ops.object.light_add(type='SUN',rotation=(.48,-.34,.18))
+            sun = bpy.context.object
+            sun.data.energy = 3.5
+            sun.data.color = (1.,.86,.68)
         scene.render.filepath = str(folder/(key+'.png'))
         bpy.ops.render.render(write_still=True)
+        if key=='play-shade':
+            for light in scene.objects:
+                if light.type=='LIGHT':
+                    light.data.energy /= .19
+        if key=='play-sun':
+            scene.world.color = (.041,.052,.078)
+            sun.hide_render = True
+        if key=='beacon':
+            bpy.data.objects.remove(deck,do_unlink=True)
+    body.hide_render = disc.hide_render = False
     disc.matrix_world = spin(0)
 
 
@@ -353,8 +627,12 @@ def main():
     objs = meshes()
     source = measure(objs)
     if STUDY:
+        (ROOT/'study.json').write_text(json.dumps(source,indent=2))
         render(objs,folder)
+        if '--glove' not in sys.argv:
+            save_motion(objs,'TranslocatorStudy.blend')
         return
+    bpy.ops.object.select_all(action='SELECT')
     forge.unwrap_combined_uv0(objs)
     bpy.ops.object.mode_set(mode='EDIT')
     bpy.ops.mesh.select_all(action='SELECT')
@@ -365,8 +643,13 @@ def main():
     previous = studio.NAME
     try:
         studio.NAME = NAME
+        # Keep a deployed rotor from inheriting cradle AO (and vice versa).
+        objs[1].location.x = 120.
+        bpy.context.view_layer.update()
         tex = studio.bake(objs)
     finally:
+        objs[1].location.x = 0.
+        bpy.context.view_layer.update()
         studio.NAME = previous
     for key,label in zip(('base_color','normal','orm','emissive'),('BaseColor','Normal','ORM','Emissive')):
         target = ROOT/'textures'/(label+'.png')
@@ -375,8 +658,10 @@ def main():
     forge.assign_baked_slots_for_export(NAME,objs,tex,GLOW,3)
     for obj in objs:
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
+    bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'TranslocatorBaked.blend'),compress=True)
     render(objs,folder)
+    save_motion(objs,'TranslocatorMotion.blend')
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION,action_ion=ACTION_ION)
     for key in ('triangles','bounds'):

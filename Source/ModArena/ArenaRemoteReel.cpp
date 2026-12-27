@@ -50,6 +50,9 @@ struct FTake
     bool Host=false,Reduced=false,Done=false,Voted=false,Selected=false,Pressed=false,Released=false;
     bool Vault=false,Wisp=false,Vortex=false,Collecting=false,Charging=false,PrimeSeen=false,FullSeen=false;
     bool Duet=false,Paired=false,Chorus=false,Minigun=false,Hammer=false;
+    bool Translocator=false;
+    uint32 DiscId=0;
+    FVector Ground=FVector::ZeroVector;
     uint32 TargetLife=0;
     double TargetReady=0.;
     FVector Home;
@@ -62,10 +65,10 @@ struct FTake
     FVector ObserverStart,Stride,PreviousRoot,PreviousTip;
     double StrafeTime=0.;
 
-    bool Circuit() const { return Vault || Wisp || Chorus || Minigun || Hammer; }
+    bool Circuit() const { return Vault || Wisp || Chorus || Minigun || Hammer || Translocator; }
     bool Launcher() const { return Circuit() || Vortex; }
-    uint8 Slot() const { return Hammer?uint8(CircuitPlay::ImpactHammer):Minigun?uint8(CircuitPlay::Minigun):Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
-    FKey SlotKey() const { return Hammer?EKeys::Zero:Minigun?EKeys::Hyphen:Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
+    uint8 Slot() const { return Translocator?uint8(CircuitPlay::Translocator):Hammer?uint8(CircuitPlay::ImpactHammer):Minigun?uint8(CircuitPlay::Minigun):Chorus?uint8(CircuitPlay::Chorus):Wisp?uint8(CircuitPlay::Wisp):Vault?uint8(CircuitPlay::Vault):Vortex?5:0; }
+    FKey SlotKey() const { return Translocator?EKeys::Equals:Hammer?EKeys::Zero:Minigun?EKeys::Hyphen:Chorus?EKeys::Four:Wisp?EKeys::Eight:Vault?EKeys::Three:Vortex?EKeys::Six:EKeys::One; }
 
     void Stop(const TCHAR* Reason)
     {
@@ -317,6 +320,55 @@ struct FTake
         }
     }
 
+    // Use the starter tool in place. The only move is the actual RMB teleport.
+    void FireDisc(APlayerController& PC,AArenaState& S,AArenaRunner& Hero,UArenaGear& Gear)
+    {
+        const bool Alt=Accepted==1;
+        const FKey Button=Alt?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+        const double Now=Hero.GetWorld()->GetTimeSeconds();
+        const FVector Root=Hero.GetActorLocation();
+        if(Hero.HasteTime>0.f || Gear.Charges(Slot())!=-1 || S.OrbPositions.Num()>1)
+            return Stop(TEXT("unexpected beacon state"));
+        if(Hero.LastAccepted!=Deadline){
+            if(!Pressed || Released || Hero.LastAccepted<=Deadline || S.HasDeployedBeacon(Id)==Alt)
+                return Stop(TEXT("unconfirmed beacon action"));
+            // LastAccepted and HasDeployedBeacon read live authority. The
+            // replicated array can be published on the following mode tick.
+            if(S.OrbPositions.Num()==int32(Alt)){
+                if(Now>Hero.LastAccepted-.20) return Stop(TEXT("beacon snapshot timeout"));
+                return;
+            }
+            if(!Alt){
+                if(S.OrbPositions.Num()!=1 || S.OrbPositions[0].BeaconOwner!=Id ||
+                   S.OrbPositions[0].Kind!=Slot() || S.OrbPositions[0].Field || !S.OrbPositions[0].Id)
+                    return Stop(TEXT("host missed disc launch"));
+                DiscId=S.OrbPositions[0].Id;
+            }else if(!S.OrbPositions.IsEmpty() || FVector::Dist2D(Root,Ground)>5. || FVector::Dist2D(Root,Home)<150.)
+                return Stop(TEXT("teleport missed beacon"));
+            Deadline=Hero.LastAccepted;
+            ++Accepted;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=%d deadline=%.6f alt=%d disc=%u root=%.4f,%.4f,%.4f"),
+                Accepted,Id,Life,int32(Slot()),Deadline,int32(Alt),DiscId,Root.X,Root.Y,Root.Z);
+            Key(PC,Button,false);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),Alt?TEXT("RMB"):TEXT("LMB"));
+            Released=Alt;
+            Pressed=false;
+        }else if(!Pressed && !Released && Seen(Alt?TEXT("charge"):TEXT("fire")) && Now>Deadline+.75){
+            if(!Root.Equals(Home,1.) || S.OrbPositions.Num()!=int32(Alt)) return Stop(TEXT("beacon staging"));
+            if(Alt){
+                const auto& Orb=S.OrbPositions[0];
+                if(!Orb.Field || Orb.Id!=DiscId || Orb.BeaconOwner!=Id ||
+                   !FVector(Orb.BeaconNormal).Equals(FVector::UpVector,.001)) return Stop(TEXT("missing settled beacon"));
+                Ground=Orb.Location;
+            }
+            UE_LOG(LogTemp,Display,TEXT("REMOTE castDisc alt=%d t=%.6f at=%.4f,%.4f,%.4f"),
+                int32(Alt),Now,Ground.X,Ground.Y,Ground.Z);
+            Key(PC,Button,true);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),Alt?TEXT("RMB"):TEXT("LMB"));
+            Pressed=true;
+        }
+    }
+
     void FireCircuit(APlayerController& PC,AArenaRunner& Hero,UArenaGear& Gear)
     {
         if(Hero.LastAccepted!=Deadline){
@@ -446,6 +498,14 @@ struct FTake
             if(Host){
                 if(!Wall(*W,*Hero,*Guest)) return Stop(TEXT("no safe wall"));
                 if(Hammer) return StageHammer(*S,*Hero,*Guest);
+                if(Translocator){
+                    Home=Hero->GetActorLocation();
+                    Aim.Pitch=-38.;
+                    PC->SetControlRotation(Aim);
+                    Key(*PC,SlotKey(),true);
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE input Equals down"));
+                    return;
+                }
                 if(Launcher()) return VisitPad(*S,*Hero,*Gear);
                 PC->SetControlRotation(Aim);
                 Key(*PC,EKeys::One,true);
@@ -478,6 +538,7 @@ struct FTake
             if(!Mark(TEXT("aim"))) return Stop(TEXT("aim signal"));
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
+        if(Translocator) return FireDisc(*PC,*S,*Hero,*Gear);
         if(Hammer) return FireHammer(*PC,*Hero,*Guest,*Gear);
         if(Duet) return FirePair(*PC,*Hero,*Gear);
         if(Chorus || Minigun) return FireBursts(*PC,*Hero,*Gear);
@@ -753,20 +814,29 @@ struct FTake
                 !Part->bOnlyOwnerSee && Part->bOwnerNoSee &&
                 Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson;
         };
+        const bool Vacant=Translocator && S->HasDeployedBeacon(Id);
         if(!Lens || Lens->GetViewOwner() || Hero.IsHidden() ||
             !Visible(Rig) || !Rig->GetSkeletalMeshAsset() || Rig->GetBoneIndex(TEXT("head"))==INDEX_NONE ||
             !Visible(Mount) || Mount->GetAttachParent()!=Rig || Gear.ConfirmedSlot()!=Slot() ||
-            !ArenaMechanismProof::Complete(Mount)) return Stop(TEXT("missing shooter assembly"));
+            (!Vacant && !ArenaMechanismProof::Complete(Mount))) return Stop(TEXT("missing shooter assembly"));
         const auto Socket=Mount->GetAttachSocketName();
         if(Socket!=TEXT("hand_r") && Socket!=TEXT("lowerarm_r")) return Stop(TEXT("missing shooter grip"));
         const UStaticMeshComponent *Stock=nullptr,*Action=nullptr;
         for(const USceneComponent* Child:Mount->GetAttachChildren()){
             const auto* Mesh=Cast<UStaticMeshComponent>(Child);
             if(!Mesh) continue;
+            if(Translocator && ((Stock && Mesh->ComponentHasTag(TEXT("ArenaCollector"))) ||
+                (Action && Mesh->ComponentHasTag(TEXT("ArenaMechanism"))))) return Stop(TEXT("duplicate cradle part"));
             if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))) Stock=Mesh;
             if(Mesh->ComponentHasTag(TEXT("ArenaMechanism"))) Action=Mesh;
         }
-        if(!Visible(Stock) || !Visible(Action) || !Stock->DoesSocketExist(TEXT("Muzzle")) ||
+        if(Translocator && (!IsValid(Action) || !Action->IsRegistered() || !Action->GetStaticMesh() ||
+           Action->GetStaticMesh()->GetOutermost()->GetName()!=TEXT("/Game/Pickups/Armory/Actions/SM_Translocator158_Action") ||
+           Action->IsVisible()==Vacant || Action->bHiddenInGame || Action->bOnlyOwnerSee || !Action->bOwnerNoSee ||
+           Action->IsCollisionEnabled() || Action->GetGenerateOverlapEvents() || Action->CanEverAffectNavigation() ||
+           Action->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson))
+            return Stop(TEXT("incorrect mounted disc or vacancy"));
+        if(!Visible(Stock) || !Stock->GetStaticMesh() || (!Vacant && !Visible(Action)) || !Stock->DoesSocketExist(TEXT("Muzzle")) ||
            Stock->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector)
             return Stop(TEXT("incorrect shooter stock or action"));
         const int32 Ion=Stock->GetMaterialIndex(TEXT("Ion"));
@@ -780,6 +850,7 @@ struct FTake
             Action->GetComponentTransform().TransformPosition(Moving?
                 Stock->GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation():ArenaView::Muzzle(Item.Form)):
             Stock->GetSocketLocation(TEXT("Muzzle"));
+        if(Translocator) Tip=Action->GetComponentTransform().TransformPosition(FVector(20.,0.,.5));
         const auto* Left=Duet?Gear.HeldDuetLeft():nullptr;
         const UStaticMeshComponent *Twin=nullptr,*Slide=nullptr;
         FVector LeftTip=FVector::ZeroVector,LeftHand=FVector::ZeroVector;
@@ -856,7 +927,7 @@ struct FTake
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
         if(Moving && Item.Form!=ArenaCatalog::EForm::Pulse && Gear.RemoteFlashSection()!=INDEX_NONE)
             return Stop(TEXT("unexpected rail flash"));
-        if(Item.Form==ArenaCatalog::EForm::Pulse || (Circuit() && !Hammer && Preroll>=30)){
+        if(Item.Form==ArenaCatalog::EForm::Pulse || (Circuit() && !Hammer && !Translocator && Preroll>=30)){
             // Remaining time is decremented after the section is shown.
             // Probe the rendered card itself, even on a long frame.
             const int32 Section=Gear.RemoteFlashSection();
@@ -887,7 +958,7 @@ struct FTake
         double Span=0.;
         auto Clear=[&](){
             Span=(Pixel(Tip)-Pixel(Grip)).Size();
-            if(!FMath::IsFinite(Span) || Span<(Duet?100.:170.)) return false;
+            if(!FMath::IsFinite(Span) || Span<(Translocator?45.:Duet?100.:170.)) return false;
             if(Duet){
                 if((Pixel(LeftTip)-Pixel(LeftHand)).Size()<100. || (Pixel(Tip)-Pixel(LeftTip)).Size()<90. ||
                    (Pixel(Head)-Pixel(Tip)).Size()<140. || (Pixel(Head)-Pixel(LeftTip)).Size()<140.) return false;
@@ -909,6 +980,17 @@ struct FTake
             Look=Launcher()?FMath::Lerp(Head,Tip,.80):FMath::Lerp(Head,Center,.6)-FVector::UpVector*4.;
             const FVector Forward=Hero.GetActorForwardVector().GetSafeNormal2D();
             auto Select=[&](){
+                if(Translocator){
+                    // One continuous wide side shot. Reserve the far half for
+                    // the floor contact and the player's actual destination.
+                    Look=Hero.GetActorLocation()+Forward*138.;
+                    for(double Angle:{90.,-90.,85.,-85.,95.,-95.})
+                        for(double Range:{540.,570.,605.}){
+                            Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*Range+FVector::UpVector*155.;
+                            if(Clear()) return true;
+                        }
+                    return false;
+                }
                 if(Duet){
                     Look=FMath::Lerp(Head,(LeftTip+Tip)*.5,.55);
                     // Elevated three-quarter angle keeps the two hands apart.
@@ -1075,6 +1157,106 @@ struct FTake
             Viewer->GetPlayerViewPoint(ViewEye,Facing);
             if(!ViewEye.Equals(Eye,.1) || !Facing.Vector().Equals((Look-Eye).GetSafeNormal(),.001) ||
                S->RemoteOrbs.Num()!=S->OrbPositions.Num()) return Stop(TEXT("launch observer mismatch"));
+            if(Translocator){
+                // The action's exported origin is at the grip. Use its axle
+                // in BOTH instances, not the lip socket or the sphere proxy.
+                const FVector Axle(20.,0.,.5);
+                const auto& Fixed=Stock->GetComponentTransform();
+                const FVector Dock=Action->GetComponentTransform().TransformPosition(Axle);
+                const FVector Palm=Rig->GetSocketTransform(Socket).TransformPosition(ArenaGripPose::HandPalmLocalOffset());
+                const double Seat=FVector::Distance(Palm,Fixed.TransformPosition(FVector(0.,0.,-6.5)));
+                const int32 Cyan=Action->GetMaterialIndex(TEXT("Ion"));
+                const bool Free=S->HasDeployedBeacon(Id);
+                const FVector Root=Hero.GetActorLocation();
+                if(!Frame) Home=Root;
+                if(Item.Form!=ArenaCatalog::EForm::Translocator || Socket!=TEXT("hand_r") || Rig->bHiddenInGame ||
+                   Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))) || Mount->bHiddenInGame || Stock->bHiddenInGame ||
+                   !Dock.Equals(Fixed.TransformPosition(Axle),.02) || !Action->GetComponentScale().Equals(Stock->GetComponentScale(),.001) ||
+                   !Action->GetUpVector().Equals(Stock->GetUpVector(),.001) || Seat>.05 || Cyan==INDEX_NONE ||
+                   !Action->GetMaterial(Cyan) || Action->GetMaterial(Cyan)==Meter || Gear.RemoteFlashSection()!=INDEX_NONE ||
+                   Gear.RemoteFlashTime()!=0.f || S->OrbPositions.Num()!=int32(Free) ||
+                   !Lens->GetComponentLocation().Equals(Eye,.01) || !Lens->GetForwardVector().Equals(Facing.Vector(),.001))
+                    return Stop(TEXT("invalid beacon grip, signal or flash"));
+                const UStaticMeshComponent* Disc=nullptr;
+                for(const auto* Part:TInlineComponentArray<UStaticMeshComponent*>(S)){
+                    if(!Part->IsRegistered() || (Part->GetStaticMesh()!=Action->GetStaticMesh() &&
+                       !Part->ComponentHasTag(TEXT("ArenaBeaconDisc")))) continue;
+                    if(Disc || !Free || !Part->IsVisible() || Part->bHiddenInGame || Part->bOnlyOwnerSee || Part->bOwnerNoSee ||
+                       Part->GetStaticMesh()!=Action->GetStaticMesh() || !Part->ComponentHasTag(TEXT("ArenaBeaconDisc")) ||
+                       Part->IsCollisionEnabled() || Part->GetNumMaterials()!=Action->GetNumMaterials())
+                        return Stop(TEXT("duplicate, hidden or incorrect disc"));
+                    for(int32 I=0;I<Part->GetNumMaterials();++I)
+                        if(!Part->GetMaterial(I) || Part->GetMaterial(I)!=Action->GetMaterial(I))
+                            return Stop(TEXT("deployed disc material changed"));
+                    Disc=Part;
+                }
+                if(bool(Disc)!=Free) return Stop(TEXT("missing beacon mesh"));
+                const FVector HeldUp=Action->GetUpVector(),HeldAxis=Action->GetForwardVector();
+                UE_LOG(LogTemp,Display,TEXT("REMOTE cradle f=%d engine=%llu root=%.4f,%.4f,%.4f seat=%.5f docked=%d free=%d held=%u scale=%.5f head=%.4f,%.4f,%.4f flash=%d yaw=%.5f up=%.7f,%.7f,%.7f axis=%.7f,%.7f,%.7f"),
+                    Frame,uint64(GFrameCounter),Root.X,Root.Y,Root.Z,Seat,int32(Action->IsVisible()),int32(Free),
+                    Action->GetUniqueID(),Action->GetComponentScale().X,Head.X,Head.Y,Head.Z,Gear.RemoteFlashSection(),Action->GetComponentRotation().Yaw,
+                    HeldUp.X,HeldUp.Y,HeldUp.Z,HeldAxis.X,HeldAxis.Y,HeldAxis.Z);
+                if(Disc){
+                    const auto& Orb=S->OrbPositions[0];
+                    const auto* Core=S->RemoteOrbs[0].Get();
+                    const auto* Pivot=Disc->GetAttachParent();
+                    const bool Field=Orb.Field,First=!DiscId;
+                    if(!Orb.Id || Orb.Kind!=Slot() || Orb.BeaconOwner!=Id || Orb.StyleFlags ||
+                       Orb.LaunchPlayer!=(Field?INDEX_NONE:Id) || (First?Field:Orb.Id!=DiscId) ||
+                       !IsValid(Core) || !Core->IsRegistered() || Core->GetOwner()!=S || !IsValid(Pivot) ||
+                       !Pivot->IsRegistered() || !Pivot->IsVisible() || !Pivot->ComponentHasTag(TEXT("ArenaBeaconPivot")) ||
+                       Pivot->GetAttachParent()!=Core || Pivot->GetNumChildrenComponents()!=1)
+                        return Stop(TEXT("wrong beacon proxy or identity"));
+                    const FVector At=Disc->GetComponentTransform().TransformPosition(Axle);
+                    const FVector Sim=Orb.Location,Up=Disc->GetUpVector();
+                    const double Size=Disc->GetComponentScale().X;
+                    const FVector2D UV=Pixel(At);
+                    const double Depth=(At-Eye)|Facing.Vector();
+                    const double WidthPx=12.*Size*Focal/FMath::Max(1.,Depth);
+                    const int32 Atlas=ArenaReelTextures::Resident(*Disc,TEXT("Translocator158"));
+                    const double Gap=FVector::Dist(At,Dock),GapPx=(UV-Pixel(Dock)).Size();
+                    double HeightCm=0.;
+                    if(Field){
+                        FHitResult Floor;
+                        if(!FVector(Orb.BeaconNormal).Equals(FVector::UpVector,.001) || !FVector(Orb.Velocity).IsNearlyZero() ||
+                           !World.LineTraceSingleByChannel(Floor,At+Up*5.,At-Up*6.,ECC_Visibility,Query) ||
+                           !FVector(Floor.ImpactNormal).Equals(Up,.001) || !At.Equals(Sim-Up*.5,.02))
+                            return Stop(TEXT("invalid beacon surface"));
+                        HeightCm=At.Z-Floor.ImpactPoint.Z;
+                        Ground=Sim;
+                    }
+                    const FVector Arrow=Disc->GetForwardVector();
+                    UE_LOG(LogTemp,Display,TEXT("REMOTE disc f=%d engine=%llu id=%u owner=%d launch=%d object=%u core=%u field=%d at=%.5f,%.5f,%.5f sim=%.5f,%.5f,%.5f scale=%.5f widthPx=%.4f gap=%.5f gapPx=%.4f prev=%.5f height=%.5f atlas=%d yaw=%.5f up=%.7f,%.7f,%.7f axis=%.7f,%.7f,%.7f"),
+                        Frame,uint64(GFrameCounter),uint32(Orb.Id),Orb.BeaconOwner,Orb.LaunchPlayer,Disc->GetUniqueID(),Core->GetUniqueID(),
+                        int32(Field),At.X,At.Y,At.Z,Sim.X,Sim.Y,Sim.Z,Size,WidthPx,Gap,GapPx,FVector::Dist(At,PreviousTip),HeightCm,Atlas,Disc->GetComponentRotation().Yaw,
+                        Up.X,Up.Y,Up.Z,Arrow.X,Arrow.Y,Arrow.Z);
+                    if(!Disc->GetComponentScale().Equals(FVector(Size),.001) || !Up.Equals(Core->GetUpVector(),.001) ||
+                       (Field && !Up.Equals(FVector::UpVector,.001)) ||
+                       !At.Equals(Core->GetComponentLocation()-Up*(Field?.5:0.),.02) || Depth<=0. ||
+                       !Atlas || Atlas!=ArenaReelTextures::Resident(*Action,TEXT("Translocator158")) ||
+                       UV.X<32. || UV.X>Width-32 || UV.Y<32. || UV.Y>Height-32 || WidthPx<24. ||
+                       World.LineTraceTestByChannel(Eye,At,ECC_Visibility,Query) ||
+                       (Field && (FMath::Abs(HeightCm-1.5)>.07 || FMath::Abs(Size-1.)>.001)))
+                        return Stop(TEXT("beacon visibility, atlas or floor gap"));
+                    if(First && (Frame<30 || !Up.Equals(HeldUp,.001) || !Arrow.Equals(HeldAxis,.001) ||
+                       FMath::Abs(FRotator::NormalizeAxis(
+                       Disc->GetComponentRotation().Yaw-Action->GetComponentRotation().Yaw))>.05 || Gap>4. || GapPx>4. || (UV-Pixel(Head)).Size()<100. ||
+                       FMath::Abs(Size-Action->GetComponentScale().X)>.001 || FVector::Dist(At,PreviousTip)>4.))
+                        return Stop(TEXT("beacon did not leave posed cradle"));
+                    DiscId=Orb.Id;
+                    if(Field && !Charging && ++Settled>=30){
+                        if(!Mark(TEXT("charge"))) return Stop(TEXT("disc recall signal"));
+                        Charging=true;
+                        Settled=0;
+                    }
+                }else if(DiscId){
+                    if(!Charging) return Stop(TEXT("early beacon retirement"));
+                    Settled=FVector::Dist2D(Root,Ground)<5. && Gear.ShotSequence()-InitialSequence==(Reduced?0u:2u)
+                        ?Settled+1:0;
+                }
+                PreviousTip=Dock;
+                RecordGlint(*S);
+            }
             if(Hammer) RecordGlint(*S);
             if(Minigun){
                 if(!S->OrbPositions.IsEmpty()) return Stop(TEXT("unexpected Minigun projectile"));
@@ -1082,7 +1264,7 @@ struct FTake
             }
             // Sample after all proxy updates, immediately before CaptureScene.
             // The replicated center is simulation data, not the rendered shell.
-            for(int32 I=0;I<S->OrbPositions.Num();++I){
+            for(int32 I=0;!Translocator && I<S->OrbPositions.Num();++I){
                 const auto& Orb=S->OrbPositions[I];
                 if(SeenFlights.Contains(Orb.Id)) continue;
                 // A split droplet is a contact effect, never a new barrel exit.
@@ -1156,6 +1338,11 @@ struct FTake
             Signal.R,Signal.G,Signal.B,Eye.X,Eye.Y,Eye.Z,Look.X,Look.Y,Look.Z,Span,
             Tip.X,Tip.Y,Tip.Z,TipPx.X,TipPx.Y,GripPx.X,GripPx.Y,uint32(Accepted),Gear.RemoteFlashTime(),int32(Reduced),uint64(GFrameCounter));
         if(++Frame==30 && !Mark(TEXT("fire"))) return Stop(TEXT("trigger signal"));
+        if(Translocator){
+            if(Charging && Settled>=42 && Frame>=120) return Stop(TEXT("complete"));
+            if(Frame>=480) Stop(TEXT("missing disc recovery"));
+            return;
+        }
         if(Duet){
             if(Accepted==Goal && Action->GetRelativeLocation().IsNearlyZero(.001) &&
                Slide->GetRelativeLocation().IsNearlyZero(.001) && Gear.RemoteFlashTime()<=0.) ++Settled;
@@ -1200,6 +1387,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Wisp=FParse::Param(Args,TEXT("RemoteWisp"));
     Take.Vortex=FParse::Param(Args,TEXT("RemoteVortex"));
     Take.Duet=FParse::Param(Args,TEXT("RemoteDuet"));
+    Take.Translocator=FParse::Param(Args,TEXT("RemoteTranslocator"));
     Take.Hammer=FParse::Param(Args,TEXT("RemoteHammer"));
     Take.Minigun=FParse::Param(Args,TEXT("RemoteMinigun"));
     Take.Chorus=FParse::Param(Args,TEXT("RemoteChorus"));

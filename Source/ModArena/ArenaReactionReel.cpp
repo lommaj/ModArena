@@ -95,6 +95,10 @@ struct FReel
             const bool Authored=Body->DoesSocketExist(TEXT("Muzzle"));
             FVector Socket=Authored?Body->GetSocketLocation(TEXT("Muzzle")):
                 Body->GetComponentTransform().TransformPosition(ArenaView::Muzzle(ArenaCatalog::EForm(Sample.Form)));
+            // The rim socket is six centimetres in front of the axle.
+            // A detached disc must start at the hub of the seated disc.
+            if(Sample.Form==uint8(ArenaCatalog::EForm::Translocator))
+                Socket-=Body->GetComponentTransform().TransformVector(FVector(6.,0.,0.));
             if(Sample.Form==uint8(ArenaCatalog::EForm::Courier)){
                 const auto* Gear=Hero->FindComponentByClass<UArenaGear>();
                 if(!Gear || Gear->LastSwiftRight()!=Sample.Right){
@@ -150,6 +154,12 @@ struct FReel
     int32 ReleasedFrame=INDEX_NONE;
     bool Hammer() const { return Circuit && FocusKey==CircuitPlay::ImpactHammer+1; }
     bool Beacon() const { return Circuit && FocusKey==CircuitPlay::Translocator+1; }
+    bool BeaconSurface() const { return Beacon() && !SurfaceArena.IsEmpty(); }
+    TWeakObjectPtr<UStaticMeshComponent> BeaconCore;
+    TWeakObjectPtr<const USceneComponent> BeaconPivot;
+    TWeakObjectPtr<const UStaticMeshComponent> FlyingDisc;
+    FQuat PreviousDisc=FQuat::Identity;
+    int32 BeaconFirst=INDEX_NONE;
     bool Close() const { return Hammer() || (!Circuit && FocusKey==FluxKey); }
     bool FluxSurface() const { return !Circuit && FocusKey==FluxKey && !SurfaceArena.IsEmpty(); }
     bool HammerSurface() const { return Hammer() && !SurfaceArena.IsEmpty(); }
@@ -562,6 +572,8 @@ struct FReel
                 !Gear->LoadCue().Grenades && Gear->LoadCue().Released)):
             HammerSurface() && AltHold?ArmedLife==AltLife && BeforeAmmo==-1 && Ammo==-1 &&
             PC->IsInputKeyDown(EKeys::RightMouseButton) && !PC->IsInputKeyDown(EKeys::LeftMouseButton):
+            BeaconSurface()?PC && PC->IsInputKeyDown(EKeys::RightMouseButton)==Heavy &&
+                PC->IsInputKeyDown(EKeys::LeftMouseButton)!=Heavy:
             !AltHold || (ArmedLife==AltLife && PC->IsInputKeyDown(EKeys::RightMouseButton)==Held &&
             !PC->IsInputKeyDown(EKeys::LeftMouseButton) && BeforeAmmo-Ammo==(BioHold()?(Count+1)/2:1) &&
             (!BioHold() || (Gear && Gear->LoadCue().Count==Count && !Source->CircuitTrigger.BioChargeCount)));
@@ -569,7 +581,7 @@ struct FReel
             // Both loaded Wisp volleys have already issued Feedback. The
             // grenade's ordinary ServerPulse callback precedes Feedback.
             (SurfaceArena.IsEmpty() || (WispSurface()?(Accepted==2?Physical:Source->Cue==(Heavy?5:4)):
-                (PairedHold() || ((RotarySurface() || HammerSurface()) && AltHold))?Physical:
+                (BeaconSurface() || PairedHold() || ((RotarySurface() || HammerSurface()) && AltHold))?Physical:
                 VaultSurface()?Source->Cue==5:
                 PC && PC->IsInputKeyDown(EKeys::LeftMouseButton) && !PC->IsInputKeyDown(EKeys::RightMouseButton))) &&
             CaptureFrame>=0 && CaptureFrame<MaxFrames && Trigger && Expected && Physical && Heavy==(RailSurface || RightHeld || Release) &&
@@ -648,6 +660,11 @@ struct FReel
         DiscId=Id;
         Disc=Teleport?EDisc::Returned:EDisc::Airborne;
         const double Travel=FVector::Dist(BeforeWarp,Source->GetActorLocation());
+        if(BeaconSurface() && Teleport){
+            const FVector After=Source->GetActorLocation();
+            UE_LOG(LogTemp,Display,TEXT("REEL discWarp f=%d engine=%llu id=%u from=%.4f,%.4f,%.4f to=%.4f,%.4f,%.4f"),
+                CaptureFrame,uint64(GFrameCounter),Id,BeforeWarp.X,BeforeWarp.Y,BeforeWarp.Z,After.X,After.Y,After.Z);
+        }
         if(Teleport && Travel<50.) ++Stray;
         UE_LOG(LogTemp,Display,TEXT("REEL beacon f=%d life=%u id=%u phase=%s travelMm=%d"),
             CaptureFrame,DiscLife,DiscId,Teleport?TEXT("teleport"):TEXT("launch"),int32(FMath::RoundToInt(Travel*10.)));
@@ -680,15 +697,15 @@ struct FReel
 
     bool DiscInput(AArenaRunner& Hero,const AArenaState& State,APlayerController& PC)
     {
-        if(Disc==EDisc::Ready && Frame<30) return false;
-        if(Disc==EDisc::Ready){
+        if(Disc==EDisc::Ready && Frame<(BeaconSurface()?45:30)) return false;
+        if(Disc==EDisc::Ready && (!BeaconSurface() || Frame==45)){
             if(!DiscView(Hero,State,false)) return false;
             // Aim at a clear patch of nearby floor off the opponent's
             // approach lane. A direct pawn hit consumes the flying disc.
             LaunchAim=FRotator(-34.,PC.GetControlRotation().Yaw-48.,0.);
         }
         if(Disc!=EDisc::Recovered) PC.SetControlRotation(LaunchAim);
-        if(Disc==EDisc::Ready) return true;
+        if(Disc==EDisc::Ready) return !BeaconSurface() || Frame>=60;
         if(ArmedLife!=DiscLife){++Stray;return false;}
         if(Disc==EDisc::Airborne && DiscView(Hero,State,true)){
             Disc=EDisc::Deployed;
@@ -758,7 +775,7 @@ struct FReel
             const auto* Board=World.GetGameState<AArenaState>();
             if(!Board || Board->Layout!=SurfaceArena || Board->FreeRun || Seconds!=5 ||
                (SurfaceArena!=TEXT("Spillway") && SurfaceArena!=TEXT("PumpHouse")) ||
-               FocusKey<1 || (FocusKey>9 && ((FocusKey!=CircuitPlay::Minigun+1 && FocusKey!=CircuitPlay::ImpactHammer+1) ||
+               FocusKey<1 || (FocusKey>9 && ((FocusKey!=CircuitPlay::Minigun+1 && FocusKey!=CircuitPlay::ImpactHammer+1 && FocusKey!=CircuitPlay::Translocator+1) ||
                !ArenaCatalog::IsCircuit(Board))) ||
                World.GetNetMode()!=NM_Standalone) return false;
         }
@@ -780,13 +797,17 @@ struct FReel
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
             if(!RailSurface && State->Playlist!="DM") return false;
             Circuit=ArenaCatalog::IsCircuit(State);
+            if(BeaconSurface() && (Sustained || AltHold || State->BotSlots!=1 ||
+               ArenaAim::Mode(State)!=ArenaAim::EMode::Alternate || !State->Rules.IntervalsMS.IsEmpty() ||
+               !FParse::Param(FCommandLine::Get(),TEXT("TranslocatorGripStudy")) ||
+               !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")))) return false;
             if(HammerSurface() && (State->BotSlots!=1 || ArenaAim::Mode(State)!=ArenaAim::EMode::Alternate || !State->Rules.IntervalsMS.IsEmpty() ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("HammerGripStudy")))) return false;
             if(FluxSurface() && (ArenaAim::Mode(State)!=ArenaAim::EMode::Zoom || !State->Rules.IntervalsMS.IsEmpty() ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("FluxGripStudy")))) return false;
-            if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface() &&
+            if(!SurfaceArena.IsEmpty() && (Circuit?(!VaultSurface() && !WispSurface() && !BeaconSurface() &&
                !((DuetSurface() || RotarySurface() || HammerSurface()) && (Sustained!=AltHold))):!Sustained)) return false;
             if(RotarySurface() && (!FParse::Param(FCommandLine::Get(),MinigunSurface()?TEXT("MinigunGripStudy"):TEXT("ChorusGripStudy")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")) || !State->Rules.IntervalsMS.IsEmpty())) return false;
@@ -1581,6 +1602,136 @@ struct FReel
         return true;
     }
 
+    bool SampleBeacon(AArenaState& State,AArenaRunner& Hero,APlayerController& PC,
+                      const UStaticMeshComponent& Body,const FLinearColor& Signal)
+    {
+        const auto* Card=Hero.Scorecard();
+        const auto* Root=Body.GetAttachParent();
+        const FVector Axle(20.,0.,.5);
+        if(!Card || !PC.PlayerCameraManager || !Root || Root->GetAttachParent()!=Hero.Eyes || !Root->IsVisible() ||
+           !Body.bOnlyOwnerSee || Body.bOwnerNoSee || Body.IsCollisionEnabled() ||
+           Body.FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+           !Body.GetRelativeTransform().Equals(FTransform::Identity,.001) ||
+           !Body.DoesSocketExist(TEXT("Muzzle")) ||
+           !Body.GetSocketTransform(TEXT("Muzzle"),RTS_Component).GetLocation().Equals(FVector(26.,0.,.5),.001)) return false;
+        // SyncCradle deliberately hides the indexed part during deployment.
+        // Locate the registered attachment even when the visible list omits it.
+        const UStaticMeshComponent* DiscPart=nullptr;
+        for(const USceneComponent* Child:Root->GetAttachChildren()){
+            if(!Child) continue;
+            if(Child->ComponentHasTag(TEXT("ArenaMechanism"))){
+                if(DiscPart) return false;
+                DiscPart=Cast<UStaticMeshComponent>(Child);
+            }
+            if(const auto* Flash=Cast<UProceduralMeshComponent>(Child); Flash && Flash->GetNumSections()) return false;
+        }
+        if(!DiscPart || !DiscPart->IsRegistered() || DiscPart->bHiddenInGame || !DiscPart->bOnlyOwnerSee ||
+           DiscPart->bOwnerNoSee || DiscPart->IsCollisionEnabled() || !DiscPart->GetStaticMesh() ||
+           DiscPart->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+           DiscPart->GetStaticMesh()->GetOutermost()->GetName()!=TEXT("/Game/Pickups/Armory/Actions/SM_Translocator158_Action")) return false;
+        const auto& Pose=DiscPart->GetRelativeTransform();
+        if(!Pose.IsValid() || !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
+           !Pose.TransformPosition(Axle).Equals(Axle,.001) ||
+           !Pose.GetRotation().GetAxisZ().Equals(FVector::UpVector,.001)) return false;
+        const auto& View=PC.PlayerCameraManager->GetCameraCacheView();
+        if(!ArenaVortexGripProof::MeasureTranslocator(Hero,Body,*DiscPart,CaptureFrame,View)) return false;
+        FString ShellMaps,DiscMaps;
+        const int32 StockSize=ArenaReelTextures::Resident(Body,TEXT("Translocator158"),&ShellMaps);
+        const int32 DiscSize=ArenaReelTextures::Resident(*DiscPart,TEXT("Translocator158"),&DiscMaps);
+        const bool Deployed=State.HasDeployedBeacon(Card->GetPlayerId());
+        const FVector Hub=View.TransformWorldToFirstPerson(Body.GetComponentTransform().TransformPosition(Axle),false);
+        const FVector Rim=View.TransformWorldToFirstPerson(Body.GetSocketLocation(TEXT("Muzzle")),false);
+        const double Focal=.5*Width/FMath::Tan(FMath::DegreesToRadians(.5*View.FOV));
+        auto Project=[&](const FVector& At){
+            const FVector V=View.Rotation.UnrotateVector(At-View.Location);
+            return FVector2D(V.Y,-V.Z)*(Focal/FMath::Max(1.,V.X));
+        };
+        const FVector2D XY=Project(Hub);
+        const FVector Forward=Pose.GetRotation().GetAxisX();
+        UE_LOG(LogTemp,Display,TEXT("REEL cradle f=%d engine=%llu life=%u round=%d id=%u deployed=%d docked=%d shell=%s disc=%s rad=%.7f signal=%.5f,%.5f,%.5f hub=%.4f,%.4f,%.4f xy=%.3f,%.3f rimPx=%.3f lmb=%d rmb=%d hp=%d"),
+            CaptureFrame,uint64(GFrameCounter),ArmedLife,SurfaceRound,DiscId,int32(Deployed),int32(DiscPart->IsVisible()),
+            *ShellMaps,*DiscMaps,FMath::Atan2(Forward.Y,Forward.X),Signal.R,Signal.G,Signal.B,
+            Hub.X,Hub.Y,Hub.Z,XY.X,XY.Y,(Project(Rim)-XY).Size(),int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),
+            int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),int32(Hero.Health));
+        if(StockSize<2048 || DiscSize<2048) return false;
+
+        // Bind the detached mesh through the first owner launch callback.
+        // The invisible proxy sphere or an unrelated beacon cannot stand in
+        // for the actual mesh nested below its procedural pivot.
+        const auto* Core=BeaconCore.Get();
+        const auto* Pivot=BeaconPivot.Get();
+        if(!Core && !Pivot) return !FlyingDisc.IsValid() && (!Deployed || CaptureFrame==DiscFrame);
+        if(!Core || !Pivot || !Deployed || !Pivot->IsRegistered() || !Pivot->IsVisible() || Pivot->bHiddenInGame ||
+           Pivot->GetAttachParent()!=Core || !Pivot->ComponentHasTag(TEXT("ArenaBeaconPivot")) ||
+           Core->GetOwner()!=&State || !Core->IsRegistered()) return false;
+        const UStaticMeshComponent* Field=nullptr;
+        for(const USceneComponent* Child:Pivot->GetAttachChildren()){
+            if(!Child || !Child->ComponentHasTag(TEXT("ArenaBeaconDisc"))) continue;
+            if(Field) return false;
+            Field=Cast<UStaticMeshComponent>(Child);
+        }
+        if(!Field || !Field->IsRegistered() || !Field->IsVisible() || Field->bHiddenInGame ||
+           Field->bOnlyOwnerSee || Field->bOwnerNoSee || Field->IsCollisionEnabled() ||
+           Field->GetStaticMesh()!=DiscPart->GetStaticMesh() ||
+           (CaptureFrame!=BeaconFirst && FlyingDisc.Get()!=Field)) return false;
+        FlyingDisc=Field;
+        const FVector Center=Field->GetComponentTransform().TransformPosition(Axle);
+        const FVector Scale=Field->GetComponentScale();
+        if(!Center.Equals(Pivot->GetComponentLocation(),.001) || Scale.ContainsNaN() || Scale.GetMin()<=0.) return false;
+        const FVector2D Draw=Project(Center);
+        const double Depth=(Center-View.Location)|View.Rotation.Vector();
+        // Measure the actual projected spans of the dressed LOD, including
+        // the lower contact face, instead of the 24 cm proxy sphere.
+        const auto* Data=Field->GetStaticMesh()->GetRenderData();
+        if(!Data || Data->LODResources.IsEmpty()) return false;
+        const auto& Points=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+        if(!Points.GetVertexData() || !Points.GetNumVertices()) return false;
+        FBox2D Box(ForceInit),Seated(ForceInit);
+        double Base=DBL_MAX;
+        for(uint32 I=0;I<Points.GetNumVertices();++I){
+            const FVector Local(Points.VertexPosition(I));
+            const FVector V=Field->GetComponentTransform().TransformPosition(Local);
+            Box+=Project(V);
+            if(CaptureFrame==BeaconFirst)
+                Seated+=Project(View.TransformWorldToFirstPerson(DiscPart->GetComponentTransform().TransformPosition(Local),false));
+            Base=FMath::Min(Base,(V-Center)|Field->GetUpVector());
+        }
+        if(CaptureFrame==BeaconFirst){
+            // Measure the indexed action in its hidden dock, using the same
+            // final camera as the free mesh. No diameter or proxy assumption.
+            UE_LOG(LogTemp,Display,TEXT("REEL seatedDisc f=%d engine=%llu id=%u part=%u span=%.3f,%.3f"),
+                CaptureFrame,uint64(GFrameCounter),DiscId,Field->GetUniqueID(),Seated.GetSize().X,Seated.GetSize().Y);
+            PreviousDisc=Field->GetComponentQuat();
+        }
+        // Parallel transport removes the tilt toward level. World yaw alone
+        // can vary even when spin around the moving disc normal is constant.
+        const FQuat CurrentDisc=Field->GetComponentQuat();
+        const FVector Up=CurrentDisc.GetAxisZ();
+        const FVector Transport=FQuat::FindBetweenNormals(PreviousDisc.GetAxisZ(),Up).RotateVector(PreviousDisc.GetAxisX());
+        const FVector Nose=CurrentDisc.GetAxisX();
+        const double Spin=FMath::RadiansToDegrees(FMath::Atan2((Transport^Nose)|Up,Transport|Nose));
+        PreviousDisc=CurrentDisc;
+        UE_LOG(LogTemp,Display,TEXT("REEL discPose f=%d engine=%llu part=%u scale=%.6f,%.6f,%.6f level=%.6f twist=%.4f"),
+            CaptureFrame,uint64(GFrameCounter),Field->GetUniqueID(),Scale.X,Scale.Y,Scale.Z,Up.Z,Spin);
+        FString Maps;
+        const int32 WorldSize=ArenaReelTextures::Resident(*Field,TEXT("Translocator158"),&Maps);
+        const FVector Normal=Core->GetUpVector();
+        const double Seat=(Core->GetComponentLocation()-Center)|Normal;
+        double Gap=-1.;
+        if(Seat>.1){
+            if(!Up.Equals(Normal,.001)) return false;
+            FHitResult Floor;
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(ReelDiscFloor),false,&Hero);
+            if(State.GetWorld()->LineTraceSingleByChannel(Floor,Center+Normal*3.,Center-Normal*5.,ECC_Visibility,Query) &&
+               (Floor.ImpactNormal|Normal)>.99) Gap=((Center-Floor.ImpactPoint)|Normal)+Base;
+        }
+        UE_LOG(LogTemp,Display,TEXT("REEL freeDisc f=%d engine=%llu id=%u object=%u part=%u maps=%s at=%.4f,%.4f,%.4f xy=%.3f,%.3f depth=%.4f scale=%.6f span=%.3f,%.3f gapCm=%.4f gapPx=%.3f yaw=%.3f seat=%.4f floor=%.4f"),
+            CaptureFrame,uint64(GFrameCounter),DiscId,Core->GetUniqueID(),Field->GetUniqueID(),*Maps,Center.X,Center.Y,Center.Z,
+            Draw.X,Draw.Y,Depth,Scale.X,Box.GetSize().X,Box.GetSize().Y,FVector::Dist(Hub,Center),(XY-Draw).Size(),
+            Field->GetComponentRotation().Yaw,Seat,Gap);
+        return WorldSize>=2048;
+    }
+
     void SurfacePost(UWorld* World,ELevelTick,float)
     {
         // Observe the live owner's components after input. Do not change residency,
@@ -1691,6 +1842,13 @@ struct FReel
                 }
                 Params.AddIgnoredComponent(Blocker);
             }
+        }
+        if(BeaconSurface() && CaptureFrame>=30){
+            if(Item.Form!=ArenaCatalog::EForm::Translocator || Gear->ConfirmedSlot()!=CircuitPlay::Translocator ||
+               Gear->DisplaySlot()!=CircuitPlay::Translocator || Gear->Charges(CircuitPlay::Translocator)!=-1 ||
+               !Body || Collectors!=1 || Hands!=1 || !Body->GetStaticMesh() ||
+               Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector ||
+               !SampleBeacon(*State,*Hero,*PC,*Body,Signal)) return Stop(TEXT("invalid Translocator owner assembly"));
         }
         if(MinigunSurface() && CaptureFrame>=30){
             if(Item.Form!=ArenaCatalog::EForm::Minigun || Gear->ConfirmedSlot()!=CircuitPlay::Minigun ||
@@ -1964,7 +2122,7 @@ struct FReel
         if(Knife) return FilmKnife(*World,*Mode,*State,*Hero,*PC,Dt);
         const double Now=World->GetTimeSeconds();
         CaptureFrame=Frame;
-        if(!Ice && !ContactSurface() && Hero->Health<400) Hero->Health=500;
+        if(!Ice && !ContactSurface() && !BeaconSurface() && Hero->Health<400) Hero->Health=500;
         if(Hero->bMenu) Press(*PC,EKeys::Escape,true),Press(*PC,EKeys::Escape,false);
 
         USkeletalMeshComponent* Live=LiveMesh(*Mode);
@@ -2038,7 +2196,9 @@ struct FReel
                 ArmedLife=Gear->InventoryLife();
                 if(FocusKey) NextKey=0.;
                 int32 Granted=0;
-                if(HammerSurface()){
+                if(BeaconSurface()){
+                    if(Gear->Charges(CircuitPlay::Translocator)!=-1) return Stop(TEXT("missing Translocator starter"));
+                }else if(HammerSurface()){
                     if(Gear->Charges(CircuitPlay::ImpactHammer)!=-1) return Stop(TEXT("missing Hammer starter"));
                 }else if(FluxSurface()) Granted=Gear->Grant(FluxKey-1)?1:0;
                 else for(uint8 Slot=0;Slot<ArenaCatalog::MaxSlots;++Slot) Granted+=Gear->Grant(Slot)?1:0;
@@ -2097,7 +2257,7 @@ struct FReel
             FocusGear->DisplaySlot()==FocusKey-1);
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
         // The charge proof owns both button edges and checks its display through frame 299.
-        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() || (HammerSurface() && AltHold) ||
+        const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || BeaconSurface() || VaultSurface() || WispSurface() || (HammerSurface() && AltHold) ||
             DuetSurface() || (RotarySurface() && AltHold) || (Frame>=60 && Frame<200);
         // Isolate the starter's sustained input from interruptions caused by
         // the camera director losing a target or following an elimination.
@@ -2253,6 +2413,14 @@ void ObserveFlux(AArenaMode& Mode,AArenaRunner* Source,AActor* Victim,int32 Valu
 
 void ObserveLaunch(UStaticMeshComponent* Mesh,const USceneComponent* Visible,uint8 Form,bool Right)
 {
+    if(ActiveReel && !ActiveReel->Done && ActiveReel->BeaconSurface() && Form==uint8(ArenaCatalog::EForm::Translocator)){
+        if(ActiveReel->BeaconCore.IsValid() || (ActiveReel->Disc!=FReel::EDisc::Launch &&
+           ActiveReel->Disc!=FReel::EDisc::Airborne &&
+           ActiveReel->Disc!=FReel::EDisc::Deployed)) ++ActiveReel->Stray;
+        ActiveReel->BeaconCore=Mesh;
+        ActiveReel->BeaconPivot=Visible;
+        ActiveReel->BeaconFirst=ActiveReel->CaptureFrame;
+    }
     if(LaunchAudit && !LaunchAudit->Done)
         LaunchAudit->Launches.Add({Mesh,Visible,Form,Right});
 }
@@ -2305,7 +2473,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
     else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) || FParse::Param(Args,TEXT("ReelDuetSurface")) ||
             FParse::Param(Args,TEXT("FluxGripStudy")) || FParse::Param(Args,TEXT("ChorusGripStudy")) ||
-            FParse::Param(Args,TEXT("MinigunGripStudy")) || FParse::Param(Args,TEXT("HammerGripStudy")) ||
+            FParse::Param(Args,TEXT("MinigunGripStudy")) || FParse::Param(Args,TEXT("HammerGripStudy")) || FParse::Param(Args,TEXT("TranslocatorGripStudy")) ||
             (FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold"))))
         Reel.KnifeTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::SurfacePost);
     else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))

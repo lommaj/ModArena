@@ -587,6 +587,14 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
             SetDelta(Base+2, FVector::UpVector, -Curl[Digit]);
         }
     }
+    if (Inputs.bTranslocator)
+    {
+        // Wrap the thumb below the rear lamp against the opposite ribs.
+        SetDelta(14, FVector::ForwardVector, 20.f);
+        SetDelta(14, FVector::UpVector, 26.f);
+        SetDelta(15, FVector::UpVector, 21.f);
+        SetDelta(16, FVector::UpVector, 24.f);
+    }
     if (Inputs.bMinigun || Inputs.bChorus || Inputs.bHammer)
     {
         // Bring the Chorus index up to the rear edge of the trigger recess.

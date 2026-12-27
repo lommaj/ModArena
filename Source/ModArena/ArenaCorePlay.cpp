@@ -660,6 +660,9 @@ bool AArenaMode::PlayCore(ACharacter* Who,uint8 Core,bool Heavy,FVector Start,FV
 #endif
                     if(Hero && Hero->Scorecard()) Orb.BeaconOwner=Hero->Scorecard()->GetPlayerId();
                     else if(!Hero && Stats.IsValidIndex(Bot)) Orb.BeaconOwner=AArenaState::BotId(Bot);
+                    // The cradle empties immediately on acceptance. Start the matching
+                    // visible disc now even if this frame's simulation tick already ran.
+                    if(GetNetMode()!=NM_DedicatedServer) Orb.Present(*this,0.f);
                 }
                 if(Core==CircuitPlay::Crown && Heavy && Hero){
                     Hero->GuidedMissileId=Orb.NetId;

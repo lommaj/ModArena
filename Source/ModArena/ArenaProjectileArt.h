@@ -16,6 +16,8 @@ namespace ArenaProjectileArt
         int32 Player=INDEX_NONE;
         FVector First=FVector::ZeroVector, Tip=FVector::ZeroVector, Previous=FVector::ZeroVector;
         uint64 Frame=0;
+        // Visual handoff for the removable Translocator disc only.
+        TSharedPtr<struct FDiscPose> Disc;
         TSharedPtr<struct FOwnerPose> Pose;
         bool Started=false, Finished=false, Owner=false, RightPort=false;
 #if WITH_EDITOR

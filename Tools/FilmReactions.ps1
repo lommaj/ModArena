@@ -43,6 +43,7 @@ $duetSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 1 -a
 $chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $hammerSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 10 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $miniSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 11 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
+$discSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 12 -and !$Sustain -and !$AlternateHold
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
@@ -50,8 +51,8 @@ if($RailCycle){
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
     if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
-       (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
-        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11.'
+       (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$discSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
+        throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11. Circuit 12 uses neither switch.'
     }
     $SurfaceArena=if($SurfaceArena -eq 'Spillway'){'Spillway'}else{'PumpHouse'}
 }
@@ -78,7 +79,7 @@ $urls=@{
 if($Modes[0] -eq 'ArenaDM' -and $WeaponKey -eq 10){$urls.ArenaDM=$urls.ArenaDM.Replace('Arena=Foundry','Arena=CampingGrounds')}
 if($SurfaceArena){$urls[$Modes[0]]=$urls[$Modes[0]] -replace '\?Arena=[^?]+',"?Arena=$SurfaceArena"}
 # A stock one-opponent match leaves room to film the recovery at normal HP.
-if($hammerSurface){$urls.Circuit+='?BotSlots=1'}
+if($hammerSurface -or $discSurface){$urls.Circuit+='?BotSlots=1'}
 
 # The regular take verifier checks frame files and the side stream. In this
 # mode also require a fresh selection, accepted primary presses in Live,
@@ -1430,6 +1431,232 @@ function Measure-ChorusSurface([string]$Log,[int]$Life,[bool]$Link){
     " turns=$fired linked=$([int]$Link) maxAngleError=$worst gripSamples=270 dumps=5 minClearPx=$minClear minFlashPx=$minFlash maxFlashGapPx=$maxFlash $paths"
 }
 
+function Measure-TranslocatorSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov){
+    $lines=Get-Content -LiteralPath $Log
+    $views=@($lines -cmatch 'REEL cradle ')
+    $world=@($lines -cmatch 'REEL freeDisc ')
+    $poses=@($lines -cmatch 'REEL discPose ')
+    $seated=@($lines -cmatch 'REEL seatedDisc ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch 'TRANSLOCATOR_GRIP_STUDY ')
+    $roster=@($lines -cmatch 'GRIP_ROSTER ')
+    $warps=@($lines -cmatch 'REEL discWarp ')
+    $marks=@($lines -cmatch 'REEL beacon ')
+    $barrel=@($lines -cmatch 'REEL barrel ')
+    $exit=@($lines -cmatch 'EXIT mesh view=owner ')
+    $sizes=Get-RosterGripSizes
+    if($views.Count -ne 270 -or $grips.Count -ne 270 -or $Eyes.Count -ne 270 -or
+       $summary.Count -ne 1 -or $summary[0] -cnotmatch 'TRANSLOCATOR_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$' -or
+       $roster.Count -ne 1 -or $roster[0] -cnotmatch 'GRIP_ROSTER right=SK_(\w+)_R\s*$' -or $Matches[1] -cnotin $sizes.Keys){
+        throw 'Incomplete Translocator poses or right hand'
+    }
+    $actor=$Matches[1]
+    $counts=$sizes[$actor]
+    if($marks.Count -ne 4 -or $warps.Count -ne 1 -or $barrel.Count -ne 1 -or $exit.Count -ne 1 -or
+       @($lines -cmatch 'TEAMAI start map=(Spillway|PumpHouse) mode=DM bots=1 ').Count -ne 1 -or
+       @($lines -cmatch "REEL armed f=0 life=$Life granted=0\s*$").Count -ne 1 -or
+       ($lines -cmatch 'REEL (refill|beam|approach) ') -or
+       $marks[0] -cnotmatch "REEL beacon f=60 life=$Life id=([1-9]\d*) phase=launch travelMm=0\s*$"){throw 'Missing single Translocator owner launch'}
+    $id=$Matches[1]
+    if($marks[2] -cnotmatch "REEL beacon f=144 life=$Life id=$id phase=teleport travelMm=(\d+)\s*$"){throw 'Wrong Translocator teleport'}
+    $travel=[int]$Matches[1]*.1
+    if($marks[3] -cnotmatch "REEL beacon f=174 life=$Life id=$id phase=recovered\s*$"){throw 'Missing Translocator recovery'}
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $maps='2048,2048,2048,2048'
+    $clock=$round=$null
+    $points=@{}
+    $angles=@{}
+    $maxGrip=0.
+    $pattern="REEL cradle f=(\d+) engine=(\d+) life=$Life round=(\d+) id=(\d+) deployed=([01]) docked=([01]) shell=$maps disc=$maps rad=($n) signal=($v) hub=($v) xy=($n,$n) rimPx=($n) lmb=([01]) rmb=([01]) hp=[1-9]\d*\s*$"
+    for($f=30;$f -lt 300;++$f){
+        if($views[$f-30] -cnotmatch $pattern){throw "Missing controller, disc atlas or signal f=$f"}
+        if($f -eq 30){$clock=[long]$Matches[2]-30; $round=$Matches[3]}
+        $away=$f -ge 60 -and $f -lt 144
+        if([int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f -or $Matches[3] -ne $round -or
+           $Matches[4] -ne $(if($f -lt 60){'0'}else{$id}) -or [int]$Matches[5] -ne [int]$away -or
+           [int]$Matches[6] -ne [int](!$away) -or [int]$Matches[12] -ne [int]($f -eq 60) -or
+           [int]$Matches[13] -ne [int]($f -eq 144)){throw "Wrong Translocator identity, trigger or cradle state f=$f"}
+        $angle=[double]$Matches[7]
+        $angles[$f]=$angle
+        $band=[double[]]($Matches[8] -split ',')
+        $points[$f]=@{hub=[double[]]($Matches[9] -split ',');xy=[double[]]($Matches[10] -split ',');rim=[double]$Matches[11]}
+        if($points[$f].rim -lt 20 -or $band[0] -lt 1.5 -or
+           ($f -in 60,144 -and $band[0] -lt 8.) -or ($f -in 59,121,143,174 -and $band[0] -gt 4.) -or
+           [math]::Abs($band[1]-.24*$band[0]) -gt .001 -or
+           [math]::Abs($band[2]-.012*$band[0]) -gt .001){throw "Incorrect amber cradle signal f=$f"}
+        # The action indexes a quarter turn in .33s. It stays mounted but
+        # hidden during flight. Signed wrap at pi is an equivalent rotation.
+        $turn=0.
+        foreach($shot in 60,144){
+            $t=[math]::Max(0.,[math]::Min(1.,($f-$shot+1)/19.8))
+            $turn+=[Math]::PI*.5*$t*(2.-$t)
+        }
+        if([math]::Abs([math]::Sin(($angle-$turn)*.5)) -gt .0001){throw "Incorrect disc index f=$f rad=$angle expected=$turn"}
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$($clock+$f) rotor=15548 right=$($counts[0]) rGapCm=($n) rHits=0 rFixedCm=($n) rFixedHits=0\s*$" -or
+           [double]$Matches[1] -le 0 -or [double]$Matches[1] -gt 1. -or [double]$Matches[2] -le 0 -or [double]$Matches[2] -gt .5){throw "Unseated Translocator grip f=$f"}
+        $maxGrip=[Math]::Max($maxGrip,[double]$Matches[2])
+    }
+    $focal=640./[Math]::Tan([Math]::PI*$Fov/360.)
+    foreach($f in 35,60,68,144,175){
+        $path=Join-Path (Split-Path -Parent $Log) ('OwnerGrip-{0:D3}.json' -f $f)
+        $s=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if($s.frame -ne $f -or $s.engine -ne $clock+$f -or $s.mesh -cne 'SM_Translocator158' -or
+           $s.body.f.Count -ne 21724 -or $s.rotor.f.Count -ne 15548 -or
+           $s.body.v.Count -ne 17956 -or $s.rotor.v.Count -ne 11924 -or $s.right.f.Count -ne $counts[0] -or $s.right.v.Count -ne $counts[1] -or
+           $s.PSObject.Properties['left'] -or $s.camera.Count -ne 4 -or $s.fov -ne $Fov -or $s.muzzle.Count -ne 3 -or
+           $s.muzzle[0] -ne 26 -or $s.muzzle[1] -ne 0 -or $s.muzzle[2] -ne .5 -or
+           $s.docked -isnot [bool] -or $s.docked -ne ($f -lt 60 -or $f -ge 144) -or
+           $null -eq $s.discRad -or [Math]::Abs([Math]::Sin(($angles[$f]-$s.discRad)*.5)) -gt .00001){throw "Invalid Translocator readback in $path"}
+        $point=[double[]]@(0.,0.,0.)
+        foreach($i in 0..2){
+            $origin=$s.camera[0][$i]
+            $point[$i]=$origin+20.*($s.camera[1][$i]-$origin)+.5*($s.camera[3][$i]-$origin)
+        }
+        if($point[0] -le 10. -or [math]::Abs($point[1]*$focal/$point[0]-$points[$f].xy[0]) -gt .01 -or
+           [math]::Abs(-$point[2]*$focal/$point[0]-$points[$f].xy[1]) -gt .01){throw "Incorrect calibrated Translocator hub f=$f"}
+        foreach($i in 0..2){$point[$i]+=6.*($s.camera[1][$i]-$s.camera[0][$i])}
+        $du=$point[1]*$focal/$point[0]-$points[$f].xy[0]
+        $dv=-$point[2]*$focal/$point[0]-$points[$f].xy[1]
+        if([math]::Abs([math]::Sqrt($du*$du+$dv*$dv)-$points[$f].rim) -gt .01){throw "Incorrect calibrated Translocator rim f=$f"}
+        if($f -eq 60){
+            # Independently reproject all already-posed disc vertices in
+            # collector space through the exported first-person lens.
+            $o=$s.camera[0]
+            $x=[double[]]@(0.,0.,0.);$y=$x.Clone();$z=$x.Clone()
+            foreach($i in 0..2){
+                $x[$i]=$s.camera[1][$i]-$o[$i]; $y[$i]=$s.camera[2][$i]-$o[$i]; $z[$i]=$s.camera[3][$i]-$o[$i]
+            }
+            $uMin=$vMin=[double]::MaxValue; $uMax=$vMax=[double]::MinValue
+            foreach($p in $s.rotor.v){
+                if($p.Count -ne 3){throw 'Invalid launch geometry'}
+                $d=$o[0]+$x[0]*$p[0]+$y[0]*$p[1]+$z[0]*$p[2]
+                if($d -le 10.){throw 'Clipped launch geometry'}
+                $u=($o[1]+$x[1]*$p[0]+$y[1]*$p[1]+$z[1]*$p[2])*$focal/$d
+                $w=($o[2]+$x[2]*$p[0]+$y[2]*$p[1]+$z[2]*$p[2])*$focal/$d
+                $uMin=[Math]::Min($uMin,$u); $uMax=[Math]::Max($uMax,$u)
+                $vMin=[Math]::Min($vMin,$w); $vMax=[Math]::Max($vMax,$w)
+            }
+            $heldWidth=$uMax-$uMin; $heldHeight=$vMax-$vMin
+        }
+    }
+
+    # Match the registered detached part to the hand's disc hub, not the
+    # authored Muzzle socket six centimetres farther forward on the rim.
+    function DiscDistance([double[]]$A,[double[]]$B){
+        if($A.Count -ne $B.Count -or $A.Count -notin 2,3){throw 'Invalid disc vector'}
+        $d=0.
+        for($j=0;$j -lt $A.Count;++$j){$d+=($A[$j]-$B[$j])*($A[$j]-$B[$j])}
+        return [Math]::Sqrt($d)
+    }
+    function DiscDepth([int]$Frame,[double[]]$Pos,[double[]]$Screen){
+        $radius2=$Screen[0]*$Screen[0]+$Screen[1]*$Screen[1]
+        return (DiscDistance $Eyes[$Frame] $Pos)/[Math]::Sqrt(1.+$radius2/($focal*$focal))
+    }
+    if($marks[1] -cnotmatch "REEL beacon f=61 life=$Life id=$id phase=deployed\s*$" -or
+       $world.Count -ne 84 -or $poses.Count -ne 84 -or $seated.Count -ne 1){
+        throw 'Expected one visible detached disc from launch f60 through f143'
+    }
+    $land=0
+    $free="REEL freeDisc f=(\d+) engine=(\d+) id=$id object=([1-9]\d*) part=([1-9]\d*) maps=$maps at=($v) xy=($n,$n) depth=($n) scale=($n) span=($n),($n) gapCm=($n) gapPx=($n) yaw=($n) seat=($n) floor=($n)\s*$"
+    for($f=60;$f -lt 144;++$f){
+        if($world[$f-60] -cnotmatch $free -or [int]$Matches[1] -ne $f -or [long]$Matches[2] -ne $clock+$f){throw "Missing disc mesh or atlas f=$f"}
+        $at=[double[]]($Matches[5] -split ',')
+        $xy=[double[]]($Matches[6] -split ',')
+        $depth=[double]$Matches[7]; $scale=[double]$Matches[8]
+        $width=[double]$Matches[9]; $height=[double]$Matches[10]
+        $cm=[double]$Matches[11]; $px=[double]$Matches[12]
+        $yaw=[double]$Matches[13]; $seat=[double]$Matches[14]; $floor=[double]$Matches[15]
+        $currentObject=$Matches[3]; $currentPart=$Matches[4]
+        if($poses[$f-60] -cnotmatch "REEL discPose f=$f engine=$($clock+$f) part=$currentPart scale=($n),($n),($n) level=($n) twist=($n)\s*$"){
+            throw "Missing disc orientation f=$f"
+        }
+        $scaleY=[double]$Matches[2]; $scaleZ=[double]$Matches[3]
+        $level=[double]$Matches[4]; $twist=[double]$Matches[5]
+        # The disc stays rigid while its normal levels out.
+        # Spin around the transported normal is independent of world yaw.
+        if([double]$Matches[1] -ne $scale -or [Math]::Abs($scaleY-$scale) -gt .00001 -or [Math]::Abs($scaleZ-$scale) -gt .00001 -or
+           $level -le 0 -or $level -gt 1 -or
+           ($f -eq 60 -and $level -gt .98) -or
+           ($f -gt 60 -and [math]::Abs([math]::Acos($level)-[math]::Acos($prevLevel)) -gt [math]::PI/9.) -or
+           ($f -gt 60 -and ($level -lt $prevLevel-.001 -or $scaleY -lt $prevY-.001 -or $scaleZ -lt $prevZ-.001)) -or
+           ($f -ge 66 -and ($level -lt .9999 -or $scale -lt .999 -or $scaleY -lt .999 -or $scaleZ -lt .999)) -or
+           ($f -eq 60 -and [math]::Abs($twist) -gt .01) -or
+           ($f -gt 60 -and $seat -eq 0 -and [math]::Abs($twist-9.) -gt .1) -or
+           ($seat -ne 0 -and [math]::Abs($twist) -gt 9.1)){throw "Disc spin, tilt or scale discontinuity f=$f"}
+        $prevLevel=$level; $prevY=$scaleY; $prevZ=$scaleZ
+        if([math]::Abs((DiscDistance $at $points[$f].hub)-$cm) -gt .001 -or
+           [math]::Abs((DiscDistance $xy $points[$f].xy)-$px) -gt .003 -or
+           [math]::Abs((DiscDepth $f $at $xy)-$depth) -gt .003 -or
+           $depth -lt 10 -or $width -lt 10 -or $height -lt 5 -or $scale -le 0 -or $scale -gt 1.001 -or
+           [math]::Abs($xy[0])+$width -gt 640 -or [math]::Abs($xy[1])+$height -gt 360){
+            throw "Unverified disc path or visibility f=$f"
+        }
+        if($f -eq 60){
+            $object=$currentObject; $part=$currentPart
+            $diameter=[Math]::Max($width,$height)
+            if($seated[0] -cnotmatch "REEL seatedDisc f=60 engine=$($clock+60) id=$id part=$part span=($n),($n)\s*$" -or
+               [math]::Abs([double]$Matches[1]-$heldWidth) -gt .01 -or [math]::Abs([double]$Matches[2]-$heldHeight) -gt .01 -or
+               [math]::Abs($width-$heldWidth) -gt [math]::Max(2.,.05*$heldWidth) -or
+               [math]::Abs($height-$heldHeight) -gt [math]::Max(2.,.05*$heldHeight)){
+                throw "Disc changes size on release, held $heldWidth x $heldHeight px, free $width x $height px"
+            }
+            # EXIT samples the cached view before recoil. The two late
+            # measurements below must agree with the final f60 camera.
+            $cachedDepth=DiscDepth 59 $points[59].hub $points[59].xy
+            if($part -eq $object -or $seat -ne 0 -or $diameter -lt 20 -or $cm -gt .4 -or $px -gt 4 -or
+               $exit[0] -cnotmatch "EXIT mesh view=owner form=Translocator alt=0 id=$object engine=$($clock+$f) visible=1 scale=($n) depth=($n) gap=($n)\s*$" -or
+               [math]::Abs([double]$Matches[1]-$scale) -gt .00001 -or [math]::Abs([double]$Matches[2]-$cachedDepth) -gt .003 -or [double]$Matches[3] -gt .4 -or
+               $barrel[0] -cnotmatch "REEL barrel f=$f mesh=SM_Translocator158 id=$object gapCm=($n) gapPx=($n) depth=($n) focal=($n) scale=($n) engine=$($clock+$f) socket=1\s*$" -or
+               [math]::Abs([double]$Matches[1]-$cm) -gt .001 -or [math]::Abs([double]$Matches[2]-$px) -gt .003 -or
+               [math]::Abs([double]$Matches[3]-$depth) -gt .001 -or [math]::Abs([double]$Matches[4]-$focal) -gt .01 -or
+               [math]::Abs([double]$Matches[5]-$scale) -gt .00001){throw 'Translocator did not exit at the held disc hub'}
+        }else{
+            $step=DiscDistance $last $at
+            $turn=($yaw-$prevYaw+540.)%360.-180.
+            if($currentObject -ne $object -or $currentPart -ne $part -or $scale -lt $prevScale-.001 -or
+               $step -gt 40. -or [Math]::Abs($turn) -gt 25. -or ($land -and ($step -gt .01 -or [Math]::Abs($turn) -gt .01)) -or
+               (!$land -and $seat -eq 0 -and ($step -lt 1 -or ($f -gt 66 -and [Math]::Abs($turn-9.) -gt .1))) -or
+               ($seat -ne 0 -and [Math]::Abs($turn) -gt 9.1)){throw "Disc swapped, stalled or snapped f=$f"}
+        }
+        if($seat -ne 0){
+            if(!$land){$land=$f; $landing=$at; $entry=$last}
+            if($scale -ne 1 -or $seat -ne .5 -or $floor -lt 0 -or $floor -gt .1 -or
+               (DiscDistance $landing $at) -gt .01){throw "Beacon moved, floated or clipped f=$f"}
+        }elseif($land -or $floor -ne -1){throw "Unexpected beacon state f=$f"}
+        $last=$at; $prevYaw=$yaw; $prevScale=$scale
+    }
+    if($land -lt 66 -or $land -gt 104 -or $warps[0] -cnotmatch "REEL discWarp f=144 engine=$($clock+144) id=$id from=($v) to=($v)\s*$"){throw 'Missing planted beacon or warp'}
+    $from=[double[]]($Matches[1] -split ','); $to=[double[]]($Matches[2] -split ',')
+    $start=$from.Clone(); $start[2]+=66.
+    $end=$to.Clone(); $end[2]+=66.
+    if($travel -lt 100. -or [math]::Abs((DiscDistance $from $to)-$travel) -gt .051 -or
+       (DiscDistance $start $Eyes[143]) -gt .01 -or (DiscDistance $end $Eyes[144]) -gt .01 -or
+       (DiscDistance $to[0..1] $landing[0..1]) -gt .01 -or [math]::Abs($to[2]-$landing[2]-92.5) -gt .01){
+        throw 'Camera or player did not teleport to the measured disc'
+    }
+    # Landing and recall use the proxy/support point and actor position,
+    # respectively. Other players can also emit utility pulses in this match.
+    $contact=$landing.Clone(); $contact[2]+=.5
+    foreach($alt in 0,1){
+        if($alt){$a=$start; $b=$to; $pulseFrame=144}else{$a=$entry; $b=$contact; $pulseFrame=$land}
+        $tick=($clock+$pulseFrame)%1000
+        $d=DiscDistance $a $b
+        foreach($kind in 'SEND style=11','RECV action=translocator type=utility style=11'){
+            $valid=0
+            $flags=if($kind.StartsWith('SEND')){'dedicated=0 cloud=[01]'}else{'reduced=0'}
+            $tail=if($kind.StartsWith('SEND')){''}else{' posed=1'}
+            foreach($row in $lines -cmatch "\[\s*$tick\]LogTemp: Display: PULSE_$kind alt=$alt "){
+                if($row -cmatch "distance=($n) contact=1 $flags xyz=($v),($v)$tail\s*$" -and
+                   [math]::Abs([double]$Matches[1]-$d) -le .051 -and
+                   (DiscDistance $a ($Matches[2] -split ',')) -lt .01 -and (DiscDistance $b ($Matches[3] -split ',')) -lt .01){++$valid}
+            }
+            if($valid -ne 1){throw "Wrong Translocator pulse $kind alt=$alt"}
+        }
+    }
+    " translocator owner=$actor disc=$id launchPx=$diameter landed=$land travelCm=$travel maxGripCm=$maxGrip"
+}
+
 function Measure-HammerSurface([string]$Log,[int]$Life,[bool]$Sweep){
     $lines=Get-Content -LiteralPath $Log
     $bots=@($lines -cmatch 'TEAMAI start ')
@@ -1766,17 +1993,19 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $chorus=$circuit -and $Key -eq 4
     $hammer=$circuit -and $Key -eq 10
     $mini=$circuit -and $Key -eq 11
+    $disc=$circuit -and $Key -eq 12
+    if($disc){$discEyes=@{}}
     $flux=$Playlist -eq 'ArenaDM' -and $Key -eq 4
-    if($flux){$hands=1}
+    if($flux -or $disc){$hands=1}
     if($circuit){
-        if((!$vault -and !$wisp -and !$duet -and !$chorus -and !$hammer -and !$mini) -or $Cycle){throw 'Expected Duet, Vault, Chorus, Hammer, Minigun or Wisp for Circuit surface evidence'}
-        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($hammer){'SM_ImpactHammer158'}elseif($mini){'SM_Minigun158'}else{'SM_Vault158'}
+        if((!$vault -and !$wisp -and !$duet -and !$chorus -and !$hammer -and !$mini -and !$disc) -or $Cycle){throw 'Expected Duet, Vault, Chorus, Hammer, Minigun, Translocator or Wisp for Circuit surface evidence'}
+        $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($hammer){'SM_ImpactHammer158'}elseif($mini){'SM_Minigun158'}elseif($disc){'SM_Translocator158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
     $lens=if($circuit){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -1839,7 +2068,10 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
             $step+=[Math]::Pow($eye[$axis]-$priorEye[$axis],2)
             $drift+=[Math]::Pow($eye[$axis]-$startEye[$axis],2)
         }
-        $maxStep=[Math]::Max($maxStep,[Math]::Sqrt($step))
+        # The real teleport is measured against the successful server warp.
+        # It is the only tick allowed to displace this eye over a metre.
+        if($disc){$discEyes[$next]=$eye}
+        if(!$disc -or $next -ne 144){$maxStep=[Math]::Max($maxStep,[Math]::Sqrt($step))}
         $maxDrift=[Math]::Max($maxDrift,[Math]::Sqrt($drift))
         if($maxStep -gt 100){throw "Surface eye jumped $maxStep cm at frame $next in $Log"}
         $priorEye=$eye
@@ -1906,6 +2138,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $optics=if($duet){Measure-DuetSurface $Log $life $AlternateHold.IsPresent}
         elseif($chorus){Measure-ChorusSurface $Log $life $AlternateHold.IsPresent}
         elseif($hammer){Measure-HammerSurface $Log $life $AlternateHold.IsPresent}
+        elseif($disc){Measure-TranslocatorSurface $Log $life $discEyes $fov}
         elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
@@ -2109,6 +2342,7 @@ foreach($mode in $Modes){
     if($duetSurface){$argv+='-ReelDuetSurface','-PulseProof'}
     if($chorusSurface){$argv+='-ChorusGripStudy','-PulseProof'}
     if($hammerSurface){$argv+='-HammerGripStudy','-PulseProof'}
+    if($discSurface){$argv+='-TranslocatorGripStudy','-PulseProof','-LaunchProof'}
     if($miniSurface){$argv+='-MinigunGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
