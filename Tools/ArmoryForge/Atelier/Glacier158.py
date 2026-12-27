@@ -28,16 +28,19 @@ SOCKETS = dict(grip_r=(3, 0, -13.73), grip_l=(22, 0, -12.26), muzzle=(65.12, 0, 
 SUPPORT = (26, -2.1, -12.26)
 
 
-def ice_mask():
-    # Grow branching ice fronds from the lower seal in local X,Z space. Pack
-    # the procedural source into the editable file. No extra exported layers.
-    rng = np.random.default_rng(158)
+def ice_mask(bloom=False):
+    # Both masks grow from the same lower seal. Frost on the glass remains
+    # visible at rest. The taller dendrites use the existing emissive atlas.
+    rng = np.random.default_rng(102 if bloom else 158)
     h, w = 384, 1536
     u = np.arange(w) / w
     v = np.arange(h)[:, None] / h
     grain = rng.random((h, w))
-    edge = .127 + .009*np.sin(81*u) + .013*np.sin(43*u) + .08*grain**4
-    mask = np.clip((edge-v)*30, 0., 1.) * (.46+.54*grain)
+    # The glass starts at z=-9, or v=1/12. Break up the edge into crystals.
+    edge = .089 + .009*np.sin(81*u) + .011*np.sin(43*u) + .053*grain**6
+    mask = np.clip((edge-v)*68, 0., 1.) * (.35+.58*grain)
+    if bloom:
+        mask.fill(0.)
 
     def stroke(x, z, a, length, width):
         end = x+length*np.sin(a), z+length*np.cos(a)
@@ -45,24 +48,44 @@ def ice_mask():
         xx = np.linspace(x, end[0], samples).astype(int)
         zz = np.linspace(z, end[1], samples).astype(int)
         for d in range(-width, width+1):
-            mask[zz, xx+d] = np.maximum(mask[zz, xx+d], .98-.32*abs(d)/width)
+            ok = (zz>=0) & (zz<h) & (xx+d>=0) & (xx+d<w)
+            np.maximum.at(mask, (zz[ok],xx[ok]+d), .98-.61*abs(d)/width)
         return end
 
-    for n in range(93):
-        x, z = rng.uniform(170, 1270), 34
+    for n in range(66 if bloom else 82):
+        x, z = rng.uniform(152, 1270), 31
         a = rng.uniform(-.72, .72)
-        scale = rng.uniform(4., 9.) if n % 17 else rng.uniform(13., 17.)
+        if bloom:
+            scale = rng.uniform(5., 17.) if n % 7 else rng.uniform(19., 28.)
+        else:
+            scale = rng.uniform(1.5, 4.) if n % 15 else rng.uniform(6., 9.)
         for i in range(7):
             a += rng.uniform(-.09, .09)
-            x, z = stroke(x, z, a, scale, max(1, round(scale/5)))
+            x, z = stroke(x, z, a, scale, max(1, round(scale/10)))
             for sign in (-1, 1):
+                if bloom and rng.random() < .18:
+                    continue
                 angle = a + sign*rng.uniform(.59, 1.06)
                 length = scale*(7-i)*rng.uniform(.24, .56)
-                stroke(x, z, angle, length, max(1, round(scale/8)))
+                stroke(x, z, angle, length, max(1, round(scale/15)))
+                if bloom:
+                    # Interleaved secondary crystals and tapered hoarfrost.
+                    for t in rng.uniform(.09, .96, 12):
+                        side = rng.choice((-1,1))
+                        stroke(x+t*length*np.sin(angle), z+t*length*np.cos(angle),
+                               angle+side*.9, (.99-t)*scale*rng.uniform(.33,1.15), 1)
                 for t in (.28, .57, .8):
                     stroke(x+t*length*np.sin(angle), z+t*length*np.cos(angle),
                            angle+.75*sign, (.95-t)*scale, 1)
-    image = bpy.data.images.new('Rime branches', width=w, height=h, alpha=False)
+    if bloom:
+        # Frost scatters light around the brighter crystal cores.
+        halo = mask.copy()
+        for radius in (1, 2, 3, 4):
+            for axis in (0, 1):
+                halo = (np.roll(halo,radius,axis)+2*halo+np.roll(halo,-radius,axis))*.25
+        mask = (.61*mask+.72*halo)*np.clip(1.22-v, .25, 1.)*(.35+.65*grain)
+    image = bpy.data.images.new('Rime discharge' if bloom else 'Rime edge',
+                                width=w, height=h, alpha=False)
     image.colorspace_settings.name = 'Non-Color'
     data = np.ones((h, w, 4), dtype=np.float32)
     data[:, :, :3] = mask[:, :, None]
@@ -83,11 +106,11 @@ def scuff(mat, exposed):
         return n
     direction = node('VectorMath', (-1100,-800))
     direction.operation = 'MULTIPLY'
-    direction.inputs[1].default_value = (.53,1.,1.35)
+    direction.inputs[1].default_value = (.23,1.5,1.8)
     nt.links.new(pos, direction.inputs[0])
     line = node('TexVoronoi', (-860,-790))
     line.feature = 'DISTANCE_TO_EDGE'
-    line.inputs['Scale'].default_value = .41
+    line.inputs['Scale'].default_value = .36
     nt.links.new(direction.outputs[0],line.inputs['Vector'])
     fleck = node('TexNoise', (-850,-1220))
     fleck.inputs['Scale'].default_value = 1.32
@@ -95,13 +118,13 @@ def scuff(mat, exposed):
     nt.links.new(pos, fleck.inputs['Vector'])
     ramp = node('MapRange', (-610,-760))
     ramp.inputs['From Min'].default_value = .002
-    ramp.inputs['From Max'].default_value = .022
+    ramp.inputs['From Max'].default_value = .020
     ramp.inputs['To Min'].default_value = 1.
     ramp.inputs['To Max'].default_value = 0.
     nt.links.new(line.outputs['Distance'], ramp.inputs['Value'])
     scatter = node('MapRange', (-610,-1160))
-    scatter.inputs['From Min'].default_value = .54
-    scatter.inputs['From Max'].default_value = .67
+    scatter.inputs['From Min'].default_value = .519
+    scatter.inputs['From Max'].default_value = .615
     nt.links.new(fleck.outputs['Fac'], scatter.inputs['Value'])
     scratch = node('Math', (-360,-770))
     scratch.operation = 'MULTIPLY'
@@ -111,6 +134,12 @@ def scuff(mat, exposed):
     color = forge.make_mix_rgba(nt.nodes, nt.links, scratch.outputs[0],
                                 base.links[0].from_socket, exposed, loc=(-105,-710))
     nt.links.new(color, base)
+    for key, value in [('Metallic', .77), ('Roughness', .285)]:
+        socket = shader.inputs[key]
+        alloy = forge.make_mix_rgba(nt.nodes, nt.links, scratch.outputs[0],
+                                    socket.links[0].from_socket if socket.is_linked else (socket.default_value,)*3,
+                                    (value,)*3)
+        nt.links.new(alloy, socket)
 
 
 VENTS = (1.15, 5.4, 9.65)
@@ -174,7 +203,9 @@ def ivory_finish(mat, cheek=False):
     fleck.inputs['Detail'].default_value = 2.
     link(pos, fleck.inputs['Vector'])
     damage = op('ADD', fleck.outputs['Fac'], op('MULTIPLY',grain,.38,-2300,-3400),-2080,-3400)
-    chip = remap(damage,.854,.93,0.,1.,-1770,-3370)
+    # Favor broken wear at the actual vent lips and panel ends. Keep
+    # the flat ceramic comparatively clean between the handling marks.
+    chip = remap(damage,.898,.988,0.,.8,-1770,-3370)
     if cheek:
         # Distance from the punched slots in the side skin. The dirt at
         # each vent terminates at its actual angled corners.
@@ -191,6 +222,12 @@ def ivory_finish(mat, cheek=False):
         soot = remap(edge,.02,.53,.94,0.,-1100,120)
         layer('Base Color',soot,(.095,.067,.048),-850,130)
         layer('Roughness',soot,(.74,)*3,-850,-220)
+        rim = op('MINIMUM',edge,op('MINIMUM',
+                 op('SUBTRACT',z,-6.5,-1700,750),
+                 op('ABSOLUTE',op('SUBTRACT',z,3.25,-1900,990),None,-1700,990),-1480,780),-1250,680)
+        band = remap(rim,.025,.42,1.,0.,-1060,630)
+        worn = op('MULTIPLY',band,remap(damage,.65,.82,0.,1.,-1030,900),-810,790)
+        chip = op('MAXIMUM',chip,worn,-590,640)
     layer('Base Color',chip,(.085,.076,.066),-1410,-3230)
     layer('Metallic',chip,(.57,)*3,-1410,-3470)
     layer('Roughness',chip,(.42,)*3,-1410,-3680)
@@ -232,9 +269,10 @@ def ivory_finish(mat, cheek=False):
     dust = op('MULTIPLY', dust, top, -1040, -860)
     layer('Base Color', dust, (.118,.086,.059), -640, -1700)
     layer('Roughness', dust, (.71,)*3, -640, -2100)
-    rub = op('MULTIPLY', bevel, remap(grain,.43,.68,0.,.92,-1260,-1370), -950,-1280)
+    rim = op('MAXIMUM',bevel,remap(distance,.24,.76,1.,0.,-1390,-1110),-1130,-1340)
+    rub = op('MULTIPLY',rim,remap(damage,.67,.847,0.,1.,-1260,-1390), -950,-1280)
     rub = op('MULTIPLY', rub, top, -740, -1280)
-    layer('Base Color', rub, (.29,.26,.23), -360, -1700)
+    layer('Base Color', rub, (.18,.146,.112), -360, -1700)
     layer('Roughness', rub, (.26,)*3, -360, -2100)
     layer('Metallic', rub, (.83,)*3, -360, -2500)
     # Dark elastomer exposed at the ends of each roof panel. Keep this
@@ -251,10 +289,10 @@ def palette():
         'Porcelain': ((.69,.605,.52),.26,.34,.55,(.32,.29,.25),2.3,(1,4,3),(0,0,0),0,.05,'paint'),
         'Carbon': ((.16,.17,.19),.52,.28,.44,(.49,.51,.55),3,(1,5,3),(0,0,0),0,.07,'cast'),
         'Basalt': ((.22,.25,.29),.74,.23,.42,(.55,.6,.65),2,(1,9,2),(0,0,0),0,.07,'metal'),
-        'BrushedEdge': ((.51,.56,.61),.68,.34,.53,(.81,.84,.87),2,(1,14,2),(0,0,0),0,.072,'metal'),
+        'BrushedEdge': ((.238,.252,.273),.76,.31,.49,(.71,.74,.77),2,(1,14,2),(0,0,0),0,.072,'metal'),
         'CarbonHeel': ((.19,.18,.175),.53,.38,.57,(.53,.51,.49),3,(1,6,2),(0,0,0),0,.071,'cast'),
         'Seal': ((.065,.081,.102),.12,.41,.58,(.15,.16,.17),4,(1,3,2),(0,0,0),0,.05,'grip'),
-        'Petrol': ((.082,.31,.406),.23,.26,.37,(.34,.61,.72),1,(1,1,1),(0,0,0),0,.005,'glass'),
+        'Petrol': ((.061,.161,.217),.31,.16,.32,(.22,.43,.52),1,(1,1,1),(0,0,0),0,.005,'glass'),
     })
     forge.MAT_DEFS['IvoryCheek'] = forge.MAT_DEFS['Ivory']
     forge.MAT_DEFS['Slide'] = ((.46,.41,.37),.66,.23,.45,(.64,.58,.5),2,(1,10,4),(0,0,0),0,.072,'metal')
@@ -265,6 +303,10 @@ def palette():
     finish(mats['Porcelain'],enamel=True,span=17.,amount=.72)
     for m in ('Basalt','Carbon','CarbonHeel','BrushedEdge'):
         finish(mats[m],span=19.,amount=.93)
+    for m in ('IvoryCheek','Ivory','Slide'):
+        scuff(mats[m],(.174,.128,.087))
+    for m in ('BrushedEdge','Basalt'):
+        scuff(mats[m],(.122,.134,.148))
     nt = mats['Petrol'].node_tree
     def node(kind, xy):
         n = nt.nodes.new('ShaderNode'+kind)
@@ -290,10 +332,18 @@ def palette():
                                 (.76,.96,1.), loc=(20,-700))
     nt.links.new(color, shader.inputs['Base Color'])
     ice = node('MapRange', (-320,-700))
-    ice.inputs['To Min'].default_value = .32
+    ice.inputs['To Min'].default_value = .19
     ice.inputs['To Max'].default_value = .65
     nt.links.new(tex.outputs['Color'], ice.inputs['Value'])
     nt.links.new(ice.outputs['Result'], shader.inputs['Roughness'])
+    branches = node('TexImage', (-620,-1250))
+    branches.image = ice_mask(bloom=True)
+    branches.extension = 'CLIP'
+    nt.links.new(uv.outputs[0], branches.inputs['Vector'])
+    radiance = forge.make_mix_rgba(nt.nodes,nt.links,branches.outputs['Color'],
+                                   (0.,0.,0.),(.36,.76,1.),loc=(-130,-1180))
+    nt.links.new(radiance, shader.inputs['Emission Color'])
+    shader.inputs['Emission Strength'].default_value = 1.
     return mats
 
 
@@ -572,6 +622,10 @@ def render(objs, folder):
     camera.data.clip_start = .1
     scene.render.resolution_percentage = 100
     scene.render.resolution_x, scene.render.resolution_y = 1280,720
+    window = next(m for m in objs[0].data.materials if m.name.startswith(('Petrol','Chassis_')))
+    bsdf = next(n for n in window.node_tree.nodes if n.type=='BSDF_PRINCIPLED')
+    emission = bsdf.inputs['Emission Strength']
+    original = emission.default_value
     for key,eye,target,lens,scale in [
             ('side',(26,132,-5),(26,0,-5),0,88),
             ('pickup',(-44,81,22),(21,0,-4),43,None),
@@ -580,8 +634,7 @@ def render(objs, folder):
             ('play',(-61.8346005846,20.1397377433,17.6146134298),None,23.0389493795,None),
             ('detail',(-11,74,20),(24,0,-3),69,None),
             ('pulse',(-11,74,20),(24,0,-3),69,None)]:
-        if STUDY and key in ('pulse','play'):
-            continue
+        emission.default_value = original if key=='pulse' else 0.
         objs[1].location.x = -6 if key=='pulse' else 0
         if key=='play':
             # Stable 16:9 Beam frame. Invert the engine's local pose,
@@ -599,6 +652,7 @@ def render(objs, folder):
         scene.render.filepath = str(folder/(key+'.png'))
         bpy.ops.render.render(write_still=True)
     objs[1].location.x = 0
+    emission.default_value = original
 
 
 def bake(objs):

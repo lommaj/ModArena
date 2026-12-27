@@ -80,28 +80,147 @@ def bands(material):
     nt.links.new(mask.outputs[0],trim.inputs[1])
     base = shader.inputs['Base Color']
     striped = forge.make_mix_rgba(nt.nodes,nt.links,trim.outputs[0],
-                                   base.links[0].from_socket,(.94,.78,.54),loc=(110,-1160))
+                                   base.links[0].from_socket,(.82,.63,.396),loc=(110,-1160))
     nt.links.new(striped,base)
+    return d.outputs[0], trim.outputs[0]
+
+
+def surface(mat, stripes=None):
+    """Pulse-specific wear in local centimetres. No screen-space masks."""
+    tree = mat.node_tree
+    link = tree.links.new
+    bsdf = next(n for n in tree.nodes if n.type=='BSDF_PRINCIPLED')
+    pos = next(n for n in tree.nodes if n.type=='TEX_COORD').outputs['Object']
+    normal = next(n for n in tree.nodes if n.type=='NEW_GEOMETRY').outputs['Normal']
+    def node(kind):
+        n = tree.nodes.new('ShaderNode'+kind)
+        n.location = (-1650+215*(len(tree.nodes)%10),-2000-285*(len(tree.nodes)//10))
+        return n
+    def put(x,dest):
+        if isinstance(x,(float,int,tuple)):
+            dest.default_value = x
+        else:
+            link(x,dest)
+    def math(op,a,b=0.):
+        n = node('Math')
+        n.operation = op
+        put(a,n.inputs[0])
+        put(b,n.inputs[1])
+        return n.outputs[0]
+    def ramp(x,a,b,lo=0.,hi=1.):
+        n = node('MapRange')
+        link(x,n.inputs[0])
+        for i,val in enumerate((a,b,lo,hi),1):
+            n.inputs[i].default_value = val
+        return n.outputs[0]
+    def noise(scale):
+        n = node('TexNoise')
+        link(pos,n.inputs['Vector'])
+        n.inputs['Scale'].default_value = scale
+        n.inputs['Detail'].default_value = 4.
+        return n.outputs['Fac']
+    def tint(key,factor,value,op='MIX'):
+        socket = bsdf.inputs[key]
+        base = socket.links[0].from_socket if socket.is_linked else (socket.default_value,)*3
+        out = forge.make_mix_rgba(tree.nodes,tree.links,factor,base,value,op,
+                                  loc=(900,-2000-210*(len(tree.nodes)%10)))
+        link(out,socket)
+    def mul(a,b):
+        return math('MULTIPLY',a,b)
+    def offset(x,mid):
+        return math('ABSOLUTE',math('SUBTRACT',x,mid))
+    def side(vector):
+        n = node('SeparateXYZ')
+        link(vector,n.inputs[0])
+        return math('ABSOLUTE',n.outputs[1])
+
+    grain = noise(5.5 if mat.name=='BlackRubber' else 3.1)
+    if mat.name=='BlackRubber':
+        # Pebbled non-reflective pads, smoother at the high points.
+        tint('Base Color',1.,ramp(grain,.32,.7,.68,1.38),'MULTIPLY')
+        tint('Roughness',.52,ramp(grain,.3,.7,.78,.52))
+        bump = next(n for n in tree.nodes if n.type=='BUMP')
+        link(grain,bump.inputs['Height'])
+        bump.inputs['Strength'].default_value = .21
+        return
+
+    # Vary the grain at two scales, so the worn line breaks up without
+    # tracing the silhouette as a continuous light stripe.
+    patina = noise(.91)
+    wear = math('ADD',mul(grain,.57),mul(patina,.43))
+    if mat.name=='ReturnSteel':
+        # Burnish only the two rolled shoulders, leaving the broad flat
+        # powder-coated. The original return is 1.82 cm either side of Y=0.
+        edge = ramp(offset(side(pos),1.664),.032,.145,1.,0.)
+        chip = mul(edge,ramp(wear,.42,.59))
+        tint('Base Color',1.,(.52,.59,.7),'MULTIPLY')
+        tint('Base Color',chip,(.455,.349,.255))
+        tint('Roughness',chip,(.245,)*3)
+        tint('Metallic',chip,(.84,)*3)
+        return
+
+    # The rolled shoulders of the enamel shell transition from a side
+    # normal to a vertical one. Only those shoulders and the exposed
+    # paint lips receive broad rub, not the flat area between them.
+    edge = ramp(offset(side(normal),.74),.025,.257,1.,0.)
+    if stripes:
+        sweep,inside = stripes
+        # A little red lacquer shows through the cream where its thinner
+        # edges have flaked. Keep both stripe centres and widths unchanged.
+        d = math('MINIMUM',offset(sweep,11.36),offset(sweep,13.28))
+        lip = mul(inside,ramp(d,.52,.765))
+        broken = mul(lip,ramp(wear,.502,.605))
+        tint('Base Color',broken,(.334,.033,.014))
+        edge = math('MAXIMUM',edge,mul(lip,.76))
+        # Dust collects around the three exposed fastener recesses.
+        split = node('SeparateXYZ')
+        link(pos,split.inputs[0])
+        center = node('CombineXYZ')
+        link(split.outputs[0],center.inputs[0])
+        link(math('ABSOLUTE',split.outputs[1]),center.inputs[1])
+        link(split.outputs[2],center.inputs[2])
+        for x,z,r in FASTENERS:
+            dist = node('VectorMath')
+            dist.operation = 'DISTANCE'
+            link(center.outputs[0],dist.inputs[0])
+            dist.inputs[1].default_value = (x,4.39,z)
+            shadow = ramp(dist.outputs['Value'],r,r+.44,.72,0.)
+            tint('Base Color',shadow,(.12,.075,.042),'MULTIPLY')
+    tint('Base Color',1.,ramp(patina,.32,.67,.59,1.14),'MULTIPLY')
+    threshold = math('ADD',wear,mul(edge,.138))
+    primer = ramp(threshold,.616,.69)
+    bare = ramp(threshold,.68,.731)
+    tint('Base Color',primer,(.134,.07,.04))
+    tint('Base Color',bare,(.62,.51,.34))
+    tint('Metallic',bare,(.84,)*3)
+    tint('Roughness',primer,(.53,)*3)
+    tint('Roughness',bare,(.24,)*3)
 
 
 def palette():
     forge.MAT_DEFS.update({
-        'Vermilion': ((.8,.224,.134),.22,.33,.49,(.68,.61,.5),2.6,(1,4,3),(0,0,0),0,.075,'paint'),
-        'Race': ((.75,.19,.12),.24,.34,.47,(.66,.61,.58),2.8,(1,4,3),(0,0,0),0,.068,'paint'),
-        'Char': ((.32,.30,.295),.55,.32,.49,(.76,.69,.62),2.9,(1,5,3),(0,0,0),0,.088,'cast'),
+        'Vermilion': ((.755,.145,.098),.14,.25,.42,(.68,.61,.5),2.6,(1,4,3),(0,0,0),0,.075,'paint'),
+        'Race': ((.705,.155,.095),.18,.24,.41,(.66,.61,.58),2.8,(1,4,3),(0,0,0),0,.068,'paint'),
+        'Char': ((.272,.262,.267),.55,.32,.49,(.76,.69,.62),2.9,(1,5,3),(0,0,0),0,.088,'cast'),
+        'ReturnSteel': ((.285,.276,.274),.63,.29,.45,(.76,.69,.62),2.9,(1,5,3),(0,0,0),0,.088,'cast'),
+        'Grille': ((.175,.167,.17),.44,.51,.62,(.24,.22,.20),3.1,(1,2,2),(0,0,0),0,.078,'metal'),
         'Flint': ((.29,.295,.32),.73,.21,.41,(.57,.55,.51),2,(1,9,2),(0,0,0),0,.062,'metal'),
         'Black': ((.058,.05,.049),.12,.41,.52,(.11,.105,.1),4,(1,3,2),(0,0,0),0,.04,'grip'),
         'Smoke': ((.19,.103,.059),.47,.12,.23,(.44,.26,.16),1,(1,1,1),(0,0,0),0,.005,'glass'),
-        'Tape': ((.44,.29,.19),.6,.24,.46,(.68,.55,.37),2,(1,3,1),(0,0,0),0,.055,'metal'),
+        'Tape': ((.58,.338,.152),.62,.22,.39,(.68,.55,.37),2,(1,3,1),(0,0,0),0,.055,'metal'),
         'Lens': ((.99,.55,.034),.46,.15,.23,(1,.83,.33),2,(1,1,1),(1,.216,.006),1.65,.012,'glass'),
         'Sun': ((1,.78,.1),.11,.09,.15,(1,.93,.29),1,(1,1,1),(1,.43,.028),2.55,.01,'glass'),
     })
     materials = forge.build_procedural_materials(GLOW,3)
-    bands(materials['Vermilion'])
+    stripes = bands(materials['Vermilion'])
     for m in ('Vermilion','Race'):
         finish(materials[m],enamel=True,span=16.,amount=.97)
+        surface(materials[m],stripes if m=='Vermilion' else None)
     for m in ('Flint','Char','Gunmetal'):
         finish(materials[m],span=18.,amount=.93)
+    finish(materials['ReturnSteel'],span=14.,amount=.68)
+    surface(materials['ReturnSteel'])
+    surface(materials['BlackRubber'])
     return materials
 
 
@@ -138,6 +257,9 @@ def fastener(b,x,y,z,size):
     b.box(x,y+.17*s,z,max(.066,.14*size),.061,1.06*size,'Char',.016,1,(0,.59,0))
 
 
+FASTENERS = [(16.83,3.42,.58),(15.1,-3.45,.62),(40.82,-2.6,.62)]
+
+
 def arch(b):
     # +X forward. A continuous rising roof meets the loop at the back.
     rings = [
@@ -152,7 +274,7 @@ def arch(b):
         (43.76,3.62,-4.57,.01,1.21)]
     b.loft_x([(x,round_rect(w,lo,hi,r)) for x,w,lo,hi,r in rings],'Vermilion',.11,2)
     for s in (-1,1):
-        for x,y,z,r in [(16.83,4.39,3.42,.58),(15.1,4.31,-3.45,.62),(40.82,4.3,-2.6,.62)]:
+        for (x,z,r),y in zip(FASTENERS,(4.39,4.31,4.3)):
             fastener(b,x,s*y,z,r)
     # Soft shadow beneath the enamel flare. Keep the nose cap separate.
     b.prism_xz([(7.6,-.75),(10.1,-.88),(14.72,-4.02),(18.65,-2.95),
@@ -171,7 +293,7 @@ def loop(b):
            (8.38,-12.42),(7.4,-12.45),(6.59,-12.15),(5.96,-11.07),
            (5.75,-9.82),(5.56,-4.77),(5.77,-3.49),(6.21,-2.84),
            (7.46,-2.41),(9.83,-2.34)]
-    b.prism_xz(pts,-1.82,1.82,'Char',.43,3)
+    b.prism_xz(pts,-1.82,1.82,'ReturnSteel',.43,3)
     # Rolled side pads and butt joint leave the negative space open.
     for s in (-1,1):
         b.prism_xz([(1.7,-3.51),(1.86,-11.38),(2.42,-12.73),(3.94,-12.97),
@@ -229,7 +351,7 @@ def grille(b,s):
             j,k = offset+i,offset+(i+1)%len(p)
             bm.faces.new((layers[0][j],layers[1][j],layers[1][k],layers[0][k]))
         offset += len(p)
-    b.add_bm(bm,'Char',0)
+    b.add_bm(bm,'Grille',0)
 
 
 def cassette(b):
@@ -367,7 +489,7 @@ def render(objs,folder):
             ('detail',(19,55,28),(25,0,1),62,None),
             ('pulse',(19,55,28),(25,0,1),62,None),
             ('play-pulse',None,None,0,None),('play-sun',None,None,0,None)]:
-        if STUDY and key in ('detail','hold','play-pulse','play-sun'):
+        if STUDY and key in ('previous-frame','play-pulse'):
             continue
         active = key in ('pulse','play-pulse')
         objs[1].location.x = -STROKE if active else 0
@@ -417,6 +539,37 @@ def meter_uv(body,write=False):
             assert all(abs(a-b)<1e-5 for a,b in zip(tags[idx].uv,target)), p.index
     assert len(cells)==sum(HEIGHTS),cells
     return dict(columns=HEIGHTS,cells=len(cells),channel=1)
+
+
+def save_studio(objs):
+    """Portable baked study, isolated from FBX and runtime UV1 animation."""
+    sc = bpy.context.scene
+    sc.world.color = (.044,.068,.115)
+    for item in sc.objects:
+        if item.type=='LIGHT' and item.data.type=='SUN':
+            item.hide_render = True
+            item.hide_viewport = True
+    pose_camera(sc.camera,False)
+    close = sc.camera.copy()
+    close.data = sc.camera.data.copy()
+    close.name = 'Cassette and slide'
+    sc.collection.objects.link(close)
+    forge.point_camera(close,(19,55,28),(25,0,1),62,None)
+    sc.render.filepath = '//review/'
+    # FMechanism stock primary. 60 Hz sampled at the nominal 100 ms
+    # interval. The Unreal-only stepped meter stays at its preview level.
+    sc.render.fps = 60
+    sc.frame_start, sc.frame_end = 1, 24
+    def smooth(a,b,t):
+        x = min(1.,max(0.,(t-a)/(b-a)))
+        return x*x*(3.-2.*x)
+    for frame in range(1,25):
+        age = min(1.,max(0.,(frame-8)/(.095*60)))
+        objs[1].location.x = -STROKE*(smooth(0.,.27,age)-smooth(.34,1.,age))
+        objs[1].keyframe_insert(data_path='location',index=0,frame=frame)
+    sc.frame_set(1)
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'Pulse.blend'),compress=True)
 
 
 def measure(objs,exported=False):
@@ -560,6 +713,7 @@ def main():
         forge.export_fbx([obj],ROOT/'fbx'/(obj.name+'.fbx'))
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'PulseBaked.blend'),compress=True)
     render(objs,folder)
+    save_studio(objs)
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):

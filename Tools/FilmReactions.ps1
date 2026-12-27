@@ -12,6 +12,8 @@ param(
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [switch]$KeepFrames,
     [switch]$VortexGripStudy,
+    # Owner-only discharge, texture and recoil proof. Leaves other directors unchanged.
+    [switch]$OwnerOptics,
     # One-based slot. Circuit key 8 uses actual charged volleys, 10 is
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
@@ -26,6 +28,10 @@ param(
     [switch]$RailCycle
 )
 $ErrorActionPreference='Stop'
+if($OwnerOptics -and (!$SurfaceArena -or $Modes.Count -ne 1 -or $WeaponKey -ne 1 -or !$Sustain -or
+    !(($Modes[0] -eq 'ArenaDM' -and !$RailCycle) -or ($Modes[0] -eq 'InstaFreeze' -and $RailCycle)))){
+    throw 'OwnerOptics requires a sustained key 1 surface take in ArenaDM or InstaFreeze with RailCycle'
+}
 if($VortexGripStudy -and (!$SurfaceArena -or $Modes.Count -ne 1 -or $Modes[0] -ne 'ArenaDM' -or $WeaponKey -ne 6)){
     throw 'VortexGripStudy requires one ArenaDM surface run with WeaponKey 6'
 }
@@ -598,6 +604,246 @@ function Measure-ReelOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$F
     " mode=$mode round=$round travelCm=$([Math]::Round($stroke,3)) signalRGBSum=$([Math]::Round($low,3))..$([Math]::Round($high,3)) recovered"
 }
 
+function Measure-OwnerRays([string[]]$Lines,[string[]]$Shots,[hashtable]$Tips,[long]$Clock,[bool]$Rail){
+    # The marker is emitted synchronously inside PresentPulse for the camera
+    # owner. Pair only its immediate send and local receive, never a bot's.
+    $events=@($Lines -cmatch 'REEL ownerRay |PULSE_(SEND|RECV|DROP) ')
+    $marks=@($Lines -cmatch 'REEL (rail|glint) ')
+    $draws=@($Lines -cmatch 'PULSE_DRAW span=0 .* origin=')
+    $beams=@($Lines -cmatch 'BEAM_DRAW rail=1 ')
+    $views=@($Lines -cmatch 'REEL surface f=')
+    $n='-?\d+\.\d+'
+    $v="$n,$n,$n"
+    $kind=if($Rail){'glacier type=beam'}else{'pulse type=trace'}
+    $alt=[int]$Rail
+    $paired=$short=$seen=0
+    $maxPx=0.
+    for($i=0;$i -lt $events.Count;++$i){
+        if($events[$i] -cnotmatch 'REEL ownerRay '){continue}
+        if($seen -ge $Shots.Count -or $Shots[$seen] -cnotmatch 'REEL shot f=(\d+) '){throw 'Unexpected owner ray'}
+        $f=[int]$Matches[1];$engine=$Clock+$f
+        if($events[$i] -cnotmatch "REEL ownerRay f=$f engine=$engine\s*$" -or
+           $events[$i+1] -cnotmatch "PULSE_SEND style=(\d+) alt=$alt distance=(\d+\.\d+) contact=[01] dedicated=0 cloud=[01] xyz=($v,$v)\s*$"){
+            throw "Missing accepted owner ray f=$f"
+        }
+        $style=$Matches[1];$sent=[double]$Matches[2];$path=$Matches[3]
+        if($events[$i+2] -cnotmatch "PULSE_RECV action=$kind style=$style alt=$alt distance=(\d+\.\d+) contact=[01] reduced=0 xyz=$([regex]::Escape($path)) posed=1\s*$" -or
+           [math]::Abs([double]$Matches[1]-$sent) -gt .101){
+            throw "Wrong local owner ray f=$f"
+        }
+        ++$seen
+        $xyz=[double[]]($path -split ',')
+        $end=$xyz[3..5]
+        # ArenaGearArt clips the initial glint against the event distance,
+        # then rebases it on the first posed muzzle. Its length is variable
+        # up to 9 cm. Never grant an exemption using a later recoil pose.
+        $eventSq=$muzzleSq=0.
+        for($a=0;$a -lt 3;++$a){
+            $eventSq+=[math]::Pow($end[$a]-$xyz[$a],2)
+            $muzzleSq+=[math]::Pow($end[$a]-$Tips[$f][$a],2)
+        }
+        if([math]::Abs([math]::Sqrt($eventSq)-$sent) -gt .07){throw "Inconsistent event distance f=$f"}
+        $half=[math]::Min(4.5,.11*[math]::Max(0.,$sent-72.))
+        $suppressed=!$Rail -and ($sent -le 72. -or [math]::Sqrt($muzzleSq) -le 72.+2.*$half)
+        if(!$Rail -and !$suppressed){
+            # A straight glint wholly within the eye's 130 cm fade radius
+            # never renders. Prove both event ends AND the posed lip at f.
+            $sample=@($views -cmatch "REEL surface f=$f ")
+            if($sample.Count -eq 1 -and $sample[0] -cmatch " eye=X=($n) Y=($n) Z=($n) "){
+                $suppressed=$true
+                foreach($point in $xyz,$end,$Tips[$f]){
+                    $r2=0.
+                    for($a=0;$a -lt 3;++$a){$r2+=[math]::Pow($point[$a]-[double]$Matches[$a+1],2)}
+                    if($r2 -gt 130.*130.){$suppressed=$false;break}
+                }
+            }
+        }
+        $found=0
+        # The pool can tick just before the shooter. Its first draw must
+        # follow within one tick and align with that frame's final pose.
+        foreach($frame in $f,($f+1)){
+            $tick=$Clock+$frame
+            $tip=$Tips[$frame]
+            if($suppressed){
+                # A draw with our actual origin must not be discarded as a
+                # short-range exemption, even if its path is malformed.
+                foreach($draw in $draws){
+                    if($draw -cnotmatch "\[\s*$($tick%1000)\]LogTemp: Display: PULSE_DRAW .* origin=($v) "){continue}
+                    $origin=[double[]]($Matches[1] -split ',')
+                    $r2=0.
+                    for($a=0;$a -lt 3;++$a){$r2+=[math]::Pow($origin[$a]-$tip[$a],2)}
+                    if($r2 -le .16){throw "Unexpected near owner glint f=$frame"}
+                }
+                continue
+            }
+            $range=0.
+            for($a=0;$a -lt 3;++$a){$range+=[math]::Pow($end[$a]-$tip[$a],2)}
+            $range=[math]::Sqrt($range)
+            $candidate="REEL (?:rail|glint) f=$frame engine=$tick id=[1-9]\d* gapCm=(\d+\.\d+) gapPx=(\d+\.\d+) "
+            foreach($mark in $marks){
+                if($Rail){
+                    # A persistent rail is sampled twice. Identify its end
+                    # before judging the gap, so a bad first draw cannot be
+                    # replaced by a better-aligned sample on the next tick.
+                    if($mark -cnotmatch "REEL rail f=$frame .* end=($v)\s*$"){continue}
+                    $point=[double[]]($Matches[1] -split ',')
+                    $error=0.
+                    for($a=0;$a -lt 3;++$a){$error+=[math]::Pow($end[$a]-$point[$a],2)}
+                    if([math]::Sqrt($error) -gt .05){continue}
+                    $matching=@($beams | Where-Object {
+                        $_ -cmatch "\[\s*$($tick%1000)\]LogTemp: Display: BEAM_DRAW rail=1 length=(\d+\.\d+) valid=1\s*$" -and
+                        [math]::Abs([double]$Matches[1]-$range) -le .45
+                    })
+                    if($matching.Count -ne 1){throw "Missing or ambiguous first rail draw f=$frame"}
+                }else{
+                    if($mark -cnotmatch "REEL glint f=$frame .* at=($v) axis=($v) length=($n)\s*$"){continue}
+                    $at=[double[]]($Matches[1] -split ',')
+                    $axis=[double[]]($Matches[2] -split ',')
+                    $len=[double]$Matches[3]
+                    $distance=$error=0.
+                    for($a=0;$a -lt 3;++$a){
+                        $distance+=($end[$a]-$at[$a])*$axis[$a]
+                        $error+=[math]::Pow($tip[$a]+$range*$axis[$a]-$end[$a],2)
+                    }
+                    if($len -le 0 -or $len -gt 2.*$half+.012 -or $distance -lt 0 -or
+                       $distance -gt $range-72 -or [math]::Sqrt($error) -gt .4){continue}
+                    # PULSE_DRAW reports the glint center path with a half-length
+                    # inset at each end. Its first visible span is shortened by fade.
+                    $paths=0
+                    foreach($draw in $draws){
+                        if($draw -cnotmatch "\[\s*$($tick%1000)\]LogTemp: Display: PULSE_DRAW span=0 length=($n) path=(\d+\.\d+) valid=1 origin=($v) begin=($v) end=($v)\s*$" -or
+                           [math]::Abs([double]$Matches[1]-$len) -gt .006 -or
+                           [math]::Abs([double]$Matches[2]-($range-72.-2.*$half)) -gt .43){continue}
+                        $origin=[double[]]($Matches[3] -split ',')
+                        $begin=[double[]]($Matches[4] -split ',')
+                        $finish=[double[]]($Matches[5] -split ',')
+                        $error=0.
+                        for($a=0;$a -lt 3;++$a){
+                            $error+=[math]::Pow($origin[$a]-$tip[$a],2)
+                            $error+=[math]::Pow($end[$a]-$finish[$a]-$half*$axis[$a],2)
+                            $error+=[math]::Pow($begin[$a]-$origin[$a]-(72.+$half)*$axis[$a],2)
+                        }
+                        if([math]::Sqrt($error) -le .4){++$paths}
+                    }
+                    if($paths -ne 1){continue}
+                }
+                if($mark -cnotmatch $candidate -or [double]$Matches[1] -gt .4 -or [double]$Matches[2] -gt 4){
+                    throw "Owner launch missed the posed muzzle at f=$frame"
+                }
+                $pixels=[double]$Matches[2]
+                ++$found
+                $maxPx=[math]::Max($maxPx,$pixels)
+            }
+            if($found){break}
+        }
+        if($suppressed -and !$found){++$short;continue}
+        if($found -ne 1){throw "Expected exactly one rendered owner path f=$f. Found $found"}
+        ++$paired
+    }
+    if($seen -ne $Shots.Count -or ($Rail -and $paired -ne 1) -or (!$Rail -and $paired -lt 3)){
+        throw "Incomplete owner paths. Accepted=$($Shots.Count) emitted=$seen paired=$paired close=$short"
+    }
+    "ownerPaths=$paired closeNoGlint=$short maxPathPx=$maxPx"
+}
+
+function Measure-OwnerOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$Frames){
+    # No pre-roll for texture residency. The view may first attach on tick 0 or 1.
+    $rail=$Playlist -eq 'InstaFreeze'
+    $start=if($rail){58}else{60}
+    $release=if($rail){60}else{200}
+    $count=if($rail){1}else{24}
+    $lines=Get-Content -LiteralPath $Log
+    $shots=@($lines -cmatch 'REEL shot f=')
+    $optics=@($lines -cmatch 'REEL optic f=')
+    $poses=@($lines -cmatch 'REEL bore f=')
+    $first=$Frames-$poses.Count
+    if($shots.Count -ne $count -or $optics.Count -ne $Frames -or $first -notin 0,1){
+        throw "Incomplete $Playlist owner take shots=$($shots.Count) first=$first in $Log"
+    }
+    $n='-?\d+\.\d+'
+    $vec="$n,$n,$n"
+    $bore="^engine=(\d+) life=$Life held=([01]) alt=0 shell=(\d+,\d+,\d+,\d+) slide=(\d+,\d+,\d+,\d+) frost=($n) recoil=($n) impulse=($n) tip=($vec) depth=($n) x=($n) y=($n) clear=($n) flash=($n) gapCm=($n) gapPx=($n)\s*$"
+    $seated=-1
+    $tips=@{}
+    $next=0
+    $previous=-100
+    $minClear=[double]::PositiveInfinity
+    $peakFrost=$peakKick=0.
+    for($f=$first;$f -lt $Frames;++$f){
+        if($poses[$f-$first] -cnotmatch "REEL bore f=$f (.*)$" -or $Matches[1] -cnotmatch $bore){
+            throw "Malformed owner pose f=$f in $Log"
+        }
+        if($f -eq $first){$clock=[long]$Matches[1]-$f}
+        if([long]$Matches[1] -ne $clock+$f -or [int]$Matches[2] -ne [int]($f -ge $start -and $f -lt $release)){
+            throw "Interrupted owner input or clock f=$f in $Log"
+        }
+        $widths=[int[]](($Matches[3]+','+$Matches[4]) -split ',')
+        foreach($w in $widths){
+            if($w -le 0 -or $w -gt 4096 -or ($w -band ($w-1))){throw "Invalid atlas width $w at f=$f"}
+        }
+        $width=($widths|Measure-Object -Minimum).Minimum
+        if($width -ge 2048 -and $seated -lt 0){$seated=$f}
+        if($width -lt 2048 -and ($seated -ge 0 -or $f-$first -ge 12)){throw "Owner atlas $width at f=$f in $Log"}
+        $frost=[double]$Matches[5]; $kick=[double]$Matches[6]; $impulse=[double]$Matches[7]
+        $tips[$f]=[double[]]($Matches[8] -split ',')
+        $clear=[double]$Matches[12]; $flash=[double]$Matches[13]
+        if($f -ge 32){
+            if([double]$Matches[9] -le 10 -or [math]::Abs([double]$Matches[10]) -gt 640 -or
+               [math]::Abs([double]$Matches[11]) -gt 360 -or $clear -lt 8 -or
+               [double]$Matches[14] -gt .4 -or [double]$Matches[15] -gt 4){
+                throw "Muzzle, flash pivot or projected vertex clearance f=$f in $Log"
+            }
+            $minClear=[math]::Min($clear,$minClear)
+        }
+        $firing=$next -lt $count -and $shots[$next] -cmatch "REEL shot f=$f "
+        if($firing){
+            # Pulse fires every 100 ms. Permit one tick of quantization in total.
+            if($f -lt $start+6*$next -or $f -gt $start+6*$next+1 -or $impulse -lt 1 -or $flash -lt 6){
+                throw "Missing full owner flash, recoil or cadence at shot f=$f in $Log"
+            }
+            $previous=$f
+            ++$next
+        }
+        $age=$f-$previous
+        # A residual float at .035 can keep the rail's collapsed cone one more tick.
+        $lit=if($rail){$age -lt 3}else{$age -lt 2}
+        if(!($rail -and $age -eq 3) -and ($flash -gt .01) -ne $lit){throw "Incorrect flash duration at f=$f in $Log"}
+        if($age -eq 2 -and $kick -le .005){throw "Missing recoil after shot f=$previous in $Log"}
+        if($f -eq $Frames-1 -and [math]::Abs($kick) -gt .01){throw "Recoil did not settle in $Log"}
+        $peakKick=[math]::Max($peakKick,$kick)
+        if($rail){
+            # Smooth step from 10% to 93% of the normal .67 s charge.
+            # Compare the visible chassis scalar independently of the slit.
+            $t=[math]::Max(0.,[math]::Min(1.,($age/40.2-.10)/.83))
+            $expected=3.*(1.-$t*$t*(3.-2.*$t))
+            if($frost -lt 0 -or [math]::Abs($expected-$frost) -gt .15 -or
+               (($previous -lt 0 -or $age -ge 38) -and $frost -gt .001)){
+                throw "Incorrect Glacier frost at f=$f in $Log"
+            }
+            if($age -le 5){$peakFrost=[math]::Max($peakFrost,$frost)}
+        }elseif($f -ge 45){
+            if($optics[$f] -cnotmatch "REEL optic f=$f .* stroke=($n),($n),($n) signal=($n),($n),($n) "){
+                throw "Incomplete Pulse slide f=$f in $Log"
+            }
+            $slide=-[double]$Matches[1];$meter=[double]$Matches[4]
+            if([math]::Abs([double]$Matches[2])+[math]::Abs([double]$Matches[3]) -gt .001 -or
+               [math]::Abs([double]$Matches[5]-.27*$meter) -gt .001 -or
+               [math]::Abs([double]$Matches[6]-.035*$meter) -gt .001 -or
+               ($age -eq 0 -and ($slide -lt 1 -or $meter -lt 5.5)) -or
+               ($age -eq 1 -and $slide -lt 1.98) -or ($age -ge 5 -and $slide -gt .01) -or
+               ($age -ge 1 -and $slide -gt 2.21) -or $slide -lt -.001 -or
+               ($age -ge 2 -and $slide -gt $priorSlide+.01) -or $meter -gt 6.01 -or
+               ($age -ge 5 -and $meter -gt 4.5) -or ($age -ge 60 -and ($meter -lt 1.8 -or $meter -gt 2.5))){
+                throw "Incorrect Pulse stroke, seat or amber meter at f=$f in $Log"
+            }
+            $priorSlide=$slide
+        }
+    }
+    if($next -ne $count -or ($rail -and $peakFrost -le .5)){throw "Missing shot or Glacier frost pulse in $Log"}
+    $ray=Measure-OwnerRays $lines $shots $tips $clock $rail
+    " ownerEquip=$first both2K=$seated vertexMarginPx=$minClear recoilDeg=$peakKick frost=$peakFrost $ray"
+}
+
 function Measure-ReelVortex([string]$Log,[string]$Life,[int]$Frames){
     # Cold switch at frame 1. Record the four actual resident widths on BOTH
     # mounts, including the warm-up frames before the ordinary lighting check.
@@ -836,6 +1082,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
         elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
+    if($OwnerOptics){$optics+=Measure-OwnerOptics $Log $Playlist $life $frames}
     "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"
 }
 
@@ -953,6 +1200,7 @@ foreach($mode in $Modes){
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
     if($VortexGripStudy){$argv+='-VortexGripStudy'}
+    if($OwnerOptics){$argv+='-ReelOwnerOptics','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}
     if($Knife){$argv+='-ReelKnife'}

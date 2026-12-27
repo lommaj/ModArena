@@ -147,7 +147,8 @@ void UArenaGear::UpdatePresentation(AArenaRunner* Hero,AArenaState* State,float 
         }
     }
     if(HeldAction.Weaver) HeldAction.SpinDemand=Mask?0.f:WeaverDrive();
-    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid() && !HeldAction.HeatShield && !HeldAction.Rime && HeldAction.MeterSize!=3) ||
+    HeldAction.Advance(Dt,Progress,(!HeldAction.Rotary && !HeldAction.Weaver && !HeldAction.SecondFeed.IsValid() && !HeldAction.HeatShield && !HeldAction.Rime &&
+        !HeldAction.GlacierWindow.IsValid() && HeldAction.MeterSize!=3) ||
         ArenaWear::MechanismMotion(PC));
     if(Visual==uint8(ArenaCatalog::EForm::Translocator))
         HeldAction.SyncCradle(State->HasDeployedBeacon(Hero->Scorecard()->GetPlayerId()));
@@ -193,7 +194,8 @@ void UArenaGearPool::UpdateBotGear(AArenaState* State,float Dt)
         // Snapshots and the authority move Body directly. The rig actor
         // need not have a root component and can still report the origin.
         if(Conduit) BotActions[I].SyncMeter(Surge::Multiplier(Rig->GetComponentLocation()));
-        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield && !BotActions[I].Rime && !Conduit) ||
+        BotActions[I].Advance(Dt,0.,(!BotActions[I].Rotary && !BotActions[I].SecondFeed.IsValid() && !BotActions[I].HeatShield && !BotActions[I].Rime &&
+            !BotActions[I].GlacierWindow.IsValid() && !Conduit) ||
             ArenaWear::MechanismMotion(GetWorld()->GetFirstPlayerController()));
         if(Style==CircuitPlay::Translocator && ArenaCatalog::IsCircuit(State))
             BotActions[I].SyncCradle(State->HasDeployedBeacon(AArenaState::BotId(I)));

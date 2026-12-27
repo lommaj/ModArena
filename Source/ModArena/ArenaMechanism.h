@@ -44,6 +44,7 @@ struct FMechanism
     bool HeatShield=false, Airblast=false;
     float HeatTime=0.f;
     bool Rime=false;
+    TWeakObjectPtr<UMaterialInstanceDynamic> GlacierWindow;
     double SlideStart=0.;
     TWeakObjectPtr<UMaterialInstanceDynamic> BlastEmitter;
     void SyncHeat(bool Subtle);

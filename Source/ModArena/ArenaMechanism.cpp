@@ -134,6 +134,13 @@ void FMechanism::Bind(USceneComponent* Parent,EForm Form)
         if(Mesh->ComponentHasTag(TEXT("ArenaCollector"))){
             const int32 Slot=Mesh->GetMaterialIndex(TEXT("Ion"));
             if(Slot!=INDEX_NONE) Emitter=Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
+            if(Form==EForm::Beam && Emitter.IsValid()){
+                const int32 Panel=Mesh->GetMaterialIndex(TEXT("Chassis_Glacier158"));
+                if(Panel!=INDEX_NONE){
+                    GlacierWindow=Mesh->CreateDynamicMaterialInstance(Panel);
+                    if(GlacierWindow.IsValid()) GlacierWindow->SetScalarParameterValue(TEXT("EmissiveScale"),0.f);
+                }
+            }
             if(HeatShield && Emitter.IsValid()){
                 const int32 Gust=Mesh->GetMaterialIndex(TEXT("IonBlast"));
                 if(Gust!=INDEX_NONE) BlastEmitter=Mesh->CreateDynamicMaterialInstance(Gust);
@@ -512,6 +519,12 @@ float FMechanism::Advance(float Dt,double Reload,bool Enabled)
     }
     const float Pulse=First?1.f:(Active?float(FMath::Square(1.-Age)):0.f);
     SampledPulse=Pulse;
+    // The glass frosts over on a real discharge and clears before the
+    // 670 ms charge completes. The independent ready slit stays readable.
+    if(auto* Glass=GlacierWindow.Get()){
+        const float Frost=Enabled && Active?1.f-FMath::SmoothStep(.10f,.93f,Charge):0.f;
+        Glass->SetScalarParameterValue(TEXT("EmissiveScale"),3.f*Frost);
+    }
     if(auto* Led=Emitter.Get(); Led && !Selector && !MeterSize && !HeatShield && !LowerBank.IsValid()){
         const float Level=Tune.MatchCadence?FMath::Lerp(PulseIdle,PulsePeak,Pulse):
             (Tune.Recharge?ChargeLevel(Charge):2.6f+5.4f*Pulse);

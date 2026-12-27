@@ -1468,6 +1468,10 @@ bool FArenaRailChargeTest::RunTest(const FString&)
         auto& Drive=Gear->HeldAction;
         if(!TestTrue(TEXT("Live rail and private gauge"),Drive.Part.IsValid() && Drive.Emitter.IsValid() &&
             Drive.Tune.Recharge && FMath::IsNearlyEqual(Drive.Tune.Period,Glacier?.64:.67))) return false;
+        auto Frost=[&Drive](){
+            return Drive.GlacierWindow.IsValid()?Drive.GlacierWindow->K2_GetScalarParameterValue(TEXT("EmissiveScale")):-1.f;
+        };
+        TestEqual(TEXT("Only held Glacier has a frost window at rest"),Frost(),Glacier?0.f:-1.f);
         for(int32 Mode:{0,1,2,3}){
             Viewer->bReduced=Mode==1;
             Viewer->bStableView=Mode==2;
@@ -1479,11 +1483,28 @@ bool FArenaRailChargeTest::RunTest(const FString&)
             Gear->UpdatePresentation(Shooter,State,.335f);
             TestTrue(TEXT("Half charge at 335 ms"),FMath::IsNearlyEqual(Gear->RemoteCharge(),.5f,.0001f) &&
                 Drive.Emitter->K2_GetVectorParameterValue(TEXT("Signal")).Equals(Drive.Tune.Light*.86f,.001f));
+            if(Glacier) TestTrue(TEXT("Frost follows full shots only"),
+                Mode==0?(Frost()>.5f && Frost()<3.f):Frost()==0.f);
             TestEqual(TEXT("Only full motion moves the plate"),Drive.Part->GetRelativeLocation().X<0.,Mode==0);
             Gear->UpdatePresentation(Shooter,State,.31f);
             TestTrue(TEXT("Gauge still charging at 645 ms"),Gear->RemoteCharge()<1.f && (!Glacier || !Drive.Active));
             Gear->UpdatePresentation(Shooter,State,.026f);
+            if(Glacier) TestEqual(TEXT("Frost clears on recovery"),Frost(),0.f);
             TestTrue(TEXT("Fully recovered after 670 ms"),Gear->RemoteCharge()==1.f && !Drive.Active);
+        }
+        if(Glacier){
+            Viewer->EffectsPreset=1;
+            Viewer->bStableView=Viewer->bReduced=false;
+            Pool->PresentAction(Shooter->GetActorLocation(),2,0,true);
+            Gear->UpdatePresentation(Shooter,State,.10f);
+            TestTrue(TEXT("Glacier stroke in progress"),Drive.Active && Frost()>.5f);
+            Viewer->bReduced=true;
+            Gear->UpdatePresentation(Shooter,State,.10f);
+            TestTrue(TEXT("Reducing motion cancels frost and travel but preserves charge"),
+                !Drive.Active && Frost()==0.f && Drive.Part->GetRelativeLocation().IsNearlyZero() &&
+                Gear->RemoteCharge()>0.f && Gear->RemoteCharge()<1.f);
+            Gear->UpdatePresentation(Shooter,State,.5f);
+            Viewer->bReduced=false;
         }
     }
     // Rime fires again before a full 550 ms mechanical stroke. Verify the

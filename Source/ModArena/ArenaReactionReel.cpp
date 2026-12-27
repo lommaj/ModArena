@@ -7,6 +7,7 @@
 #include "GameFramework/HUD.h"
 #include "RawIndexBuffer.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "StaticMeshResources.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "ArenaCatalog.h"
 #include "ArenaReelTextures.h"
@@ -128,6 +129,8 @@ struct FReel
     FString SurfaceArena;
     bool RailSurface=false;
     bool RailCycle=false;
+    bool OwnerOptics=false;
+    int32 OwnerShot=INDEX_NONE;
     int32 SurfaceRound=INDEX_NONE;
     TWeakObjectPtr<APlayerController> FocusController;
     TWeakObjectPtr<AArenaRunner> FocusOwner;
@@ -553,6 +556,7 @@ struct FReel
         }
         ++Accepted;
         if(!Valid) ++Stray;
+        if(OwnerOptics && Valid) OwnerShot=CaptureFrame;
         UE_LOG(LogTemp,Display,TEXT("REEL shot f=%d key=%d slot=%d display=%d life=%u held=%d heavy=%d valid=%d"),
             CaptureFrame,FocusKey,Slot,Display,Gear?Gear->InventoryLife():0u,int32(Held),int32(Heavy),int32(Valid));
         if(Valid && Circuit){
@@ -746,6 +750,10 @@ struct FReel
         }
         RailCycle=FParse::Param(FCommandLine::Get(),TEXT("ReelRailCycle"));
         if(RailCycle && !RailSurface) return false;
+        OwnerOptics=FParse::Param(FCommandLine::Get(),TEXT("ReelOwnerOptics"));
+        if(OwnerOptics && (SurfaceArena.IsEmpty() || !Sustained || Circuit || FocusKey!=1 ||
+           RailSurface!=RailCycle || (RailSurface && World.GetGameState<AArenaState>()->Playlist!="INSTAFREEZE") ||
+           !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")))) return false;
         // A 2v2 freeze round can finish on the second volley. A cycle is one
         // uninterrupted draw, discharge and recovery in the same player's life.
         MaxFrames=RailCycle?100:FMath::Clamp(Seconds,5,240)*60;
@@ -1168,6 +1176,119 @@ struct FReel
 
     // The PNG is rendered after input and animation. Read the side camera
     // and the two world poses on that same tick, including frame 299.
+    // Sample the live camera after recoil and the final actor update. The
+    // reticle distance is a vertex measurement, not a framebuffer mask.
+    bool SampleOptics(AArenaState& State,AArenaRunner& Hero,APlayerController& PC,
+                      const UStaticMeshComponent& Body,const UStaticMeshComponent& Slide) const
+    {
+        const auto* Root=Body.GetAttachParent();
+        if(!Root || Root!=Slide.GetAttachParent() || !Body.DoesSocketExist(TEXT("Muzzle")) ||
+           !PC.PlayerCameraManager || !Body.bOnlyOwnerSee || Body.bOwnerNoSee ||
+           Body.FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+           Body.IsCollisionEnabled() || Slide.IsCollisionEnabled() ||
+           !Slide.GetRelativeScale3D().Equals(FVector::OneVector,.001) ||
+           !Slide.GetRelativeRotation().IsNearlyZero(.001)) return false;
+        const FString Id=RailCycle?TEXT("Glacier158"):TEXT("Pulse158");
+        FString Shell,Moving;
+        if(!ArenaReelTextures::Resident(Body,Id,&Shell) || !ArenaReelTextures::Resident(Slide,Id,&Moving)) return false;
+        double Frost=0.;
+        if(RailCycle){
+            const int32 Slot=Body.GetMaterialIndex(TEXT("Chassis_Glacier158"));
+            auto* Glass=Slot==INDEX_NONE?nullptr:Cast<UMaterialInstanceDynamic>(Body.GetMaterial(Slot));
+            if(!Glass) return false;
+            Frost=Glass->K2_GetScalarParameterValue(TEXT("EmissiveScale"));
+        }
+        const auto& View=PC.PlayerCameraManager->GetCameraCacheView();
+        if(View.FOV<=0. || View.FOV>=180.) return false;
+        const double Focal=.5*Width/FMath::Tan(FMath::DegreesToRadians(.5*View.FOV));
+        auto Local=[&](const FVector& P){return View.Rotation.UnrotateVector(P-View.Location);};
+        auto Project=[&](const FVector& P){
+            const FVector V=Local(P);
+            return FVector2D(V.Y,-V.Z)*(Focal/FMath::Max(1.,V.X));
+        };
+        const FVector Tip=View.TransformWorldToFirstPerson(Body.GetSocketLocation(TEXT("Muzzle")),false);
+        const FVector2D Point=Project(Tip);
+        double Edge=1.e6;
+        for(const auto* Part:{&Body,&Slide}){
+            const auto* Data=Part->GetStaticMesh()->GetRenderData();
+            if(!Data || Data->LODResources.IsEmpty()) return false;
+            const auto& VB=Data->LODResources[0].VertexBuffers.PositionVertexBuffer;
+            if(!VB.GetVertexData() || !VB.GetNumVertices()) return false;
+            const auto& Pose=Part->GetComponentTransform();
+            for(uint32 I=0;I<VB.GetNumVertices();++I){
+                const auto At=View.TransformWorldToFirstPerson(Pose.TransformPosition(FVector(VB.VertexPosition(I))),false);
+                if(Local(At).X>10.) Edge=FMath::Min(Edge,Project(At).Size());
+            }
+        }
+        // Only the core has triangles. The sibling ring on a mounted
+        // collector is empty. Check actual registered flash geometry.
+        int32 Cores=0;
+        double Span=0.,Gap=0.,Pixels=0.;
+        for(USceneComponent* Child:Root->GetAttachChildren()){
+            auto* Core=Cast<UProceduralMeshComponent>(Child);
+            if(!Core || !Core->GetNumSections()) continue;
+            auto* Sect=Core->GetProcMeshSection(0);
+            if(!Core->IsRegistered() || !Core->IsVisible() || Core->bHiddenInGame || Core->IsCollisionEnabled() ||
+               !Core->bOnlyOwnerSee || Core->bOwnerNoSee || Core->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
+               !Sect || !Sect->bSectionVisible || Sect->ProcIndexBuffer.IsEmpty() ||
+               Sect->ProcVertexBuffer.Num()!=(RailCycle?64:12)) return false;
+            ++Cores;
+            const FVector Center=View.TransformWorldToFirstPerson(Core->GetComponentLocation(),false);
+            Gap=FVector::Distance(Tip,Center);
+            Pixels=(Point-Project(Center)).Size();
+            if(Core->GetRelativeScale3D().IsNearlyZero()) continue;
+            FBox2D Bounds(ForceInit);
+            for(const auto& V:Sect->ProcVertexBuffer){
+                const auto At=View.TransformWorldToFirstPerson(Core->GetComponentTransform().TransformPosition(V.Position),false);
+                const auto Pixel=Project(At);
+                Bounds+=Pixel;
+                Edge=FMath::Min(Edge,Pixel.Size());
+            }
+            Span=Bounds.GetSize().GetMax();
+        }
+        if(Cores!=1 || Edge==1.e6) return false;
+        UE_LOG(LogTemp,Display,TEXT("REEL bore f=%d engine=%llu life=%u held=%d alt=%d shell=%s slide=%s frost=%.5f recoil=%.5f impulse=%.5f tip=%.5f,%.5f,%.5f depth=%.4f x=%.3f y=%.3f clear=%.3f flash=%.3f gapCm=%.4f gapPx=%.4f"),
+            CaptureFrame,uint64(GFrameCounter),ArmedLife,int32(PC.IsInputKeyDown(EKeys::LeftMouseButton)),
+            int32(PC.IsInputKeyDown(EKeys::RightMouseButton)),*Shell,*Moving,Frost,Hero.RecoilPitch,Hero.RecoilPitchVel,
+            Tip.X,Tip.Y,Tip.Z,Local(Tip).X,Point.X,Point.Y,Edge,Span,Gap,Pixels);
+        if(OwnerShot<0 || CaptureFrame-OwnerShot>1) return true;
+        if(RailCycle){
+            for(auto* Ribbon:TInlineComponentArray<UProceduralMeshComponent*>(&State)){
+                if(!Ribbon->IsRegistered() || !Ribbon->IsVisible() || Ribbon->bHiddenInGame ||
+                   Ribbon->IsCollisionEnabled() || Ribbon->GetNumSections()!=3) continue;
+                const auto* Line=Ribbon->GetProcMeshSection(0);
+                if(!Line || !Line->bSectionVisible || Line->ProcVertexBuffer.Num()!=12 ||
+                   Line->ProcIndexBuffer.IsEmpty()) continue;
+                auto RingCenter=[&](int32 Base){
+                    FVector Sum=FVector::ZeroVector;
+                    for(int32 J=0;J<6;++J) Sum+=Line->ProcVertexBuffer[Base+J].Position;
+                    return Ribbon->GetComponentTransform().TransformPosition(Sum/6.);
+                };
+                const FVector Start=RingCenter(0),End=RingCenter(6);
+                UE_LOG(LogTemp,Display,TEXT("REEL rail f=%d engine=%llu id=%u gapCm=%.5f gapPx=%.5f end=%.5f,%.5f,%.5f"),
+                    CaptureFrame,uint64(GFrameCounter),Ribbon->GetUniqueID(),FVector::Dist(Tip,Start),
+                    (Point-Project(Start)).Size(),End.X,End.Y,End.Z);
+            }
+        }else{
+            // This is a moving, intentionally downrange glint. Compare the
+            // registered mesh with the independently logged hit and path.
+            for(const auto* Part:TInlineComponentArray<UStaticMeshComponent*>(&State)){
+                if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame || Part->IsCollisionEnabled() ||
+                   Part->GetStaticMesh()!=State.Block.Get()) continue;
+                const auto Size=Part->GetComponentScale()*100.;
+                if(Size.X<=0. || Size.X>9.01 || FMath::Abs(Size.Z-.44*Size.Y)>.0001) continue;
+                auto* Paint=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+                if(!Paint || !Paint->K2_GetVectorParameterValue(TEXT("Tint")).Equals(FLinearColor(1.f,.74f,.28f),.001f)) continue;
+                const FVector At=Part->GetComponentLocation(),Axis=Part->GetForwardVector();
+                const FVector From=At-Axis*((At-Tip)|Axis);
+                UE_LOG(LogTemp,Display,TEXT("REEL glint f=%d engine=%llu id=%u gapCm=%.5f gapPx=%.5f at=%.5f,%.5f,%.5f axis=%.8f,%.8f,%.8f length=%.5f"),
+                    CaptureFrame,uint64(GFrameCounter),Part->GetUniqueID(),FVector::Dist(Tip,From),(Point-Project(From)).Size(),
+                    At.X,At.Y,At.Z,Axis.X,Axis.Y,Axis.Z,Size.X);
+            }
+        }
+        return true;
+    }
+
     void SurfacePost(UWorld* World,ELevelTick,float)
     {
         // Observe the live owner's components after input. Do not change residency,
@@ -1222,6 +1343,7 @@ struct FReel
                    FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action")){
                 ++Actions;
                 Stroke=Stock->GetRelativeLocation();
+                if(OwnerOptics) Drum=Stock;
                 if(Vortex || VaultSurface() || WispSurface()){
                     Drum=Stock;
                     const auto& Pose=Stock->GetRelativeTransform();
@@ -1331,6 +1453,11 @@ struct FReel
             if(ShellSize<4096 || RotorSize<4096) ++Low;
             if(!ArenaVortexGripProof::Measure(*Hero,*Body,*Drum,CaptureFrame))
                 return Stop(TEXT("Vortex grip or assembly verification failed"));
+        }
+        if(OwnerOptics && (CaptureFrame>0 || Body)){
+            if(!Body || !Drum || Collectors!=1 || Actions!=1 ||
+               Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector ||
+               !SampleOptics(*State,*Hero,*PC,*Body,*Drum)) return Stop(TEXT("invalid owner optics assembly"));
         }
         if(FocusKey==1){
             UE_LOG(LogTemp,Display,TEXT("REEL optic f=%d mode=%s life=%u round=%d arms=%d actions=%d stroke=%.4f,%.4f,%.4f signal=%.4f,%.4f,%.4f backing=%.4f"),
@@ -1614,6 +1741,9 @@ struct FReel
         if(AltHold && Frame>=30 && !Selected) return Stop(TEXT("alternate focus lost"));
         // The charge proof owns both button edges and checks its display through frame 299.
         const bool SurfaceWindow=RailCycle?(Frame>=58 && Frame<60):SurfaceArena.IsEmpty() || VaultSurface() || WispSurface() || (Frame>=60 && Frame<200);
+        // Isolate the starter's sustained input from interruptions caused by
+        // the camera director losing a target or following an elimination.
+        if(OwnerOptics && !RailCycle) Fire=true;
         const bool Tap=SurfaceWindow && Selected && (AltHold?AltInput(*Hero,*FocusGear,*PC):
             Beacon()?DiscInput(*Hero,*State,*PC):Fire && (Sustained || (Frame%8)<4));
         if(Tap!=Held){
@@ -1702,6 +1832,11 @@ TFunction<void()> VaultContact(AArenaMode& Mode,ACharacter* Source,uint32 Life,u
 
 void ObserveKnifePulse(const ACharacter* Source)
 {
+    // PresentPulse invokes this immediately before the authoritative
+    // PULSE_SEND and the local draw. Exclude bot shots in the same tick.
+    if(ActiveReel && ActiveReel->OwnerOptics && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
+       Source==ActiveReel->FocusOwner.Get())
+        UE_LOG(LogTemp,Display,TEXT("REEL ownerRay f=%d engine=%llu"),ActiveReel->CaptureFrame,uint64(GFrameCounter));
     if(ActiveReel && ActiveReel->Knife && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
        Source==ActiveReel->FocusOwner.Get()) ++ActiveReel->KnifeTraces;
 }
@@ -1778,7 +1913,8 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
     if(FParse::Param(Args,TEXT("ReelKnife")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
-    else if(FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold")))
+    else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) ||
+            (FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold"))))
         Reel.KnifeTick=FWorldDelegates::OnWorldTickEnd.AddRaw(&Reel,&FReel::SurfacePost);
     else if(FCString::Strifind(Args,TEXT("-ReelSurface=")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::SurfacePost);

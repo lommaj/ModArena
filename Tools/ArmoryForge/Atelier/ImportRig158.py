@@ -567,7 +567,10 @@ maps = dict(BaseColor=texture('BaseColor', tc.TC_DEFAULT, True),
             ORM=texture('ORM', tc.TC_MASKS, False),
             Normal=texture('Normal', tc.TC_NORMALMAP, False),
             Emissive=texture('Emissive', tc.TC_DEFAULT, True))
-hero = instance(f'MI_AF_Hero_{rig_id}', rig_parent('HeroPBR'), maps, dict(EmissiveScale=3.0), {})
+# Glacier's extra ice branches are a discharge cue. Pickups, dropped
+# weapons and a resting collector must keep only the baked frost fringe.
+hero = instance(f'MI_AF_Hero_{rig_id}', rig_parent('HeroPBR'), maps,
+                dict(EmissiveScale=0.0 if rig_id == 'Glacier158' else 3.0), {})
 rgb = rig['ion']
 sectors = {'Vault158': 5, 'Wisp158': 6, 'Bastion158': 12, 'Kite158': 10, 'Weaver158': 8, 'Surge158': 3}.get(rig_id, 0)
 meter = sectors > 0 or rig_id == 'Pulse158'

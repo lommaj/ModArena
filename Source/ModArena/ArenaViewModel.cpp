@@ -401,7 +401,9 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         case EForm::Pulse:
             Out.Support={26.,-1.8,-3.4};
             Out.Tilt={-2.,-9.5,9.};
-            Out.Offset={4.75,7.3,-3.2};
+            // The stock and firing wrist otherwise clip the right edge
+            // in narrow sprint turns. Keep the 16:9 pose unchanged.
+            Out.Offset={4.75,.7+6.6*Wide,-3.2};
             break;
         case EForm::Tide:    Out.Support={24.,-2.0,-2.6}; break;
         case EForm::Nova:    Out.Support={20.,-3.0,-5.4}; break;
@@ -2232,12 +2234,15 @@ struct FArenaViewModel
         }
     }
 
-    // The Vortex shell and drum share one 4K atlas. Notify the texture
-    // streamer once on a cold switch, instead of waiting a full update
-    // cycle for the viewmodel's existing bForceMipStreaming flag. Only
-    // touch the equipped camera asset. Never wait for texture IO here.
-    void RequestVortexDetail() const
+    // Body and action share one atlas on these collectors. Give the
+    // streamer a head start on cold equip without blocking on texture IO.
+    void RequestCollectorDetail() const
     {
+        using ArenaCatalog::EForm;
+        const TCHAR* Name=Form==EForm::Vortex?TEXT("Vortex158"):
+            Form==EForm::Pulse?TEXT("Pulse158"):Form==EForm::Beam?TEXT("Glacier158"):nullptr;
+        if(!Name) return;
+        const FString Prefix=FString::Printf(TEXT("/Game/Pickups/Armory/Atelier/%s/T_%s_"),Name,Name);
         if(!FApp::CanEverRender() || !IStreamingManager::Get().IsStreamingEnabled() ||
            !IStreamingManager::Get().IsTextureStreamingEnabled()) return;
         const double StartTime=FPlatformTime::Seconds();
@@ -2252,13 +2257,13 @@ struct FArenaViewModel
         for(auto* Tex:Used){
             auto* Map=Cast<UTexture2D>(Tex);
             if(!Map || !Map->IsStreamable() || !Map->RenderResourceSupportsStreaming() ||
-               !Map->GetOutermost()->GetName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/Vortex158/T_Vortex158_")) ||
+               !Map->GetOutermost()->GetName().StartsWith(Prefix) ||
                Map->IsFullyStreamedIn()) continue;
             if(!Map->ShouldMipLevelsBeForcedResident()) Map->SetForceMipLevelsToBeResident(.5f);
             IStreamingManager::Get().GetRenderAssetStreamingManager().UpdateIndividualRenderAsset(Map);
             ++Requests;
         }
-        UE_LOG(LogTemp,Display,TEXT("VORTEX_DETAIL textures=%d updateMs=%.3f"),Requests,(FPlatformTime::Seconds()-StartTime)*1000.);
+        UE_LOG(LogTemp,Display,TEXT("COLLECTOR_DETAIL item=%s textures=%d updateMs=%.3f"),Name,Requests,(FPlatformTime::Seconds()-StartTime)*1000.);
     }
 
     bool EquipCollector(const ArenaCatalog::FRow& Entry)
@@ -2287,7 +2292,7 @@ struct FArenaViewModel
         }
         ArenaView::FMechanism::Mount(Body.Get(),Collector.Get(),true,false);
         Mechanism.Bind(Body.Get(),Form);
-        if(Trim.IsValid() && Form==ArenaCatalog::EForm::Vortex) RequestVortexDetail();
+        if(Trim.IsValid()) RequestCollectorDetail();
         PreviousFlash=0;
         ArenaView::PrepareMagazine(Body.Get(),Collector.Get(),Form,true);
         const uint64 Bit=uint64(1)<<uint32(Form);
@@ -2527,6 +2532,14 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         if(ViewModel){
             ViewModel->HidePrime();
             ViewModel->PrimeLower=0.;
+            // The mounted camera rig survives menus. Don't resume a frozen
+            // discharge on reveal, but let the charge indicator catch up.
+            if(ViewModel->Mechanism.GlacierWindow.IsValid()){
+                // F7 hides the model without disabling fire. Consume the
+                // flash edge here so a decaying shot cannot replay on reveal.
+                ViewModel->PreviousFlash=Flash;
+                ViewModel->Mechanism.Advance(Dt,0.,false);
+            }
         }
         if(ViewModel) ViewModel->HidePair();
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
@@ -4554,6 +4567,67 @@ bool FArenaTranslocatorCueTest::RunTest(const FString&)
     TestTrue(TEXT("Retirement restores both discs without a cue"),Cradle(Watched->Mechanism,true) &&
         Cradle(Gear->HeldAction,true));
     return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaGlacierRevealTest,"ModArena.Gear.GlacierReveal",
+    EAutomationTestFlags::ClientContext|EAutomationTestFlags::EngineFilter)
+bool FArenaGlacierRevealTest::RunTest(const FString&)
+{
+    auto* World=UWorld::CreateWorld(EWorldType::Game,false);
+    if(!TestNotNull(TEXT("Glacier world"),World)) return false;
+    ON_SCOPE_EXIT { World->DestroyWorld(false); };
+    World->InitializeActorsForPlay(FURL());
+    auto* State=World->SpawnActor<AArenaState>();
+    auto* PC=World->SpawnActor<APlayerController>();
+    auto* Viewer=World->SpawnActor<AArenaRunner>();
+    auto* Local=World->SpawnActor<AArenaPlayer>();
+    if(!TestTrue(TEXT("Glacier camera"),PC && Viewer && Local && State && State->Alloy)) return false;
+    World->SetGameState(State);
+    State->bFromLobby=State->Ready=true;
+    State->Playlist=TEXT("INSTAFREEZE");
+    PC->SetAsLocalPlayerController();
+    PC->Possess(Viewer);
+    PC->SetViewTarget(Viewer);
+    Local->SetPlayerId(1);
+    Viewer->SetPlayerState(Local);
+    Viewer->Health=100;
+    Viewer->bReduced=Viewer->bStableView=false;
+    Viewer->EffectsPreset=1;
+    Viewer->UpdateViewModel(State,.01f);
+    auto* Model=Viewer->ViewModel.Get();
+    if(!TestTrue(TEXT("Mounted Glacier"),Model && Model->Mechanism.GlacierWindow.IsValid() &&
+        Model->Mechanism.Part.IsValid())) return false;
+    auto& Drive=Model->Mechanism;
+    auto Frost=[&Drive](){ return Drive.GlacierWindow->K2_GetScalarParameterValue(TEXT("EmissiveScale")); };
+    Model->CycleFrame=MAX_uint64;
+    Viewer->Flash=.085f;
+    Viewer->UpdateViewModel(State,.1f);
+    TestTrue(TEXT("Discharge before menu"),Drive.Active && Frost()>.5f);
+    Viewer->bMenu=true;
+    Viewer->Flash=0.f;
+    Viewer->UpdateViewModel(State,.05f);
+    TestTrue(TEXT("Hide immediately clears frost"),!Drive.Active && Frost()==0.f && Drive.Charge<1.f);
+    Viewer->UpdateViewModel(State,.6f);
+    Viewer->bMenu=false;
+    Viewer->UpdateViewModel(State,.01f);
+    TestTrue(TEXT("Reveal after recovery has no stale Glacier stroke"),Drive.Charge==1.f &&
+        !Drive.Active && Frost()==0.f && Drive.Part->GetRelativeLocation().IsNearlyZero());
+    Model->CycleFrame=MAX_uint64;
+    Viewer->bCleanView=true;
+    Viewer->Flash=.085f;
+    Viewer->UpdateViewModel(State,.016f);
+    Viewer->bCleanView=false;
+    Viewer->Flash=.069f;
+    Viewer->UpdateViewModel(State,.016f);
+    TestTrue(TEXT("A hidden shot cannot replay on reveal"),!Drive.Active && Frost()==0.f);
+    Viewer->bCleanView=true;
+    Viewer->Flash=0.f;
+    Viewer->UpdateViewModel(State,.7f);
+    Viewer->bCleanView=false;
+    Viewer->Flash=.085f;
+    Viewer->UpdateViewModel(State,.016f);
+    TestTrue(TEXT("A fresh shot on reveal still discharges"),Drive.Active && Frost()>.5f);
+    return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FArenaFluxCueTest,"ModArena.Gear.FluxCue",
