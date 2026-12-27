@@ -37,7 +37,10 @@ namespace ArenaClearance
 constexpr int32 CircuitStart=ArenaCatalog::Size+2;
 constexpr int32 AnchorSlot=CircuitStart+ArenaCatalog::CircuitSize;
 constexpr int32 SwiftSlot=AnchorSlot+1;
-constexpr int32 ModelCount=SwiftSlot+1;
+constexpr int32 WrenchSlot=SwiftSlot+1;
+constexpr int32 InjectorSlot=WrenchSlot+1;
+constexpr int32 RailPistolSlot=InjectorSlot+1;
+constexpr int32 ModelCount=RailPistolSlot+1;
 static_assert(ModelCount<31);
 
 // Each eye is 36 cm from a real blocking surface (34 cm capsule radius).
@@ -65,7 +68,7 @@ struct FReadback
     int32 Regions=0;
     double Gap=DBL_MAX,Near=DBL_MAX,Right=DBL_MAX,Shift=0;
     int32 Coverage=0,Core=0,Charge=0,Reticle=0,Spread=0,Moved=0;
-    bool BadSize=false;
+    bool BadSize=false,JawLamp=false;
 
     void MarkLight(const FVector2D& A,const FVector2D& B,const FVector2D& C,int32 Region)
     {
@@ -157,7 +160,7 @@ struct FReadback
             UE_LOG(LogTemp,Display,TEXT("GEAR_CLEAR bank changes upper=%d lower=%d"),Changed[0],Changed[1]);
             return false;
         }
-        return Coverage>=3000 && Core>=480 && (Cells || Charge>=100) && Spread>=35 && Reticle<=25 &&
+        return Coverage>=3000 && Core>=480 && (Cells || Charge>=(JawLamp?32:100)) && Spread>=35 && Reticle<=25 &&
             (!Motion || (Shift>=.5 && Moved>=300 && Right>=1.));
     }
 };
@@ -239,6 +242,9 @@ class FRun final : public IAutomationLatentCommand
     uint8 Slot() const {return Slots.IsEmpty()?0:Slots[Case/CasesPerSlot()];}
     const ArenaCatalog::FRow& Model() const {
         if(Slot()<ArenaCatalog::Size) return ArenaCatalog::Base[Slot()];
+        if(Slot()==WrenchSlot) return ArenaCatalog::RelaySidearms()[1];
+        if(Slot()==InjectorSlot) return ArenaCatalog::RelaySidearms()[2];
+        if(Slot()==RailPistolSlot) return ArenaCatalog::Rows(TEXT("relay"))[Relay::Engineer];
         if(Slot()==SwiftSlot) return ArenaCatalog::Rows(TEXT("relay"))[Relay::Courier];
         if(Slot()==AnchorSlot) return ArenaCatalog::Rows(TEXT("relay"))[Relay::Anchor];
         if(Slot()>=CircuitStart) return ArenaCatalog::Circuit[Slot()-CircuitStart];
@@ -351,14 +357,15 @@ class FRun final : public IAutomationLatentCommand
         if(Motion && !View.Rotation.Equals(FRotator(0,Site().Yaw,0),.01)) return TEXT("aim changed");
         const auto& Entry=Model();
         using ArenaCatalog::EForm;
+        const bool Service=Slot()==WrenchSlot || Slot()==InjectorSlot || Slot()==RailPistolSlot;
         const bool Banks=Entry.Form==EForm::Chorus;
-        const bool CheckMeter=Shot()==FReadback::Ready && (Entry.Form==EForm::Pulse || Banks ||
+        const bool CheckMeter=Shot()==FReadback::Ready && (Service || Entry.Form==EForm::Pulse || Banks ||
             Entry.Form==EForm::Vault || Entry.Form==EForm::Wisp || Entry.Form==EForm::Minigun ||
             Entry.Form==EForm::Duet || Entry.Form==EForm::Translocator || Entry.Form==EForm::ImpactHammer ||
             Entry.Form==EForm::Anchor || Entry.Form==EForm::Courier);
         if((CheckEdges || CheckMeter) && !Edge.Open(PC)) return TEXT("viewport projection");
         const bool Sleeve=Entry.Form==ArenaCatalog::EForm::Sleeve;
-        const bool TwoHands=!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&
+        const bool TwoHands=!Sleeve && Slot()!=WrenchSlot && Slot()!=RailPistolSlot && Entry.Form!=ArenaCatalog::EForm::Flux &&
             Entry.Form!=ArenaCatalog::EForm::Translocator && Entry.Form!=ArenaCatalog::EForm::Duet;
         int32 Shells=0,Actions=0,Arms=0,Surfaces=0,Fill=0,Parts=0,Gloves=0,Supports=0;
         auto Vertex=[&](const FTransform& Transform,const FVector& V){
@@ -471,11 +478,13 @@ class FRun final : public IAutomationLatentCommand
                         if(Banks && (Lower==INDEX_NONE || Lower==Ion)) return TEXT("missing separate Chorus bank");
                         const bool Duet=Entry.Form==EForm::Duet;
                         const bool Swift=Entry.Form==EForm::Courier;
-                        Pixels.Regions=Swift?6:Duet?3:Entry.Form==EForm::Minigun?2:0;
+                        Pixels.JawLamp=Slot()==WrenchSlot;
+                        Pixels.Regions=Swift?6:Service?1:Duet?3:Entry.Form==EForm::Minigun?2:0;
                         if(Pixels.Regions) Pixels.Lit.SetNumZeroed(Pixels.W*Pixels.H);
                         FBox2D Focus(ForceInit);
                         FVector2D Face[3];
                         FVector CellFace[3];
+                        bool TraceTriangle=false;
                         // The field lens separates the red channel by roughly a pixel
                         // here. Invert UE 5.9's radial red sample in PostProcessTonemap
                         // for the amber test only. All geometry remains unshifted.
@@ -498,11 +507,25 @@ class FRun final : public IAutomationLatentCommand
                                 const uint32 J=Indices[Section.FirstIndex+I];
                                 if(J>=Positions.GetNumVertices()) return TEXT("bad meter index");
                                 const FVector V(Positions.VertexPosition(J));
+                                // Only the rear treatment trace changes. Exclude reservoir and bezel lights.
+                                if(Slot()==InjectorSlot){
+                                    const bool Trace=V.X<=-8.8 && V.Z>=1.;
+                                    if(I%3==0) TraceTriangle=Trace;
+                                    else if(Trace!=TraceTriangle) return TEXT("mixed Injector trace triangle");
+                                    if(!TraceTriangle) continue;
+                                }
                                 const auto World=View.TransformWorldToFirstPerson(Transform.TransformPosition(V),false);
                                 FVector2D Pixel;
                                 if(!FSceneView::ProjectWorldToScreen(World,Edge.Screen,Edge.Projection,Pixel) ||
                                    Pixel.ContainsNaN() || Pixel.X<0. || Pixel.X>=Edge.Screen.Width() ||
                                    Pixel.Y<0. || Pixel.Y>=Edge.Screen.Height()) return TEXT("meter outside viewport");
+                                if(Service){
+                                    Pixels.MeterBounds+=Pixel;
+                                    Focus+=Pixel;
+                                    Face[I%3]=Pixel;
+                                    if(I%3==2) Pixels.MarkLight(Face[0],Face[1],Face[2],0);
+                                    continue;
+                                }
                                 if(Swift){
                                     // Exclude the far side and the dot above the row.
                                     if(V.Y>0. || V.Z>1.25) continue;
@@ -595,7 +618,7 @@ class FRun final : public IAutomationLatentCommand
                     Vertex(Transform,FVector(Point));
                 }
                 if(CheckEdges){
-                    if(Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam || Entry.Form==EForm::Anchor ||
+                    if(Service || Entry.Form==EForm::Pulse || Entry.Form==EForm::Beam || Entry.Form==EForm::Anchor ||
                        Entry.Form==EForm::Courier || (Entry.Form==EForm::Minigun && Support)){
                         // These cuffs must exit through the bottom. Measure the
                         // actual skinned end ring, including wrist stretch.
@@ -634,10 +657,13 @@ class FRun final : public IAutomationLatentCommand
         }
         if(Parts!=5+Actions+Supports+Arms || Gloves!=1 || Supports>1 || (TwoHands && Supports!=1) ||
            Arms!=int32(Sleeve) || Shells!=1 || Actions!=ArenaActionCount(Entry.Collector) ||
-           Surfaces!=int32(!Sleeve && Entry.Form!=ArenaCatalog::EForm::Flux &&
+           Surfaces!=int32(!Sleeve && Slot()!=WrenchSlot && Slot()!=InjectorSlot && Entry.Form!=ArenaCatalog::EForm::Flux &&
                Entry.Form!=ArenaCatalog::EForm::ImpactHammer && Entry.Form!=ArenaCatalog::EForm::Translocator) ||
            Fill!=1) return TEXT("incomplete model");
-        if(Pixels.Near<=0 || Pixels.Gap<=0) return TEXT("plane intersection");
+        if(Pixels.Near<=0 || Pixels.Gap<=0){
+            UE_LOG(LogTemp,Display,TEXT("GEAR_CLIP item=%s near=%.3f wall=%.3f"),Entry.Label,Pixels.Near,Pixels.Gap);
+            return TEXT("plane intersection");
+        }
         return nullptr;
     }
 
@@ -723,7 +749,7 @@ public:
         }
         // When the lighting profile flips, let the new shadow and exposure
         // history settle before measuring a panel only a few pixels across.
-        const bool SmallPanel=Slot()==SwiftSlot;
+        const bool SmallPanel=Slot()>=SwiftSlot;
         const int32 Settle=SmallPanel?(Phase==0?48:16):(Phase==0?16:8);
         if(++Wait<Settle) return false;
         if(const auto* Reason=Check(*P,*PC,*S)) return Fail(Reason);

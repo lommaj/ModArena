@@ -24,6 +24,8 @@ param(
     [double]$Exposure=1.6,
     # Modern Strike, fixed five-second exercise via keyboard and mouse.
     [switch]$Knife,
+    # Matched five-second Relay exercises, one actual class tool or pistol per take.
+    [ValidateSet('Wrench','Injector','RailPistol')][string]$Service,
     [ValidateSet('Spillway','PumpHouse','Sunlock','Cableworks')][string]$SurfaceArena,
     # 100 frames at 60 Hz. Single uninterrupted discharge and recharge before a round reset.
     [switch]$RailCycle
@@ -47,16 +49,22 @@ $discSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 12 -
 $relaySurface=$SurfaceArena -in 'Sunlock','Cableworks' -and $Modes[0] -eq 'Relay' -and !$Sustain -and !$AlternateHold
 $anchorSurface=$relaySurface -and $WeaponKey -eq 4
 $swiftSurface=$relaySurface -and $WeaponKey -eq 1
+if($Service){
+    if(!$relaySurface -or $WeaponKey -or $RailCycle -or $Knife -or $Modes.Count -ne 1 -or $Seconds -ne 5){
+        throw 'Service requires -Modes Relay -Seconds 5 -SurfaceArena Sunlock or Cableworks without other weapon options'
+    }
+    $Service=@{Wrench='Wrench';Injector='Injector';RailPistol='RailPistol'}[$Service]
+}
 if($RailCycle){
     if(!$railSurface -or $PSBoundParameters.ContainsKey('Seconds')){throw 'RailCycle uses a fixed duration with an Instagib or InstaFreeze surface take. Omit Seconds.'}
     $Seconds=5
 }
 if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
-    if($anchorSurface -or $swiftSurface){
+    if($anchorSurface -or $swiftSurface -or $Service){
         if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife){throw 'Swift and Anchor require one five-second Relay capture'}
         $SurfaceArena=if($SurfaceArena -eq 'Sunlock'){'Sunlock'}else{'Cableworks'}
-    }elseif($SurfaceArena -in 'Sunlock','Cableworks'){throw 'Use Relay key 1 or 4 without other switches on Sunlock and Cableworks'}
+    }elseif($SurfaceArena -in 'Sunlock','Cableworks'){throw 'Use Relay key 1 or 4, or Service, on Sunlock and Cableworks'}
     elseif($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
        (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$discSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
         throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11. Circuit 12 uses neither switch.'
@@ -2455,9 +2463,298 @@ function Measure-FluxSurface([string[]]$Lines,[int]$Life){
     " actor=$actor turns=$turns contacts=$($contacts.Count) ownerSweeps=$paths maxAngleError=$peakError gripSamples=270 dumps=5 minRotorCm=$minRotor minGuardCm=$minGuard maxHandleCm=$maxHandle"
 }
 
-function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false,[switch]$Live){
+# The rendered accessory must be the same live pose as the one in the contact
+# log. The five dumps include rest, onset, both working strokes and recovery.
+function Assert-ServicePoses([string]$Log,[long]$Clock,[double]$Fov,[hashtable]$Tips,[hashtable]$Counts,[hashtable]$Spec){
+    $folder=Split-Path -Parent $Log
+    if(@(Get-ChildItem -LiteralPath $folder -Filter 'OwnerGrip-*.json' -File).Count -ne 5){throw 'Expected five service poses'}
+    $focal=640./[math]::Tan([math]::PI*$Fov/360.)
+    foreach($f in 35,60,67,151,299){
+        $path=Join-Path $folder ('OwnerGrip-{0:D3}.json' -f $f)
+        $s=Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $pose=$Tips[$f]
+        if($s.frame -ne $f -or $s.engine -ne $Clock+$f -or $s.mesh -cne $Spec.mesh -or $s.units -cne 'UE collector cm' -or
+           $s.body.f.Count -ne $Spec.body -or $s.rotor.f.Count -ne $Spec.rotor -or
+           $s.body.v.Count -ne $Spec.vertices -or $s.rotor.v.Count -ne $Spec.moving -or
+           $s.camera.Count -ne 4 -or $s.fov -ne $Fov -or $s.muzzle.Count -ne 3 -or
+           (!$Counts.left -and $s.PSObject.Properties['left'])){throw "Invalid service geometry in $path"}
+        foreach($side in $Counts.Keys){Assert-RosterHand $s.$side $side $Counts[$side] $path}
+        foreach($p in $s.camera){
+            if($p.Count -ne 3){throw "Missing camera basis in $path"}
+            foreach($v in $p){if($v -isnot [ValueType] -or !([math]::Abs([double]$v) -lt 1000)){throw "Bad camera in $path"}}
+        }
+        $pt=[double[]]$s.camera[0].Clone()
+        foreach($i in 0..2){
+            if($s.muzzle[$i] -isnot [ValueType] -or [math]::Abs($s.muzzle[$i]-$Spec.tip[$i]) -gt .001){throw "Wrong service socket in $path"}
+            foreach($j in 0..2){$pt[$j]+=$s.muzzle[$i]*($s.camera[$i+1][$j]-$s.camera[0][$j])}
+        }
+        if($pt[0] -le 10 -or [math]::Abs($pt[0]-$pose.depth) -gt .01 -or
+           [math]::Abs($pt[1]*$focal/$pt[0]-$pose.xy[0]) -gt .01 -or
+           [math]::Abs(-$pt[2]*$focal/$pt[0]-$pose.xy[1]) -gt .01){throw "Incorrect projected service socket in $path"}
+        # Authored rest envelope in collector centimetres. The jaw descends,
+        # while the plunger and slide both travel towards the owner.
+        $lo=1e5; $hi=-1e5
+        foreach($v in $s.rotor.v){
+            if($v.Count -ne 3){throw "Missing action coordinates in $path"}
+            $a=[double]$v[$Spec.axis]
+            if($a -lt $lo){$lo=$a}
+            if($a -gt $hi){$hi=$a}
+        }
+        if([math]::Abs($lo+$pose.motion-$Spec.lo) -gt .003 -or [math]::Abs($hi+$pose.motion-$Spec.hi) -gt .003){
+            throw "Incorrect service stroke or mount in $path"
+        }
+    }
+}
+
+function Measure-ServiceSurface([string]$Log,[int]$Life,[hashtable]$Eyes,[double]$Fov,[string]$Arena,[string]$Item,[switch]$Live){
+    $spec=switch -CaseSensitive ($Item){
+        Wrench     {@{key=9; slot=10; body=21428; rotor=2512; vertices=19373; moving=2228; tip=@(32.,0.,0.);  axis=2; lo=-9.01685; hi=-3.9475; stroke=1.7; period=.37}}
+        Injector   {@{key=3; slot=13; body=31480; rotor=3072; vertices=26789; moving=2193; tip=@(43.,0.,1.15);axis=0; lo=6.589; hi=10.227; stroke=3.3; period=.21}}
+        RailPistol {@{key=9; slot=8; body=29544; rotor=4800; vertices=25204; moving=3840; tip=@(27.,0.,1.2);  axis=0; lo=14.116; hi=17.712; stroke=2.4; period=.235}}
+        default    {throw 'Unknown service item'}
+    }
+    $spec.mesh="SM_$($Item)158"
+    $rail=$Item -eq 'RailPistol'
+    $medic=$Item -eq 'Injector'
+    $label=$Item.ToUpperInvariant()
+    $lines=Get-Content -LiteralPath $Log
+    $views=@($lines -cmatch 'REEL service ')
+    $grips=@($lines -cmatch 'OWNER_GRIP ')
+    $summary=@($lines -cmatch '_GRIP_STUDY ')
+    $rays=@($lines -cmatch 'REEL serviceRay ')
+    $aims=@($lines -cmatch 'REEL serviceAim ')
+    $shots=@($lines -cmatch 'REEL shot ')
+    if($Life -le 0 -or $Eyes.Count -ne 270 -or $views.Count -ne 270 -or $grips.Count -ne 270 -or $shots.Count -ne 2 -or
+       $summary.Count -ne 1 -or $summary[0] -cnotmatch "$($label)_GRIP_STUDY samples=270 blocked=0 dumps=5\s*$" -or
+       @($lines -cmatch "REEL focus key=$($spec.key) weapon=$label sustain=0\s*$").Count -ne 1 -or
+       @($lines -cmatch "REEL focusEnd key=$($spec.key) accepted=2 stray=0\s*$").Count -ne 1 -or
+       @($lines -cmatch "REEL armed f=0 life=$Life granted=0\s*$").Count -ne 1 -or
+       ($lines -cmatch 'TEAMAI start |REEL (refill|beam|approach|death) ')){throw "Incomplete $Item service match on $Arena"}
+    if(($Live -or $rail -or $aims.Count) -and $aims.Count -ne 2){throw "Missing $Item target traces"}
+    foreach($i in 0,1){
+        $f=60+$i*84
+        if($aims.Count){
+            $pos='X=(-?\d+\.\d+) Y=(-?\d+\.\d+) Z=(-?\d+\.\d+)'
+            if($aims[$i] -cnotmatch "REEL serviceAim f=$f eye=$pos target=$pos direct=1 blocker=(\w+)\s*$" -or
+               $Matches[7] -eq 'None' -or ($i -and $blocker -ne $Matches[7])){
+                throw "Missing direct $Item aim f=$f"
+            }
+            $blocker=$Matches[7]
+            $rangeSq=0.
+            foreach($j in 0..2){
+                # The diagnostic trace starts at GetPawnViewLocation, two
+                # centimetres below the in-game camera and actual firing ray.
+                $src=[double]$Matches[($j+1)]
+                if([math]::Abs($src-$Eyes[$f][$j]+2*[int]($j -eq 2)) -gt .2){throw "Wrong $Item aim origin f=$f"}
+                $rangeSq+=[math]::Pow($src-[double]$Matches[($j+4)],2.)
+            }
+            if($rangeSq -lt 10000 -or $rangeSq -gt $(if($rail){160000}else{40000})){throw "Unexpected $Item target range f=$f"}
+        }
+        if($shots[$i] -cnotmatch "REEL shot f=$f key=$($spec.key) slot=$($spec.slot) display=$($spec.key-1) life=$Life held=1 heavy=0 valid=1\s*$"){
+            throw "Expected an accepted $Item primary at f=$f"
+        }
+    }
+    $n='-?\d+\.\d+'
+    if($medic){
+        $counts=Get-RecordedGrip $Log -Live:$Live -FirstExport 'OwnerGrip-035.json'
+        $grip="left=$($counts.left.faces) rGapCm=($n) lGapCm=($n) rHits=0 lHits=0 rFixedCm=($n) lFixedCm=($n) rFixedHits=0 lFixedHits=0"
+    }else{
+        $roster=@($lines -cmatch 'GRIP_ROSTER ')
+        $sizes=if($Live){Get-RosterGripSizes}else{
+            Get-RosterGripSizes $grips[0] (Join-Path (Split-Path -Parent $Log) 'OwnerGrip-035.json') -Single
+        }
+        if($roster.Count -ne 1 -or $roster[0] -cnotmatch 'GRIP_ROSTER right=SK_(\w+)_R\s*$' -or $Matches[1] -cnotin $sizes.Keys){
+            throw "Unknown $Item roster"
+        }
+        $hand=$sizes[$Matches[1]]
+        $counts=@{right=@{faces=$hand[0];vertices=$hand[1];dorsal=$hand[4];contact=$hand[6]}}
+        $grip="rGapCm=($n) rHits=0 rFixedCm=($n) rFixedHits=0"
+    }
+    $maps='2048,2048,2048,2048'
+    $pattern="REEL service f=(?<frame>\d+) engine=(?<tick>\d+) item=$Item owner=(?<actor>\d+) life=$Life round=(?<round>\d+) slot=$($spec.slot) "+
+        "ammo=(?<ammo>\d+) reserve=(?<reserve>\d+) hp=100 shield=(?<shield>\d+) ready=(?<ready>[01]) lmb=(?<fire>[01]) rmb=0 aid=(?<aid>[01]) "+
+        "maps=$maps action=$maps motion=(?<travel>$n) signal=(?<rgb>$n,$n,$n) tip=(?<tip>$n,$n,$n) xy=(?<xy>$n,$n) "+
+        "target=(?<target>\d+) health=(?<health>\d+) armor=(?<armor>\d+) barrier=(?<barrier>\d+) replies=(?<replies>\d+) echo=(?<echo>\d+) "+
+        "outcome=(?<outcome>\d+) pulse=(?<pulse>$n) support=(?<support>$n) socket=1 flashes=(?<flashes>[01]) rays=(?<rays>\d+) "+
+        "flash=(?<flash>$n) gapCm=(?<cm>$n) gapPx=(?<px>$n)\s*$"
+    function ServiceSmooth([double]$T){
+        $t=[math]::Min(1.,[math]::Max(0.,$T))
+        $t*$t*(3.-2.*$t)
+    }
+    $tips=@{}; $maxGrip=$maxFlash=0.
+    $focal=640./[math]::Tan([math]::PI*$Fov/360.)
+    for($f=30;$f -lt 300;++$f){
+        if($views[$f-30] -cnotmatch $pattern){throw "Invalid $Item telemetry or maps f=$f"}
+        $m=$Matches
+        if($f -eq 30){
+            $clock=[long]$m.tick-30; $actor=$m.actor; $target=$m.target; $round=$m.round
+        }
+        $tick=$clock+$f
+        $total=[int]($f -ge 60)+[int]($f -ge 144)
+        $age=if(!$total){999}elseif($total -eq 1){$f-60}else{$f-144}
+        $aid=[int]($rail -and $f -ge 200)
+        if([int]$m.frame -ne $f -or [long]$m.tick -ne $tick -or $m.actor -ne $actor -or $m.round -ne $round -or
+           [int]$actor -le 0 -or [int]$round -le 0 -or $target -ne '10002' -or
+           $m.target -ne $target -or $actor -eq $target -or [int]$m.fire -ne [int]($age -lt 4) -or
+           [int]$m.aid -ne [int]($rail -and $f -in 200,201) -or [int]$m.ready -ne 1-$aid -or
+           [int]$m.shield -ne 25*$aid -or [int]$m.ammo -ne [int]$rail*(16-$total) -or [int]$m.reserve -ne 64*[int]$rail -or
+           [int]$m.rays -ne [int]$rail*$total){throw "Incorrect $Item clock, identity, inputs or inventory f=$f"}
+        # Compare both accepted pulses with the recipient, independently of the owner's UI.
+        $damage=16*$total*[int]$rail
+        $health=if($medic){65+30*$total}else{150-$damage}
+        $barrier=if($Item -eq 'Wrench'){[math]::Min(25,15*$total)}else{0}
+        if([int]$m.health -ne $health -or [int]$m.armor -ne 100-$damage -or [int]$m.barrier -ne $barrier -or
+           [int]$m.replies -ne [int](!$rail)*$total -or [int]$m.echo -ne [int](!$rail)*$total){throw "Wrong $Item recipient or feedback f=$f"}
+        $u=[math]::Min(1.,($age+1)/(60.*$spec.period))
+        $travel=$spec.stroke*((ServiceSmooth ($u/.27))-(ServiceSmooth (($u-.34)/.66)))
+        $pulse=if($rail){0.}else{[math]::Max(0.,1.-$age/16.8)}
+        $support=if($aid){[math]::Max(0.,1.-($f-200)/25.2)}else{0.}
+        $outcome=if($pulse -gt 0.){5+[int]$medic}else{0}
+        if([math]::Abs([double]$m.travel-$travel) -gt .001 -or [int]$m.outcome -ne $outcome -or
+           [math]::Abs([double]$m.pulse-$pulse) -gt .001 -or [math]::Abs([double]$m.support-$support) -gt .001){
+            throw "Incorrect $Item stroke or feedback clock f=$f"
+        }
+        if($rail){
+            # The pistol's spring slide advances even on its first tick.
+            $chamber=(1.-$u)*(1.-$u)
+            # Authority applies E after the view tick. Mint starts on the next pose.
+            $light=if($f -eq 200){0.}else{$support}
+            $gain=(1.6-1.2*$chamber)*(1.-$light)
+            $want=@((.06125*$gain+.34*$light),(.84687*$gain+3.4*$light),($gain+1.54*$light))
+        }elseif($medic){
+            $want=if($outcome){@(0.,1.,(1.-$pulse))}else{@(1.,0.,0.)}
+        }else{
+            $want=@((.82-.70*$pulse),(.34+.64*$pulse),(.042+2.438*$pulse))
+        }
+        $signal=[double[]]($m.rgb -split ',')
+        $tip=[double[]]($m.tip -split ',')
+        $xy=[double[]]($m.xy -split ',')
+        $distanceSq=0.
+        foreach($j in 0..2){
+            if([math]::Abs($signal[$j]-$want[$j]) -gt .002){throw "Wrong $Item owner signal f=$f"}
+            $delta=$tip[$j]-$Eyes[$f][$j]
+            $distanceSq+=$delta*$delta
+        }
+        $depth=[math]::Sqrt($distanceSq/(1.+($xy[0]*$xy[0]+$xy[1]*$xy[1])/($focal*$focal)))
+        if($depth -lt 10. -or $depth -gt 130. -or [math]::Abs($xy[0]) -ge 640 -or [math]::Abs($xy[1]) -ge 360){
+            throw "$Item tip outside owner view f=$f"
+        }
+        if($f -gt 30){
+            $prior=$tips[($f-1)]
+            $stepSq=$pxSq=0.
+            foreach($j in 0..2){$stepSq+=[math]::Pow($tip[$j]-$prior.tip[$j],2.)}
+            foreach($j in 0..1){$pxSq+=[math]::Pow($xy[$j]-$prior.xy[$j],2.)}
+            if($stepSq -gt 16. -or $pxSq -gt 2500.){throw "$Item socket jumped f=$f"}
+        }
+        if($f -eq 144 -and ([math]::Abs($xy[0]-$tips[60].xy[0]) -gt 4. -or [math]::Abs($xy[1]-$tips[60].xy[1]) -gt 4.)){
+            throw "Inconsistent $Item trigger poses"
+        }
+        $tips[$f]=@{xy=$xy; depth=$depth; tip=$tip; motion=[double]$m.travel}
+        if([int]$m.flashes){
+            if(!$rail -or $age -gt 1 -or [double]$m.flash -lt 2 -or [double]$m.flash -gt 75 -or
+               [double]$m.cm -lt 0 -or [double]$m.cm -gt .4 -or
+               [double]$m.px -lt 0 -or [double]$m.px -gt 4){throw "Unregistered $Item flash f=$f"}
+            $maxFlash=[math]::Max($maxFlash,[double]$m.px)
+        }elseif(($rail -and $age -lt 2) -or [double]$m.flash -or [double]$m.cm -or [double]$m.px){
+            throw "Incorrect $Item flash visibility f=$f"
+        }
+        if($grips[$f-30] -cnotmatch "OWNER_GRIP f=$f frame=$tick rotor=$($spec.rotor) right=$($counts.right.faces) $grip\s*$"){
+            throw "Missing $Item hand clearance f=$f"
+        }
+        foreach($j in 1..$counts.Count){
+            $fixed=[double]$Matches[($j+$counts.Count)]
+            if([double]$Matches[$j] -le 0 -or $fixed -le 0 -or $fixed -gt .5){throw "Unseated $Item hand f=$f"}
+            $maxGrip=[math]::Max($maxGrip,$fixed)
+        }
+    }
+    # Match each real pulse request with its local receive, and check the
+    # rebased path to contact independently from the procedural flash.
+    $events=@($lines -cmatch 'REEL ownerRay |PULSE_(SEND|RECV|DRAW) ')
+    if($events.Count -ne 10*[int]$rail){throw "Missing or unexpected $Item pulse events"}
+    if($rail){
+        foreach($i in 0,1){
+            $shot=60+$i*84
+            $k=5*$i
+            if($events[$k] -cnotmatch "REEL ownerRay f=$shot engine=$($clock+$shot)\s*$" -or
+               $events[$k+1] -cnotmatch "PULSE_SEND style=8 alt=0 distance=($n) contact=1 dedicated=0 cloud=[01] xyz=($n,$n,$n,$n,$n,$n)\s*$"){
+                throw "Missing authoritative pistol contact f=$shot"
+            }
+            $range=$Matches[1]; $coords=$Matches[2]
+            if($events[$k+2] -cnotmatch "PULSE_RECV action=railpistol type=pulse style=8 alt=0 distance=$([regex]::Escape($range)) contact=1 reduced=0 xyz=$([regex]::Escape($coords)) posed=1\s*$"){
+                throw "Unmatched pistol receive f=$shot"
+            }
+            $xyz=[double[]]($coords -split ',')
+            $sendSq=$drawSq=0.
+            foreach($j in 0..2){
+                if([math]::Abs($Eyes[$shot][$j]-$xyz[$j]) -gt .02){throw "Bad pistol sight f=$shot"}
+                $sendSq+=[math]::Pow($xyz[$j+3]-$xyz[$j],2.)
+                $drawSq+=[math]::Pow($xyz[$j+3]-$tips[$shot].tip[$j],2.)
+            }
+            if([math]::Abs([math]::Sqrt($sendSq)-[double]$range) -gt .07){throw "Incorrect pistol range f=$shot"}
+            $tips[$shot].draw=[math]::Sqrt($drawSq)
+            $tips[$shot].reach=[math]::Sqrt($sendSq)
+            foreach($j in 3,4){
+                if($events[$k+$j] -cnotmatch "PULSE_DRAW span=0 length=32\.00 path=($n) valid=1\s*$" -or
+                   [math]::Abs([double]$Matches[1]-[math]::Sqrt($drawSq)) -gt .42){throw "Wrong posed pistol path f=$shot"}
+            }
+        }
+    }
+    # RailPistol draws two curved strands. Both must originate at the
+    # barrel before travelling together. Pool identities may repeat on shot 2.
+    $paths=@{}; $ranges=@{}
+    foreach($line in $rays){
+        if(!$rail -or $line -cnotmatch "REEL serviceRay f=(\d+) engine=(\d+) shot=(\d+) id=([1-9]\d*) gapCm=($n) gapPx=($n) travel=($n)\s*$"){
+            throw "Unexpected $Item service ray"
+        }
+        $f=[int]$Matches[1]; $shot=[int]$Matches[3]; $id=$Matches[4]
+        $cm=[double]$Matches[5]; $px=[double]$Matches[6]; $travel=[double]$Matches[7]
+        if([long]$Matches[2] -ne $clock+$f -or $shot -notin 60,144 -or $f -lt $shot -or $f -ge $shot+6 -or
+           $cm -lt 0 -or $px -lt 0 -or $travel -lt 0){throw "Unpaired pistol draw f=$f shot=$shot"}
+        if(!$paths.ContainsKey($shot)){$paths[$shot]=@{first=$f; ids=@{}}}
+        $driftSq=0.
+        foreach($j in 0..2){$driftSq+=[math]::Pow($tips[$f].tip[$j]-$tips[$shot].tip[$j],2.)}
+        if([math]::Abs($cm-$travel) -gt [math]::Sqrt($driftSq)+.02 -or $travel -gt $tips[$shot].draw+1. -or
+           ($f -gt $shot -and ($px -lt 1. -or $px -gt 768.))){throw "Wrong pistol flight displacement f=$f"}
+        if(!$ranges.ContainsKey($f)){$ranges[$f]=@()}
+        $ranges[$f]+=$travel
+        $path=$paths[$shot]
+        if($f -eq $path.first){
+            if($f -ne $shot -or $cm -gt .4 -or $px -gt 4 -or $travel -gt .4 -or $path.ids.ContainsKey($id)){
+                throw "Misaligned or duplicate pistol ray f=$f"
+            }
+        }elseif(!$path.ids.ContainsKey($id) -or $path.ids[$id].f -ne $f-1 -or $travel -le $path.ids[$id].travel){
+            throw "Broken pistol path at f=$f"
+        }
+        $path.ids[$id]=@{f=$f;travel=$travel}
+    }
+    if($rail){
+        foreach($shot in 60,144){
+            $path=$paths[$shot]
+            $pair=@($path.ids.Values)
+            if($pair.Count -ne 2 -or $pair[0].f -ne $shot+2 -or $pair[0].f -ne $pair[1].f -or
+               [math]::Abs($pair[0].travel-$pair[1].travel) -gt 1.){throw "Missing paired pistol travel at f=$shot"}
+            # Opposite bends cancel in the mean squared range. The wire
+            # distance sets speed, the rebased muzzle sets visible length.
+            $reach=$tips[$shot].reach
+            $duration=[math]::Max(.042,[math]::Min(.095,.038+$reach*.000024))
+            foreach($step in 1,2){
+                $t=$step/(60.*$duration)
+                $bend=4.*$t*(1.-$t)*[math]::Min(9.,.032*$reach)
+                $want=[math]::Sqrt([math]::Pow($tips[$shot].draw*$t,2.)+$bend*$bend)
+                $pair=$ranges[($shot+$step)]
+                if($pair.Count -ne 2 -or [math]::Abs([math]::Sqrt(($pair[0]*$pair[0]+$pair[1]*$pair[1])*.5)-$want) -gt .05){
+                    throw "Wrong pistol bend or travel at shot=$shot step=$step"
+                }
+            }
+        }
+    }
+    Assert-ServicePoses $Log $clock $Fov $tips $counts $spec
+    " item=$Item target=$target health=$health armor=$($m.armor) barrier=$barrier replies=$($m.replies) selfShield=$($m.shield) paths=$($paths.Count) maxFlashPx=$maxFlash gripSamples=270 dumps=5 maxGripCm=$maxGrip"
+}
+
+function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false,[switch]$Live,[string]$ServiceItem){
     # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
-    $mesh=if($Key -le 9){@('SM_Pulse158','SM_Tide','SM_Nova','SM_Flux158','SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]}
+    $mesh=if($Key -in 1..9){@('SM_Pulse158','SM_Tide','SM_Nova','SM_Flux158','SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]}
     if($Playlist -eq 'Instagib'){$mesh='SM_LanceSleeve'}
     if($Playlist -eq 'InstaFreeze'){$mesh='SM_Glacier158'}
     $anchor=$Playlist -eq 'Relay' -and $Key -eq 4
@@ -2465,6 +2762,13 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     $swift=$Playlist -eq 'Relay' -and $Key -eq 1
     if($swift){$mesh='SM_Swift158'; $swiftEyes=@{}}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
+    if($ServiceItem){
+        if($Key -or $Cycle -or $Playlist -ne 'Relay' -or $Arena -notin 'Sunlock','Cableworks' -or
+           $ServiceItem -cnotin 'Wrench','Injector','RailPistol'){throw 'Invalid Relay service context'}
+        $mesh="SM_${ServiceItem}158"
+        $hands=if($ServiceItem -eq 'Injector'){2}else{1}
+        $serviceEyes=@{}
+    }
     $circuit=$Playlist -eq 'Circuit'
     $wisp=$circuit -and $Key -eq 8
     $vault=$circuit -and $Key -eq 3
@@ -2481,10 +2785,10 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         $mesh=if($duet){'SM_Duet158'}elseif($wisp){'SM_Wisp158'}elseif($chorus){'SM_Chorus158'}elseif($hammer){'SM_ImpactHammer158'}elseif($mini){'SM_Minigun158'}elseif($disc){'SM_Translocator158'}else{'SM_Vault158'}
         if($duet){$hands='[12]'}
     }
-    $lens=if($circuit -or $anchor -or $swift){74}elseif($Playlist -eq 'Instagib'){53}else{76}
+    $lens=if($circuit -or $anchor -or $swift -or $ServiceItem){74}elseif($Playlist -eq 'Instagib'){53}else{76}
     $events=@(Select-String -LiteralPath $Log -Pattern 'REEL (focus |surface\b|shot |approach |focusEnd |finish )')
     $frames=if($Cycle){100}else{300}
-    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor -or $swift){30}else{45}
+    $begin=if($Cycle){32}elseif($wisp -or $duet -or $flux -or $chorus -or $mini -or $hammer -or $disc -or $anchor -or $swift -or $ServiceItem){30}else{45}
     $samples=$frames-$begin
     if(!$mesh -or $events.Count -lt ($samples+4) -or $events[0].Line -cnotmatch 'REEL focus ' -or
        $events[-2].Line -cnotmatch 'REEL focusEnd ' -or
@@ -2552,6 +2856,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         if($disc){$discEyes[$next]=$eye}
         if($anchor){$anchorEyes[$next]=$eye}
         if($swift){$swiftEyes[$next]=$eye}
+        if($ServiceItem){$serviceEyes[$next]=$eye}
         if(!$disc -or $next -ne 144){$maxStep=[Math]::Max($maxStep,[Math]::Sqrt($step))}
         $maxDrift=[Math]::Max($maxDrift,[Math]::Sqrt($drift))
         if($maxStep -gt 100){throw "Surface eye jumped $maxStep cm at frame $next in $Log"}
@@ -2622,6 +2927,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         elseif($disc){Measure-TranslocatorSurface $Log $life $discEyes $fov -Live:$Live}
         elseif($anchor){Measure-AnchorSurface $Log $life $anchorEyes $fov $Arena -Live:$Live}
         elseif($swift){Measure-SwiftSurface $Log $life $swiftEyes $fov $Arena -Live:$Live}
+        elseif($ServiceItem){Measure-ServiceSurface $Log $life $serviceEyes $fov $Arena $ServiceItem -Live:$Live}
         elseif($mini){Measure-MinigunSurface $Log $life $AlternateHold.IsPresent}
         elseif($flux){Measure-FluxSurface (Get-Content -LiteralPath $Log) $life}
         elseif($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
@@ -2986,7 +3292,7 @@ function Get-ReelTake([string]$Folder,[int]$Count,[string]$Playlist){
     $deaths=[int]$Matches[3]
     if($Knife){Assert-KnifeReel $log $Count}
     if($WeaponKey){Assert-FocusedReel $log $Count $WeaponKey $Sustain.IsPresent $Playlist $AlternateHold.IsPresent}
-    if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey $Playlist $RailCycle.IsPresent -Live}
+    if($SurfaceArena){$surface=Measure-ReelSurface $log $SurfaceArena $WeaponKey $Playlist $RailCycle.IsPresent -Live -ServiceItem $Service}
     if($OwnerGripStudy){Assert-OwnerGripExports $log $RailCycle.IsPresent -Live}
     if($SurfaceArena -and $Playlist -eq 'Circuit' -and $WeaponKey -eq 8){
         & "$PSScriptRoot/ConfirmWispExit.ps1" -Log $log | Write-Host
@@ -3047,6 +3353,7 @@ foreach($mode in $Modes){
     if($discSurface){$argv+='-TranslocatorGripStudy','-PulseProof','-LaunchProof'}
     if($anchorSurface){$argv+='-AnchorGripStudy','-PulseProof','-LaunchProof'}
     if($swiftSurface){$argv+='-SwiftGripStudy','-PulseProof','-LaunchProof'}
+    if($Service){$argv+="-ReelService=$Service",'-ServiceGripStudy','-PulseProof','-LaunchProof','-NoTeamBots'}
     if($miniSurface){$argv+='-MinigunGripStudy','-PulseProof'}
     if($SurfaceArena -and $mode -eq 'ArenaDM' -and $WeaponKey -eq 4){$argv+='-FluxGripStudy','-PulseProof'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}

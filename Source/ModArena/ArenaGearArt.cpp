@@ -273,7 +273,7 @@ struct FArenaPulseCloud
         FVector Begin,End,Bend;
         FVector Expansion=FVector::ZeroVector;
         float Age=1,Duration=0,Length=0,Width=0,Glow=0,Clearance=0;
-        bool Puff=false,Span=false,Shown=false,Debris=false,Bullet=false;
+        bool Puff=false,Span=false,Shown=false,Debris=false,Bullet=false,StartAtBore=false;
     };
     FArenaBeamTrails Beams;
     FVector LastFoldOrigin=FVector::ZeroVector;
@@ -318,6 +318,7 @@ struct FArenaPulseCloud
         if(M.Debris!=Debris) M.Shape->SetStaticMesh(Debris?State->Block:State->Sphere);
         M.Debris=Debris;
         M.Bullet=Bullet;
+        M.StartAtBore=false;
         M.Clearance=0;
         M.Paint->SetVectorParameterValue(TEXT("Tint"),Color);
         M.Begin=Start; M.End=Finish; M.Bend=Curve; M.Expansion=Expansion;
@@ -469,7 +470,10 @@ struct FArenaPulseCloud
         TOptional<FVector> Eye;
         for(auto& M:Marks){
             if(M.Age>=M.Duration) continue;
-            M.Age=Stop?M.Duration:M.Age+Dt;
+            // Both Rail Pistol strands must first draw on the final posed
+            // muzzle, including when a low frame rate exceeds their lifetime.
+            // Resume normal flight on the next update, detached from the gun.
+            M.Age=Stop?M.Duration:M.StartAtBore && !M.Shown?0.f:M.Age+Dt;
             // Even a single long frame may not swallow a new cosmetic event.
             if(!Stop && !M.Shown && M.Age>=M.Duration) M.Age=M.Duration*.5f;
             if(M.Age>=M.Duration || !M.Shape.IsValid() || !M.Paint.IsValid()){
@@ -1023,7 +1027,10 @@ void UArenaGearPool::ShowPulse(FVector From,FVector End,FVector Normal,uint8 Sty
             const double Span=Count==1?0.:FMath::Min(double(Distance)*.032,Burst?24.:9.);
             const float Length=FMath::Min(Distance*.22f,32.f);
             const auto Color=I%2?FMath::Lerp(Tint,FLinearColor::White,.55f):Tint;
-            Pulses->Add(State,Color,BeamStart,End,Radial*Span,Length,2.1f,6.5f*Gain,Travel,0,false).FirstOrigin=FirstOrigin;
+            auto& Strand=Pulses->Add(State,Color,BeamStart,End,Radial*Span,Length,2.1f,6.5f*Gain,Travel,0,false);
+            Strand.FirstOrigin=FirstOrigin;
+            // Sentry fire shares this form but has no player firing socket.
+            Strand.StartAtBore=Item->Form==EForm::RailPistol && SourcePlayerId!=INDEX_NONE;
         }
     }
     if(Ordinary){
@@ -2026,6 +2033,20 @@ bool FArenaPulsePoolTest::RunTest(const FString&)
         Cloud.Add(S,FLinearColor::White,Start,End,FVector::ZeroVector,Line?1000.f:21.f,1,1,.081f,Delay,false,Line);
     };
     for(int Rate:{30,60,144,360,480}){
+        const float Dt=1.f/Rate;
+        auto& Strand=Cloud.Add(S,FLinearColor::White,Start,End,FVector::ZeroVector,32,2.1f,1,.081f,0,false);
+        Strand.StartAtBore=true;
+        FVector Final=Start+FVector(0,10,0);
+        Strand.FirstOrigin=[&Final]{return Final;};
+        Cloud.Update(Dt,false);
+        const auto* Shape=Strand.Shape.Get();
+        if(!TestTrue(TEXT("Registered pistol strand starts on final pose"),Shape && Shape->IsRegistered() &&
+           Shape->IsVisible() && Shape->GetComponentLocation().Equals(Final,.001))) return false;
+        const FVector Expected=FMath::Lerp(Final,End,double(Dt/Strand.Duration));
+        Final+=FVector(0,20,0);
+        Cloud.Update(Dt,false);
+        TestTrue(TEXT("Pistol detaches and advances at normal speed"),Shape->GetComponentLocation().Equals(Expected,.001));
+        Cloud.Update(0,true);
         Spawn(false); Spawn(true);
         const float Step=1.f/Rate;
         double Last=Start.X;

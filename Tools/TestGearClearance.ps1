@@ -10,7 +10,7 @@ param(
     [ValidateRange(30,1200)][int]$WallSeconds=180,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
-    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor','Swift')][string[]]$Items,
+    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor','Swift','Wrench','Injector','RailPistol')][string[]]$Items,
     [switch]$Motion,
     [switch]$LegacyPulse
 )
@@ -20,9 +20,9 @@ if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun f
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor','Swift'
+$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor','Swift','Wrench','Injector','RailPistol'
 $pulseMesh=if($LegacyPulse){'Pulse'}else{'Pulse158'}
-$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';Wisp='Wisp158';Duet='Duet158';Minigun='Minigun158';ImpactHammer='ImpactHammer158';Translocator='Translocator158';Anchor='Anchor158';Swift='Swift158'}
+$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';Wisp='Wisp158';Duet='Duet158';Minigun='Minigun158';ImpactHammer='ImpactHammer158';Translocator='Translocator158';Anchor='Anchor158';Swift='Swift158';Wrench='Wrench158';Injector='Injector158';RailPistol='RailPistol158'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
@@ -168,17 +168,25 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
                 }
                 if($row.Charge -ne $minimumCharge){throw "Wrong Swift lamp total for $key"}
             }
+            $service=$name -cin 'Wrench','Injector','RailPistol'
+            if($service){
+                # The wrench's narrow status strip covers fewer than 100 pixels at 540p.
+                if($name -ceq 'Wrench'){$minimumCharge=32}
+                $lights=[regex]::Matches($interval,'GEAR_CLEAR light changes left=(\d+) right=0 strip=0')
+                if($lights.Count -ne 1 -or [int]$lights[0].Groups[1].Value -ne $row.Charge){throw "Wrong service cue for $key"}
+            }
             if($Motion){
-                if($name -cin 'Anchor','Swift'){
+                if($service -or $name -cin 'Anchor','Swift'){
                     # Both skinned cuffs must clear the bottom in all three
                     # visible phases. The fourth phase is the clean backdrop.
                     $hems=[regex]::Matches($interval,"GRIP_HEM item=$label [^\r\n]*")
-                    if($hems.Count -ne 6){throw "Missing $name sleeve evidence for $key in $Log"}
-                    for($phase=0;$phase -lt 6;$phase+=2){
+                    $hands=if($name -cin 'Wrench','RailPistol'){1}else{2}
+                    if($hems.Count -ne (3*$hands)){throw "Missing $name sleeve evidence for $key in $Log"}
+                    for($phase=0;$phase -lt (3*$hands);$phase+=$hands){
                         $sides=@{}
-                        foreach($hem in $hems[$phase..($phase+1)]){
+                        foreach($hem in $hems[$phase..($phase+$hands-1)]){
                             if($hem.Value -cnotmatch "^GRIP_HEM item=$label side=(right|left) size=${Width}x540 vertices=(\d+) bottomPx=(\d+\.\d+)$" -or
-                               [int]$Matches[2] -lt 24 -or [double]$Matches[3] -lt 2. -or $sides[$Matches[1]]){
+                               [int]$Matches[2] -lt 24 -or [double]$Matches[3] -lt 2. -or ($hands -eq 1 -and $Matches[1] -cne 'right') -or $sides[$Matches[1]]){
                                 throw "Invalid $name sleeve evidence for $key in $Log"
                             }
                             $sides[$Matches[1]]=$true

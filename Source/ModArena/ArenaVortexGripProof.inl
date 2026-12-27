@@ -191,6 +191,10 @@ static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshCompone
             const FVector Stroke=Space.InverseTransformPosition(Drum.GetComponentLocation());
             Json.Appendf(TEXT(",\"pistonCm\":%.8f"),Stroke.X);
         }
+        if(FParse::Param(FCommandLine::Get(),TEXT("ServiceGripStudy"))){
+            const FVector Stroke=Space.InverseTransformPosition(Drum.GetComponentLocation());
+            Json.Appendf(TEXT(",\"motionCm\":%.8f"),Body->GetStaticMesh()->GetName()==TEXT("SM_Wrench158")?-Stroke.Z:-Stroke.X);
+        }
         if(Body->GetStaticMesh()->GetName()==TEXT("SM_Translocator158")){
             const FVector Axis=Space.InverseTransformVectorNoScale(Drum.GetForwardVector());
             Json.Appendf(TEXT(",\"discRad\":%.10f,\"docked\":%s"),FMath::Atan2(Axis.Y,Axis.X),
@@ -393,7 +397,7 @@ static bool MeasureFlux(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
     return Frame==299 && Samples==270 && Dumps==5 && !Blocked;
 }
 
-enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator, Anchor, Swift };
+enum class EGripTrial { Vortex, Pulse, Glacier, Chorus, Minigun, Hammer, Translocator, Anchor, Swift, Wrench, Injector, RailPistol };
 
 struct FCircuitGripStudy
 {
@@ -416,6 +420,17 @@ static const FCircuitGripStudy* CircuitStudy(EGripTrial Trial)
     case EGripTrial::Chorus: return &Chorus;
     case EGripTrial::Minigun: return &Minigun;
     case EGripTrial::Hammer: return &Hammer;
+    case EGripTrial::Wrench:
+    case EGripTrial::Injector:
+    case EGripTrial::RailPistol:{
+        static constexpr FCircuitGripStudy Wrench={TEXT("SM_Wrench158"),TEXT("SM_Wrench158_Action"),
+            TEXT("ServiceGripStudy"),TEXT("WRENCH"),{35,60,67,151,299}};
+        static constexpr FCircuitGripStudy Injector={TEXT("SM_Injector158"),TEXT("SM_Injector158_Action"),
+            TEXT("ServiceGripStudy"),TEXT("INJECTOR"),{35,60,67,151,299}};
+        static constexpr FCircuitGripStudy Pistol={TEXT("SM_RailPistol158"),TEXT("SM_RailPistol158_Action"),
+            TEXT("ServiceGripStudy"),TEXT("RAILPISTOL"),{35,60,67,151,299}};
+        return Trial==EGripTrial::Wrench?&Wrench:Trial==EGripTrial::Injector?&Injector:&Pistol;
+    }
     case EGripTrial::Swift:{
         static constexpr FCircuitGripStudy Swift={TEXT("SM_Swift158"),TEXT("SM_Swift158_Action"),
             TEXT("SwiftGripStudy"),TEXT("SWIFT"),{35,61,67,73,115}};
@@ -449,8 +464,8 @@ static bool MeasurePair(AArenaRunner& Hero,const UStaticMeshComponent& Body,cons
         Glacier?TEXT("SM_Glacier158_Action"):TEXT("SM_Pulse158_Action");
     // The deployed disc is hidden on the hand but still indexes on its pivot.
     // Check the return envelope too. The reel verifies visibility against live state.
-    const bool OneHand=Trial==EGripTrial::Translocator;
-    if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || (!OneHand && !Drum.IsVisible()) ||
+    const bool OneHand=Trial==EGripTrial::Translocator || Trial==EGripTrial::Wrench || Trial==EGripTrial::RailPistol;
+    if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || (Trial!=EGripTrial::Translocator && !Drum.IsVisible()) ||
        Drum.bHiddenInGame || !Drum.GetStaticMesh() || Drum.GetStaticMesh()->GetName()!=Expected ||
        !Tree.Prepare(Drum.GetStaticMesh())) return false;
     if(Body.GetOwner()!=&Hero || !Body.IsRegistered() || !Body.IsVisible() || Body.bHiddenInGame ||

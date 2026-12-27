@@ -241,8 +241,8 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
     if(bInjector && Form==EForm::Mender){
         Out.Lens=74.f;
         Out.Size=.96;
-        Out.Tilt={-2.,-15.5,12.};
-        Out.Offset={5.6,2.34+2.8*Wide,-2.69+1.25*Wide};
+        Out.Tilt={-4.,-15.5,12.};
+        Out.Offset={9.6-1.5*Wide,-2.4+6.04*Wide,-4.65+1.95*Wide};
         Out.Support={24.,-1.35,-4.53};
         return Out;
     }
@@ -577,7 +577,8 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
         Out.Lens=74.f;
         Out.Size=.92;
         Out.Tilt={4.25,-19.5,10.};
-        Out.Offset={-2.,1.35+1.25*Wide,.45};
+        // Keep the jaw high while the long grip swings beneath the lower edge.
+        Out.Offset={5.6-6.5*Wide,-5.55+1.25*Wide,-2.8+2.5*Wide};
         break;
     case EForm::Tranquilizer:
     case EForm::RailPistol:{
@@ -3275,6 +3276,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             // endpoints of the shield display without exposing a remote cooldown.
             if(Model.Form==EForm::Anchor)
                 Model.Trim->SetVectorParameterValue(TEXT("Signal"),Accent*(ReadyCue?2.45f:.36f));
+            // Test the real service-event colors at a fixed pose. There is no
+            // Relay target in this geometry fixture. Live events have separate tests.
+            if(Model.Form==EForm::Wrench || ArenaView::IsInjector(Entry.Collector)){
+                const bool Treat=ArenaView::IsInjector(Entry.Collector);
+                const auto Outcome=Treat?Relay::EToolOutcome::Heal:Relay::EToolOutcome::Barrier;
+                Model.Trim->SetVectorParameterValue(TEXT("Signal"),
+                    ArenaView::ToolDisplay(Treat,Outcome,ReadyCue?(Treat?.5f:1.f):0.f,!FullMotion));
+            }
+            if(Model.Form==EForm::RailPistol)
+                Model.Trim->SetVectorParameterValue(TEXT("Signal"),ArenaView::RailCell(Accent,0.f,ReadyCue?1.f:0.f,!FullMotion));
             if(Model.Form==EForm::Chorus){
                 // Sample the production link onset, including reduced light.
                 // A copy keeps shot order and the real collar clock intact.

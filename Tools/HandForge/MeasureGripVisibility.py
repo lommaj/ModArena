@@ -237,7 +237,7 @@ def measure(data, require_contact=False):
     if camera.shape != (4, 3) or not 0 < data["fov"] < 180 or data["units"] != "UE collector cm":
         raise ValueError("invalid owner camera or units")
     depths, hands = [], {}
-    single = data["mesh"] in ("SM_Flux158", "SM_Translocator158")
+    single = data["mesh"] in ("SM_Flux158", "SM_Translocator158", "SM_Wrench158", "SM_RailPistol158")
     if single and "left" in data:
         raise ValueError("unexpected support hand")
     parts = PARTS[:-1] if single else PARTS

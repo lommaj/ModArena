@@ -228,6 +228,111 @@ struct FTake
 
     // Two opposing Soldiers in the clear north lane. Only their positions
     // are staged. Role, shield, ammunition and damage use normal play.
+    // Same two-player Relay lane as Anchor. The host uses ordinary primary
+    // inputs and waits for the peer's replicated damage and rendered flight.
+    void FirePistol(APlayerController& PC,ARelayRunner& Hero,ARelayRunner& Guest)
+    {
+        const double Now=Hero.GetWorld()->GetTimeSeconds();
+        if(!Hero.GetActorLocation().Equals(Home,1.) || Hero.Health!=100 || Hero.RelayArmor!=25 ||
+           Guest.Wounds.Life!=TargetLife || Hero.Reserve!=64 || Hero.ReloadEnd>0 || Guest.Barrier)
+            return Stop(TEXT("unexpected Engineer state"));
+        if(Hero.LastAccepted!=Deadline){
+            if(!Pressed || Released || Hero.LastAccepted<=Deadline || Hero.Magazine!=15-Accepted)
+                return Stop(TEXT("unexpected pistol shot"));
+            Deadline=Hero.LastAccepted;
+            ++Accepted;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE accepted n=%d id=%d life=%u slot=0 deadline=%.6f alt=0 role=%d ammo=%d spare=%d"),
+                Accepted,Id,Life,Deadline,int32(Hero.RelayRole),Hero.Magazine,Hero.Reserve);
+            Key(PC,EKeys::LeftMouseButton,false);
+            UE_LOG(LogTemp,Display,TEXT("REMOTE input LMB up"));
+            Pressed=false;
+            UE_LOG(LogTemp,Display,TEXT("REMOTE impact n=%d guest=%d life=%u hp=%d armor=%d barrier=%d clock=%.6f"),
+                Accepted,Guest.Scorecard()->GetPlayerId(),TargetLife,Guest.Health,Guest.RelayArmor,int32(Guest.Barrier),Now);
+            if(Guest.Health!=150-16*Accepted || Guest.RelayArmor!=100-16*Accepted)
+                return Stop(TEXT("wrong pistol damage"));
+            if(!Mark(Accepted==1?TEXT("firstHit"):TEXT("secondHit"))) return Stop(TEXT("impact signal"));
+            Released=Accepted==2;
+        }
+        if(Pressed || Released || !Seen(TEXT("fire")) || Hero.ProtectedNow() || Guest.ProtectedNow()) return;
+        if(Accepted && !Charging){
+            if(!Seen(TEXT("charge")) || Now<Deadline+.10 || !Guest.GetVelocity().IsNearlyZero(2.)) return;
+            Charging=true;
+            PlaceSoldier(Guest);
+            return;
+        }
+        if(Now<TargetReady) return;
+        const FVector From=Hero.GetPawnViewLocation();
+        FHitResult Trace;
+        if(!Hero.GetWorld()->LineTraceSingleByChannel(Trace,From,From+Aim.Vector()*840.,ECC_Visibility,
+            FCollisionQueryParams(SCENE_QUERY_STAT(RemotePistol),false,&Hero)) ||
+            Trace.GetActor()!=&Guest || Trace.Distance<716.f || Trace.Distance>790.f)
+            return Stop(TEXT("pistol sight line"));
+        Key(PC,EKeys::LeftMouseButton,true);
+        UE_LOG(LogTemp,Display,TEXT("REMOTE input LMB down"));
+        Pressed=true;
+    }
+
+    bool Pistol=false;
+    int32 Draws=0,LastPistolFrame=INDEX_NONE;
+    FVector PistolOrigin=FVector::ZeroVector;
+    TMap<uint32,double> Strands;
+
+    bool PistolFrame(AArenaState& State,const ARelayRunner& Guest,const UStaticMeshComponent& Stock,
+                     const FVector& Tip,const FVector& Head,const FVector& Palm,TFunctionRef<FVector2D(const FVector&)> Pixel,
+                     const FCollisionQueryParams& Query)
+    {
+        if(!Frame) TargetLife=Guest.Wounds.Life;
+        const auto& Fixed=Stock.GetComponentTransform();
+        const FVector Bore=Fixed.InverseTransformPosition(Tip);
+        const double HeadPx=(Pixel(Head)-Pixel(Tip)).Size();
+        const double Seat=FVector::Distance(Palm,Fixed.TransformPosition(FVector(0,0,-6.5)));
+        UE_LOG(LogTemp,Display,TEXT("REMOTE pistol f=%d engine=%llu role=8 rear=%.5f bore=%.4f,%.4f,%.4f head=%.4f,%.4f,%.4f headPx=%.4f guest=%d life=%u hp=%d armor=%d barrier=%d"),
+            Frame,uint64(GFrameCounter),Seat,Bore.X,Bore.Y,Bore.Z,Head.X,Head.Y,Head.Z,HeadPx,Guest.Scorecard()->GetPlayerId(),
+            Guest.Wounds.Life,Guest.Health,Guest.RelayArmor,int32(Guest.Barrier));
+        if(Guest.Wounds.Life!=TargetLife || Guest.Barrier || !Bore.Equals(FVector(27,0,1.2),.01) ||
+           !Fixed.GetScale3D().Equals(FVector(ArenaGripPose::HeldScale),.001) || Seat>.05 || HeadPx<140. ||
+           State.OrbPositions.Num()) return false;
+
+        const int32 Shot=Charging?2:1;
+        const bool First=Draws<Shot;
+        const FLinearColor Tint(.16f,.84f,1.f);
+        TSet<uint32> FrameIds;
+        for(const auto* Part:TInlineComponentArray<UStaticMeshComponent*>(&State)){
+            if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame ||
+               Part->IsCollisionEnabled() || Part->GetStaticMesh()!=State.Sphere.Get()) continue;
+            const FVector Size=Part->GetComponentScale()*100.;
+            auto* Paint=Cast<UMaterialInstanceDynamic>(Part->GetMaterial(0));
+            if(!Paint || Size.X<16. || Size.X>32.01 || Size.Y>2.11 || Size.Y<1.1 ||
+               FMath::Abs(Size.Y-Size.Z)>.001) continue;
+            const auto Color=Paint->K2_GetVectorParameterValue(TEXT("Tint"));
+            if(!Color.Equals(Tint,.001f) && !Color.Equals(FMath::Lerp(Tint,FLinearColor::White,.55f),.001f)) continue;
+            const FVector At=Part->GetComponentLocation();
+            const auto Spot=Pixel(At);
+            const double Gap=FVector::Distance(Tip,At),Px=(Spot-Pixel(Tip)).Size();
+            const FVector Half=Part->GetForwardVector()*(Size.X*.5);
+            const double SpanPx=(Pixel(At+Half)-Pixel(At-Half)).Size();
+            const double Range=FVector::Distance(First?Tip:PistolOrigin,At);
+            const uint32 Object=Part->GetUniqueID();
+            UE_LOG(LogTemp,Display,TEXT("REMOTE pistolRay f=%d engine=%llu shot=%d id=%u gapCm=%.5f gapPx=%.5f travel=%.5f span=%.5f at=%.5f,%.5f,%.5f"),
+                Frame,uint64(GFrameCounter),Shot,Object,Gap,Px,Range,SpanPx,At.X,At.Y,At.Z);
+            if(First){
+                if(Frame<30 || Gap>.4 || Px>4. || SpanPx<6. || Spot.X<48 || Spot.X>1232 || Spot.Y<64 || Spot.Y>656 ||
+                   State.GetWorld()->LineTraceTestByChannel(Eye,At,ECC_Visibility,Query)) return false;
+            }else if(LastPistolFrame+1!=Frame || !Strands.Contains(Object) || Range<=Strands.FindRef(Object)) return false;
+            FrameIds.Add(Object);
+            Strands.Add(Object,Range);
+        }
+        if(!FrameIds.IsEmpty()){
+            if(FrameIds.Num()!=(Reduced?1:2)) return false;
+            if(First){
+                PistolOrigin=Tip;
+                ++Draws;
+            }
+            LastPistolFrame=Frame;
+        }
+        return true;
+    }
+
     void StageAnchor(ARelayRunner& Hero,ARelayRunner& Guest)
     {
         Home=FVector(-390.,-800.,Hero.GetActorLocation().Z);
@@ -236,6 +341,13 @@ struct FTake
         Aim=FRotator(-3.,0.,0.);
         Selected=true;
         TargetLife=Guest.Wounds.Life;
+        if(Pistol){
+            if(Hero.Health!=100 || Hero.RelayArmor!=25 || Hero.Magazine!=16 || Hero.Reserve!=64 ||
+               Hero.Barrier || Guest.Health!=150 || Guest.RelayArmor!=100 || Guest.Barrier)
+                return Stop(TEXT("unexpected Engineer kit"));
+            PlaceSoldier(Guest);
+            return;
+        }
         if(Hero.Health!=125 || Hero.RelayArmor!=55 || Hero.Magazine!=4 || Hero.Reserve!=24 ||
            Hero.Barrier || Guest.Health!=125 || Guest.RelayArmor!=55 || Guest.Barrier)
             return Stop(TEXT("unexpected Soldier kit"));
@@ -554,10 +666,10 @@ struct FTake
         }
         if(!S->bFromLobby || !S->bHumansOnly || S->Warmup>0 || Me->bMenu || Me->bFrontFocus ||
            !S->Playlist.Len()) return;
-        if((Launcher() || Moving || Duet) && !Host && Camera.IsValid()){
+        if((Launcher() || Moving || Duet || Pistol) && !Host && Camera.IsValid()){
             if(PC->GetViewTarget()!=Camera.Get()) return Stop(TEXT("lost side camera"));
         }else if(PC->GetViewTarget()!=Me) return;
-        if(!Anchor && S->Playlist!="DM" && S->Playlist!="INSTAGIB" && S->Playlist!="INSTAFREEZE")
+        if(!Anchor && !Pistol && S->Playlist!="DM" && S->Playlist!="INSTAGIB" && S->Playlist!="INSTAFREEZE")
             return Stop(TEXT("wrong match"));
         if(Moving && (Launcher() || S->Layout!="Foundry" || ArenaCatalog::IsCircuit(S)))
             return Stop(TEXT("wrong moving match"));
@@ -567,29 +679,31 @@ struct FTake
         auto* Guest=Host?Peer:Me;
         auto* Gear=Hero->FindComponentByClass<UArenaGear>();
         if(!Gear || !Hero->Eyes || !Hero->Wounds.Life) return;
-        if(Anchor){
+        if(Anchor || Pistol){
             auto* Soldier=Cast<ARelayRunner>(Me);
             auto* Rival=Cast<ARelayRunner>(Peer);
             if(!Soldier || !Rival || S->Playlist!="CTF" || S->Layout!="Sunlock" || S->BotSlots ||
                Me->Scorecard()->Team==Peer->Scorecard()->Team) return Stop(TEXT("wrong Soldier match"));
             if(S->Elapsed<.3f || Me->Health<=0 || Peer->Health<=0 || !PC->PlayerInput || (!Host && PC->AcknowledgedPawn!=Me)) return;
+            const FKey RoleKey=Pistol?(Host?EKeys::Nine:EKeys::Six):EKeys::Four;
             if(!RoleTapped){
                 RoleTapped=true;
-                Key(*PC,EKeys::Four,true);
-                UE_LOG(LogTemp,Display,TEXT("REMOTE input Four down"));
+                Key(*PC,RoleKey,true);
+                UE_LOG(LogTemp,Display,TEXT("REMOTE input %s down"),*RoleKey.ToString());
                 return;
             }
             if(!RoleUp){
                 RoleUp=true;
-                Key(*PC,EKeys::Four,false);
-                UE_LOG(LogTemp,Display,TEXT("REMOTE input Four up"));
+                Key(*PC,RoleKey,false);
+                UE_LOG(LogTemp,Display,TEXT("REMOTE input %s up"),*RoleKey.ToString());
             }
-            if(Soldier->RelayRole!=Relay::Anchor || Rival->RelayRole!=Relay::Anchor ||
+            if(Soldier->RelayRole!=(Pistol?(Host?Relay::Engineer:Relay::Weaver):Relay::Anchor) ||
+               Rival->RelayRole!=(Pistol?(Host?Relay::Weaver:Relay::Engineer):Relay::Anchor) ||
                Soldier->RelayWeaponSlot || Rival->RelayWeaponSlot){
                 if(Id!=INDEX_NONE) Stop(TEXT("changed Soldier role"));
                 return;
             }
-            if(!Host && Charging && !ShieldUp){
+            if(Anchor && !Host && Charging && !ShieldUp){
                 if(!ShieldTapped && Soldier->SupportReady()){
                     ShieldTapped=true;
                     Key(*PC,EKeys::E,true);
@@ -611,20 +725,20 @@ struct FTake
             if(Hero->Health<=0 || Guest->Health<=0 || Hero->Frozen || Guest->Frozen) return;
             // The pad mask first becomes live in GearPool's component tick
             // after warmup. Let that tick complete before testing its bit.
-            if(Launcher() && Host && ReadyAt==0.){ ReadyAt=W->GetTimeSeconds()+.1; return; }
-            if(Launcher() && Host && W->GetTimeSeconds()<ReadyAt) return;
+            if((Launcher() || Pistol) && Host && ReadyAt==0.){ ReadyAt=W->GetTimeSeconds()+.1; return; }
+            if((Launcher() || Pistol) && Host && W->GetTimeSeconds()<ReadyAt) return;
             Id=Hero->Scorecard()->GetPlayerId();
             Life=Hero->Wounds.Life;
             if(!Host && !Seen(TEXT("aim"))){ Id=INDEX_NONE; return; }
             Shooter=Hero; Other=Guest; Health=Guest->Health;
-            Goal=Minigun?16:Chorus?12:Duet?4:(Anchor || Circuit())?2:S->Playlist=="DM"?3:1;
+            Goal=Minigun?16:Chorus?12:Duet?4:(Anchor || Pistol || Circuit())?2:S->Playlist=="DM"?3:1;
             Deadline=Hero->LastAccepted;
             ReadyAt=W->GetTimeSeconds()+.55;
             InitialSequence=Gear->ShotSequence();
             UE_LOG(LogTemp,Display,TEXT("REMOTE ready role=%s mode=%s id=%d life=%u guest=%d"),
                 Host?TEXT("host"):TEXT("observer"),*S->Playlist,Id,Life,Guest->Scorecard()->GetPlayerId());
             if(Host){
-                if(Anchor) return StageAnchor(*CastChecked<ARelayRunner>(Hero),*CastChecked<ARelayRunner>(Guest));
+                if(Anchor || Pistol) return StageAnchor(*CastChecked<ARelayRunner>(Hero),*CastChecked<ARelayRunner>(Guest));
                 if(!Wall(*W,*Hero,*Guest)) return Stop(TEXT("no safe wall"));
                 if(Hammer) return StageHammer(*S,*Hero,*Guest);
                 if(Translocator){
@@ -642,7 +756,7 @@ struct FTake
             }
         }
         if(Hero!=Shooter.Get() || Guest!=Other.Get() || Hero->Scorecard()->GetPlayerId()!=Id ||
-           Hero->Wounds.Life!=Life || Hero->Health<=0 || ((Hammer || Anchor)?Guest->Health<=0:Guest->Health<Health) || Guest->Frozen ||
+           Hero->Wounds.Life!=Life || Hero->Health<=0 || ((Hammer || Anchor || Pistol)?Guest->Health<=0:Guest->Health<Health) || Guest->Frozen ||
            Hero->Frozen || S->Winner>=0) return Stop(TEXT("life or target changed"));
         if(!Host) return;
         if(Collecting){
@@ -667,6 +781,7 @@ struct FTake
             if(!Mark(TEXT("aim"))) return Stop(TEXT("aim signal"));
             UE_LOG(LogTemp,Display,TEXT("REMOTE aim id=%d life=%u yaw=%.3f pitch=%.3f"),Id,Life,Aim.Yaw,Aim.Pitch);
         }
+        if(Pistol) return FirePistol(*PC,*CastChecked<ARelayRunner>(Hero),*CastChecked<ARelayRunner>(Guest));
         if(Anchor) return FireAnchor(*PC,*CastChecked<ARelayRunner>(Hero),*CastChecked<ARelayRunner>(Guest));
         if(Translocator) return FireDisc(*PC,*S,*Hero,*Gear);
         if(Hammer) return FireHammer(*PC,*Hero,*Guest,*Gear);
@@ -907,7 +1022,7 @@ struct FTake
         if(!S || W->GetNetMode()!=NM_Client || !G || !Guest || !Guest->Eyes || !Guest->IsLocallyControlled() ||
            Guest->bReduced!=Reduced || !Pawn->Scorecard() || Pawn->Scorecard()->GetPlayerId()!=Id ||
            Pawn->IsLocallyControlled() || Pawn->Wounds.Life!=Life || S->Warmup>0 || S->bLobbyOpen ||
-           S->Winner>=0 || Guest->Frozen || ((Hammer || Anchor)?Guest->Health<=0:Guest->Health<Health) || Pawn->Frozen || Pawn->Health<=0)
+           S->Winner>=0 || Guest->Frozen || ((Hammer || Anchor || Pistol)?Guest->Health<=0:Guest->Health<Health) || Pawn->Frozen || Pawn->Health<=0)
             return Stop(TEXT("invalid remote state"));
         auto& World=*W;
         auto& Hero=*Pawn;
@@ -1090,7 +1205,7 @@ struct FTake
         if(Vortex && Gear.RemoteFlashSection()!=INDEX_NONE) return Stop(TEXT("unexpected Vortex flash"));
         if(Moving && Item.Form!=ArenaCatalog::EForm::Pulse && Gear.RemoteFlashSection()!=INDEX_NONE)
             return Stop(TEXT("unexpected rail flash"));
-        if(Item.Form==ArenaCatalog::EForm::Pulse || ((Circuit() || Anchor) && !Hammer && !Translocator && Preroll>=30)){
+        if(Item.Form==ArenaCatalog::EForm::Pulse || ((Circuit() || Anchor || Pistol) && !Hammer && !Translocator && Preroll>=30)){
             // Remaining time is decremented after the section is shown.
             // Probe the rendered card itself, even on a long frame.
             const int32 Section=Gear.RemoteFlashSection();
@@ -1121,7 +1236,7 @@ struct FTake
         double Span=0.;
         auto Clear=[&](){
             Span=(Pixel(Tip)-Pixel(Grip)).Size();
-            if(!FMath::IsFinite(Span) || Span<(Translocator?45.:Duet?100.:170.)) return false;
+            if(!FMath::IsFinite(Span) || Span<(Translocator?45.:Duet?100.:Pistol?140.:170.)) return false;
             if(Duet){
                 if((Pixel(LeftTip)-Pixel(LeftHand)).Size()<100. || (Pixel(Tip)-Pixel(LeftTip)).Size()<90. ||
                    (Pixel(Head)-Pixel(Tip)).Size()<140. || (Pixel(Head)-Pixel(LeftTip)).Size()<140.) return false;
@@ -1140,7 +1255,7 @@ struct FTake
         };
         if(!Frame && !Preroll){
             // Leave space beyond the socket for the first travelling samples.
-            Look=Launcher()?FMath::Lerp(Head,Tip,.80):FMath::Lerp(Head,Center,.6)-FVector::UpVector*4.;
+            Look=(Launcher() || Pistol)?FMath::Lerp(Head,Tip,.80):FMath::Lerp(Head,Center,.6)-FVector::UpVector*4.;
             const FVector Forward=Hero.GetActorForwardVector().GetSafeNormal2D();
             auto Select=[&](){
                 if(Translocator){
@@ -1216,6 +1331,14 @@ struct FTake
                         }
                     return false;
                 }
+                if(Pistol){
+                    for(double Angle:{86.,-86.,90.,-90.})
+                        for(double Range:{245.,270.,220.}){
+                            Eye=Look+Forward.RotateAngleAxis(Angle,FVector::UpVector)*Range+FVector::UpVector*12.;
+                            if(Clear() && (Pixel(Tip)-Pixel(Head)).Size()>=150.) return true;
+                        }
+                    return false;
+                }
                 if(Anchor){
                     // Allow a delayed second replication sample to travel
                     // beyond the muzzle without losing the head or grip.
@@ -1240,13 +1363,13 @@ struct FTake
             Lens->PostProcessSettings=Guest->Eyes->PostProcessSettings;
             Lens->PostProcessBlendWeight=Guest->Eyes->PostProcessBlendWeight;
             // FLaunchFrame queries the first local player, not the render target.
-            if(Launcher() || Moving || Duet) W->GetFirstPlayerController()->SetViewTarget(Cam);
+            if(Launcher() || Moving || Duet || Pistol) W->GetFirstPlayerController()->SetViewTarget(Cam);
         }
         const auto& PP=Lens->PostProcessSettings;
         if(!Clear() || (PP.bOverride_AutoExposureMethod && PP.AutoExposureMethod==EAutoExposureMethod::AEM_Manual))
             return Stop(TEXT("framing or exposure"));
         ArenaReelTextures::StreamingView(W,Eye,Width,Lens->FOVAngle);
-        if(Launcher() || Duet){
+        if(Launcher() || Duet || Pistol){
             const FString IdSuffix=Stock->GetStaticMesh()->GetName().RightChop(3);
             const int32 BodyWidth=ArenaReelTextures::Resident(*Stock,IdSuffix);
             const int32 RotorWidth=ArenaReelTextures::Resident(*Action,IdSuffix);
@@ -1322,6 +1445,14 @@ struct FTake
             PreviousRoot=Root;
             PreviousTip=Tip;
             if(Item.Form==ArenaCatalog::EForm::Pulse && Frame>=30) RecordGlint(*S);
+        }
+        if(Pistol){
+            const FVector Palm=Rig->GetSocketTransform(Socket).TransformPosition(ArenaGripPose::HandPalmLocalOffset());
+            if(Socket!=TEXT("hand_r") || Item.Form!=ArenaCatalog::EForm::RailPistol || Rig->bHiddenInGame ||
+               Rig->IsBoneHidden(Rig->GetBoneIndex(TEXT("head"))) || Stock->bHiddenInGame || Mount->bHiddenInGame ||
+               Action->bHiddenInGame || W->GetFirstPlayerController()->GetViewTarget()!=Cam ||
+               !PistolFrame(*S,*CastChecked<ARelayRunner>(Guest),*Stock,Tip,Head,Palm,Pixel,Query))
+                return Stop(TEXT("pistol grip, pose or flight"));
         }
         if(Launcher()){
             auto* Viewer=W->GetFirstPlayerController();
@@ -1538,6 +1669,23 @@ struct FTake
             Signal.R,Signal.G,Signal.B,Eye.X,Eye.Y,Eye.Z,Look.X,Look.Y,Look.Z,Span,
             Tip.X,Tip.Y,Tip.Z,TipPx.X,TipPx.Y,GripPx.X,GripPx.Y,uint32(Accepted),Gear.RemoteFlashTime(),int32(Reduced),uint64(GFrameCounter));
         if(++Frame==30 && !Mark(TEXT("fire"))) return Stop(TEXT("trigger signal"));
+        if(Pistol){
+            const auto* Victim=CastChecked<ARelayRunner>(Guest);
+            const int32 Shots=Charging?2:1;
+            const bool Confirmed=Seen(Charging?TEXT("secondHit"):TEXT("firstHit"));
+            const bool Damage=Victim->Health==150-16*Shots && Victim->RelayArmor==100-16*Shots;
+            const bool Cued=Accepted==(Reduced?0:Shots) && Draws==Shots;
+            Settled=Confirmed && Damage && Cued && LastPistolFrame<Frame-1 && Stroke.IsNearlyZero(.001)?Settled+1:0;
+            if(!Charging && Settled>=8){
+                if(!Mark(TEXT("charge"))) return Stop(TEXT("second pistol signal"));
+                Charging=true;
+                Strands.Reset();
+                Settled=0;
+            }
+            if(Charging && Settled>=20 && Frame>=120) return Stop(TEXT("complete"));
+            if(Frame>=480) Stop(TEXT("missing pistol recovery"));
+            return;
+        }
         if(Anchor){
             const bool Confirmed=Seen(Charging?TEXT("secondHit"):TEXT("firstHit"));
             const auto* Target=CastChecked<ARelayRunner>(Guest);
@@ -1604,6 +1752,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Take.Duet=FParse::Param(Args,TEXT("RemoteDuet"));
     Take.Translocator=FParse::Param(Args,TEXT("RemoteTranslocator"));
     Take.Anchor=FParse::Param(Args,TEXT("RemoteAnchor"));
+    Take.Pistol=FParse::Param(Args,TEXT("RemoteRailPistol"));
     Take.Hammer=FParse::Param(Args,TEXT("RemoteHammer"));
     Take.Minigun=FParse::Param(Args,TEXT("RemoteMinigun"));
     Take.Chorus=FParse::Param(Args,TEXT("RemoteChorus"));

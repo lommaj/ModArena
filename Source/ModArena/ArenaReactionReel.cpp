@@ -12,6 +12,7 @@
 #include "ArenaCatalog.h"
 #include "ArenaAim.h"
 #include "ArenaReelTextures.h"
+#include "ArenaTeamBots.h"
 #include "ArenaViewModel.h"
 #include "ArenaGear.h"
 #include "Conversion/CircuitPlay.h"
@@ -196,8 +197,17 @@ struct FReel
     int32 BeaconFirst=INDEX_NONE;
     bool Close() const { return Hammer() || (!Circuit && !RelaySurface() && FocusKey==FluxKey); }
     bool Anchor=false,Swift=false,SupportHeld=false;
-    bool RelaySurface() const { return Anchor || Swift; }
-    uint8 RelayJob() const { return Swift?Relay::Courier:Relay::Anchor; }
+    FString Service;
+    bool ServiceRun() const { return !Service.IsEmpty(); }
+    bool ServiceTool() const { return ServiceRun() && Service!="RailPistol"; }
+    bool RelaySurface() const { return Anchor || Swift || ServiceRun(); }
+    uint8 RelayJob() const { return ServiceRun()?(Service=="Injector"?Relay::Mender:Relay::Engineer):Swift?Relay::Courier:Relay::Anchor; }
+    int32 ServiceKit() const { return !ServiceTool()?Relay::Engineer:Relay::Count+(Service=="Injector"?4:1); }
+    TWeakObjectPtr<ARelayRunner> ServiceTarget;
+    int32 ServiceHP=0,ServiceArmor=0,ServiceAmmo=0,ServiceRays=0,ServiceReplies=0;
+    int32 ServiceMotion=0,ServiceLight=0,ServiceFlashes=0,ServiceDraw=0;
+    bool ServiceShield=false;
+    FVector ServiceOrigin=FVector::ZeroVector;
     FRotator AnchorAim=FRotator::ZeroRotator;
     TWeakObjectPtr<UStaticMeshComponent> AnchorShell;
     int32 AnchorStart=INDEX_NONE,AnchorCount=0;
@@ -580,9 +590,11 @@ struct FReel
             const auto* Soldier=Cast<ARelayRunner>(Source);
             const int32 Kit=ArenaCatalog::Kit(Source);
             const bool Valid=Soldier && Source==FocusOwner.Get() && Soldier->Wounds.Life==ArmedLife &&
-                Kit==RelayJob() && !Soldier->RelayWeaponSlot && Held && RightHeld==Heavy &&
+                Kit==(ServiceRun()?ServiceKit():int32(RelayJob())) && Soldier->RelayRole==RelayJob() &&
+                Soldier->RelayWeaponSlot==uint8(ServiceTool()) && Held && RightHeld==Heavy &&
                 PC->IsInputKeyDown(EKeys::LeftMouseButton)!=Heavy && PC->IsInputKeyDown(EKeys::RightMouseButton)==Heavy &&
-                (Swift?((Heavy?CaptureFrame>=144 && CaptureFrame<180:CaptureFrame>=60 && CaptureFrame<105) &&
+                (ServiceRun()?(!Heavy && Accepted<2 && CaptureFrame==(Accepted?144:60)):
+                Swift?((Heavy?CaptureFrame>=144 && CaptureFrame<180:CaptureFrame>=60 && CaptureFrame<105) &&
                     Soldier->Loaded()==35-Accepted && Soldier->Spare()==144):
                     (Accepted<2 && Heavy==(Accepted==1) && CaptureFrame==(Heavy?144:60) &&
                     Soldier->Loaded()==3-Accepted && Soldier->Spare()==24));
@@ -833,10 +845,16 @@ struct FReel
         FParse::Value(FCommandLine::Get(),TEXT("ReelSeconds="),Seconds);
         FParse::Value(FCommandLine::Get(),TEXT("ReelWeaponKey="),FocusKey);
         FParse::Value(FCommandLine::Get(),TEXT("ReelSurface="),SurfaceArena);
+        if(FParse::Value(FCommandLine::Get(),TEXT("ReelService="),Service)){
+            if((Service!="Wrench" && Service!="Injector" && Service!="RailPistol") || SurfaceArena.IsEmpty() ||
+               !FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots")) || (FocusKey && FocusKey!=RelayJob()+1)) return false;
+            FocusKey=RelayJob()+1;
+        }
         if(!SurfaceArena.IsEmpty()){
             const auto* Board=World.GetGameState<AArenaState>();
             const bool RelayMap=Board && Board->Playlist=="CTF" && ArenaCatalog::Profile(Board)=="relay" &&
                 (SurfaceArena=="Sunlock" || SurfaceArena=="Cableworks");
+            if(ServiceRun() && !RelayMap) return false;
             Anchor=RelayMap && FocusKey==Relay::Anchor+1;
             Swift=RelayMap && FocusKey==Relay::Courier+1;
             if(!Board || Board->Layout!=SurfaceArena || Board->FreeRun || Seconds!=5 ||
@@ -863,7 +881,7 @@ struct FReel
                  (State->Playlist=="INSTAFREEZE" && Pack=="instafreeze"));
             if(!RailSurface && !RelaySurface() && State->Playlist!="DM") return false;
             if(RelaySurface() && (Sustained || AltHold || ArenaAim::Mode(State)!=ArenaAim::EMode::Alternate ||
-               !FParse::Param(FCommandLine::Get(),Swift?TEXT("SwiftGripStudy"):TEXT("AnchorGripStudy")) ||
+               !FParse::Param(FCommandLine::Get(),ServiceRun()?TEXT("ServiceGripStudy"):Swift?TEXT("SwiftGripStudy"):TEXT("AnchorGripStudy")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("LaunchProof")) ||
                !FParse::Param(FCommandLine::Get(),TEXT("PulseProof")))) return false;
             Circuit=ArenaCatalog::IsCircuit(State);
@@ -887,7 +905,7 @@ struct FReel
             if((!Circuit && !RailSurface && !RelaySurface() && Pack!=TEXT("arena")) || FocusKey>Rows.Num()) return false;
             const auto& Row=Rows[FocusKey-1];
             UE_LOG(LogTemp,Display,TEXT("REEL focus key=%d weapon=%s sustain=%d"),
-                FocusKey,Row.Label,int32(Sustained));
+                FocusKey,ServiceRun()?*Service.ToUpper():Row.Label,int32(Sustained));
         }
         RailCycle=FParse::Param(FCommandLine::Get(),TEXT("ReelRailCycle"));
         if(RailCycle && !RailSurface) return false;
@@ -1802,6 +1820,8 @@ struct FReel
         return WorldSize>=2048;
     }
 
+    #include "ArenaServiceReel.inl"
+
     // Use both triggers, a short strafe and the class support key (haste or barrier).
     // Never grant stock or teleport the class pawn.
     void FilmRelay(UWorld& World,AArenaRunner& Hero,APlayerController& PC,float Dt)
@@ -1809,6 +1829,7 @@ struct FReel
         auto* Pawn=Cast<ARelayRunner>(&Hero);
         if(!Pawn || PC.GetViewTarget()!=Pawn || Hero.bMenu || Pawn->bRoleMenu)
             return Stop(TEXT("lost Relay pawn"));
+        if(ServiceRun()) return FilmService(World,*Pawn,PC,Dt);
         if(!Frame){
             Pawn->SelectRole(RelayJob());
             if(Pawn->RelayRole!=RelayJob() || Pawn->RelayWeaponSlot || !Pawn->SupportReady() ||
@@ -1958,7 +1979,7 @@ struct FReel
         if(!Gear || Hero->Frozen || (RelaySurface()?Hero->Wounds.Life!=ArmedLife:
            Gear->InventoryLife()!=ArmedLife || Gear->Local.Life!=ArmedLife) ||
            State->RoundNumber!=SurfaceRound) return Stop(TEXT("surface life or round changed"));
-        const bool Legacy=!Circuit && (FocusKey==2 || FocusKey==3);
+        const bool Legacy=!Circuit && !RelaySurface() && (FocusKey==2 || FocusKey==3);
         const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
         const bool Vortex=!Circuit && FocusKey==6;
         const bool Duet=DuetSurface();
@@ -1997,7 +2018,7 @@ struct FReel
                 ++Actions;
                 continue;
             }
-            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || ContactSurface() || RotarySurface() || Anchor) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex || ContactSurface() || RotarySurface() || RelaySurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
@@ -2057,6 +2078,12 @@ struct FReel
                 }
                 Params.AddIgnoredComponent(Blocker);
             }
+        }
+        if(ServiceRun() && CaptureFrame>=30 && (!Body || !Drum || Collectors!=1 || Actions!=1 ||
+           Hands!=(Service=="Injector"?2:1) || !SampleService(*State,*Hero,*PC,*Body,*Drum,Signal))){
+            UE_LOG(LogTemp,Warning,TEXT("REEL invalid %s f=%d collectors=%d actions=%d hands=%d shots=%d rays=%d"),
+                *Service,CaptureFrame,Collectors,Actions,Hands,Accepted,ServiceRays);
+            return Stop(TEXT("invalid service assembly or outcome"));
         }
         if(Swift && CaptureFrame>=30 && (Item.Form!=ArenaCatalog::EForm::Courier || !Body || !Drum || !SwiftRight ||
             Collectors!=1 || Actions!=2 || Hands!=2 || !SampleSwift(*State,*Hero,*PC,*Gear,*Body,*Drum,*SwiftRight,Signal)))
@@ -2611,7 +2638,9 @@ void ObserveKnifePulse(const ACharacter* Source)
 {
     // PresentPulse invokes this immediately before the authoritative
     // PULSE_SEND and the local draw. Exclude bot shots in the same tick.
-    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface() || ActiveReel->ContactSurface() || ActiveReel->RotarySurface()) &&
+    if(ActiveReel && ActiveReel->ServiceRun() && !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
+       Source==ActiveReel->FocusOwner.Get()) ++ActiveReel->ServiceRays;
+    if(ActiveReel && (ActiveReel->OwnerOptics || ActiveReel->DuetSurface() || ActiveReel->ContactSurface() || ActiveReel->RotarySurface() || ActiveReel->ServiceRun()) &&
        !ActiveReel->Done && ActiveReel->CaptureFrame>=0 &&
        Source==ActiveReel->FocusOwner.Get())
         UE_LOG(LogTemp,Display,TEXT("REEL ownerRay f=%d engine=%llu"),ActiveReel->CaptureFrame,uint64(GFrameCounter));
@@ -2707,7 +2736,7 @@ static FDelayedAutoRegisterHelper Register(EDelayedRegisterRunPhase::EndOfEngine
     Reel.Tick=FWorldDelegates::OnWorldPreActorTick.AddRaw(&Reel,&FReel::Direct);
     if(FParse::Param(Args,TEXT("ReelKnife")))
         Reel.KnifeTick=FWorldDelegates::OnWorldPostActorTick.AddRaw(&Reel,&FReel::KnifePost);
-    else if(FParse::Param(Args,TEXT("ReelOwnerOptics")) || FParse::Param(Args,TEXT("ReelDuetSurface")) ||
+    else if(FParse::Param(Args,TEXT("ServiceGripStudy")) || FParse::Param(Args,TEXT("ReelOwnerOptics")) || FParse::Param(Args,TEXT("ReelDuetSurface")) ||
             FParse::Param(Args,TEXT("FluxGripStudy")) || FParse::Param(Args,TEXT("ChorusGripStudy")) ||
             FParse::Param(Args,TEXT("MinigunGripStudy")) || FParse::Param(Args,TEXT("HammerGripStudy")) || FParse::Param(Args,TEXT("TranslocatorGripStudy")) ||
             (FCString::Strifind(Args,TEXT("-ReelSurface=")) && FCString::Strifind(Args,TEXT("-ReelWeaponKey=8")) && FParse::Param(Args,TEXT("ReelAlternateHold"))))
