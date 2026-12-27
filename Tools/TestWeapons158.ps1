@@ -130,9 +130,19 @@ if ($packs.Beam[0].Form -cne 'Sleeve' -or $packs.InstaFreeze[0].Form -cne 'Beam'
     throw 'Reserve the Sleeve form for Instagib Lance and the Beam form for Glacier'
 }
 $view = Get-Content "$source/ArenaViewModel.h" -Raw
-$arm = [regex]::Match($view,'LanceArmPath\s*=\s*TEXT\("(/Game/[^"]+)"\)').Groups[1].Value
-if ($arm -cne '/Game/Pickups/Armory/Actions/SM_LanceSleeve_Arm') { throw 'Review the Lance first-person arm path' }
-Test-WeaponPackage $arm
+$armRoot = [regex]::Match($view,'ArmRoot\s*=\s*TEXT\("(/Game/[^"]+)"\)').Groups[1].Value
+if ($armRoot -cne '/Game/Rigs/FirstPerson/SM_Arm_' -or
+    !(Get-Content "$root/Config/DefaultGame.ini" -Raw).Contains('+DirectoriesToAlwaysCook=(Path="/Game/Rigs/FirstPerson")')) {
+    throw 'Review character forearm package and cook paths'
+}
+if ((Get-Content "$source/ArenaViewModel.cpp" -Raw).Contains('SM_LanceSleeve_Arm') -or
+    (Test-Path -LiteralPath "$root/Content/Pickups/Armory/Actions/SM_LanceSleeve_Arm.uasset") -or
+    (Test-Path -LiteralPath "$root/Content/Pickups/Armory/Atelier/Sleeve158/MI_AF_LanceSleeve_Arm.uasset")) {
+    throw 'Keep the Lance fit reference outside the game and bind to the dressed character'
+}
+$roster = @(Get-ChildItem "$root/Content/Rigs/Roster" -Filter 'SK_*.uasset')
+if ($roster.Count -lt 8) { throw 'Missing roster characters' }
+foreach ($skin in $roster) { Test-WeaponPackage ($armRoot + $skin.BaseName.Substring(3)) }
 $arc = Get-Content "$source/ArenaActionPath.h" -Raw
 if(!$packages.Contains('/Game/Pickups/Armory/SM_Arc158') -or
    !$arc.Contains('ArenaArcNeedle=TEXT("/Game/Pickups/Armory/Actions/SM_Arc158_Needle")')){
@@ -215,7 +225,7 @@ $art = Get-Content "$source/ArenaProjectileArt.cpp" -Raw
 $projectiles = [regex]::Matches($art,'/Game/Projectiles/SM_Proj_\w+')
 if ($projectiles.Count -ne 5) { throw 'Review authored projectile models' }
 foreach ($projectile in $projectiles) { Test-WeaponPackage $projectile.Value }
-if ($packages.Count -ne 145) { throw 'Review expected 145 distinct Unreal packages including the grapple hub, shoes, braid, Arc needle and paired feeds' }
+if ($packages.Count -ne (144 + $roster.Count)) { throw 'Review expected 144 weapon and equipment packages plus one forearm per roster model' }
 
 # Check the bundled overrides against the release slot order. These fixtures do
 # not add new weapon meshes. Changes require a review of the plan's mappings.
@@ -261,4 +271,4 @@ if (Compare-Object @('CadenceDuel','CrestDuel','GlyphDuel','TempoDuel') $profile
 }
 "Surface approvals recorded $approved/$($rows.Count). Open rows $($rows.Count - $approved)."
 if ($RequireSurfaceApproval -and $approved -ne $rows.Count) { throw 'Surface review incomplete' }
-"PASS static coverage for $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 49 body/action pairs, $($forms.Count) forms, $($packages.Count) package headers including the Lance arm, reloads and projectiles."
+"PASS static coverage for $($rows.Count) rows (49 catalog, 2 shared, 1 variant, 1 special, 12 equipment, 5 interactions), 49 body/action pairs, $($forms.Count) forms, $($packages.Count) package headers including $($roster.Count) character forearms, reloads and projectiles."

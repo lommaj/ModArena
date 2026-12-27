@@ -1,5 +1,5 @@
 #requires -Version 7.4
-# Stage by default. After review, run with -UseVerified -Install to promote the ten sleeve packages.
+# Stage by default. After review, run with -UseVerified -Install to promote the eight hardware and surface packages.
 [CmdletBinding()]
 param(
     [string]$Stage='D:/MA/Art158',
@@ -108,6 +108,13 @@ if(!$UseVerified){$data | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $re
 Write-Host "Verified $($packages.Count) packages and $($results.lod0_triangles) LOD0 triangles. See $ready/sleeve_checked.json"
 if(!$Install){return}
 
+# The studio arm and its non-emissive material are fit references only.
+# First-person arms are extracted from the roster and installed separately.
+$packages=@($packages | Where-Object { $_ -cnotmatch 'LanceSleeve_Arm\.uasset$' })
+if($packages.Count -ne 8){throw 'Expected eight hardware and surface packages'}
+$installedHashes=[ordered]@{}
+foreach($rel in $packages){$installedHashes[$rel]=$data.packages[$rel]}
+
 $csv="$root/Docs/Art/Armory.csv"
 $rows=@{}
 foreach($row in Import-Csv -LiteralPath $csv){$rows.Add($row.Package,$row)}
@@ -136,6 +143,9 @@ foreach($rel in $packages){
     Copy-Item -LiteralPath "$ready/Content/$rel" -Destination $target
     $rows[$rel]=[pscustomobject]@{Source='Armory'; Package=$rel; SHA256=$data.packages[$rel]; License=$license}
 }
-Test-SleeveHashes "$root/Content" $packages $data.packages
+Test-SleeveHashes "$root/Content" $packages $installedHashes
+# Retain the 10-package Blender reference receipt and a distinct runtime receipt.
+$data.packages=$installedHashes
+$data | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$Stage/sleeve_installed.json" -Encoding utf8
 $rows.Values | Sort-Object Package | Export-Csv -LiteralPath $csv -UseQuotes AsNeeded -Encoding utf8
 Write-Host "Installed $($packages.Count) sleeve packages and updated Docs/Art/Armory.csv."

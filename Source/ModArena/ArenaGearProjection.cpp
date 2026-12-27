@@ -291,9 +291,19 @@ bool FArenaGearProjection::RunTest(const FString&)
         if(!TestNotNull(ArenaArcNeedle,Pointer)) return false;
         Assembly.Add(Pointer);
     }
-    auto* Arm=LoadObject<UStaticMesh>(nullptr,ArenaView::LanceArmPath);
-    if(!TestNotNull(ArenaView::LanceArmPath,Arm)) return false;
-    Assembly.Add(Arm);
+    const FString ArmPath=ArenaView::CharacterArmPath(Hero);
+    auto* Arm=ArmPath.IsEmpty()?nullptr:LoadObject<UStaticMesh>(nullptr,*ArmPath);
+    if(!TestNotNull(TEXT("Active outfit forearm ")+ArmPath,Arm)) return false;
+    TArray<UStaticMesh*> RosterArms;
+    for(const TCHAR* Name:{TEXT("CS_CT"),TEXT("CS_T"),TEXT("UT_Xan"),TEXT("UT_Commando"),
+        TEXT("Q3F_Trooper"),TEXT("Q3_Ranger"),TEXT("Q3_Visor"),TEXT("Variant_Cryo")}){
+        const FString Path=FString(ArenaView::ArmRoot)+Name;
+        auto* Part=LoadObject<UStaticMesh>(nullptr,*Path);
+        if(!TestNotNull(Path,Part)) return false;
+        RosterArms.Add(Part);
+    }
+    RosterArms.AddUnique(Arm);
+    Assembly.Append(RosterArms);
     FStaticMeshCompilingManager::Get().FinishCompilation(Assembly);
     for(const auto* Mesh:Assembly){
         const auto* Data=Mesh->GetRenderData();
@@ -303,6 +313,12 @@ bool FArenaGearProjection::RunTest(const FString&)
             !LOD.IndexBuffer.GetIndexDataSize() || LOD.IndexBuffer.GetNumIndices()%3){
             AddError(Mesh->GetName()+TEXT(" missing CPU triangle data"));return false;
         }
+    }
+    for(const auto* Outfit:RosterArms){
+        const auto& PointsArm=Outfit->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+        float MinX=MAX_flt;
+        for(uint32 J=0;J<PointsArm.GetNumVertices();++J) MinX=FMath::Min(MinX,PointsArm.VertexPosition(J).X);
+        if(!FMath::IsNearlyEqual(MinX,-42.f,.05f)){AddError(Outfit->GetName()+TEXT(" incomplete sleeve hem"));return false;}
     }
     // Check the player-facing bars on both displays, excluding the mirrored
     // set concealed behind the housing. Use imported Ion faces, not bounds.
@@ -423,7 +439,8 @@ bool FArenaGearProjection::RunTest(const FString&)
             if(Child->ComponentHasTag(TEXT("ArenaLanceArm"))){
                 const auto* Part=Cast<UStaticMeshComponent>(Child);
                 if(Forearm || !Part || !Part->IsVisible() || Part->bHiddenInGame || !Part->bOnlyOwnerSee ||
-                   Part->GetStaticMesh()!=Arm || !Part->GetRelativeTransform().Equals(FTransform::Identity) ||
+                   Part->GetStaticMesh()!=Arm || !ArenaView::MatchesCharacter(Part) ||
+                   !Part->GetRelativeTransform().Equals(FTransform::Identity) ||
                    Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
                    Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision || Part->CanEverAffectNavigation()){
                     AddError(TEXT("Invalid Lance forearm mount"));return false;
@@ -550,25 +567,27 @@ bool FArenaGearProjection::RunTest(const FString&)
                     // The garment starts behind the cuff. Validate the moving
                     // garment itself, including the low initial reveal, turn
                     // and firing kick, separately from the seated grip below.
-                    const auto& Cloth=Arm->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
-                    const auto Samples=ArenaView::SleeveEntrySamples(Fit,Ratio);
-                    double VisibleDepth=DBL_MAX;
-                    for(int32 I=0;I<Samples.Num();++I){
-                        const float Time=I/60.f;
-                        const auto ToScreen=Samples[I].ToMatrixWithScale()*Lenses.Last();
-                        for(uint32 J=0;J<Cloth.GetNumVertices();++J){
-                            const FVector V(Cloth.VertexPosition(J));
-                            const auto P=ToScreen.TransformFVector4(FVector4(V,1.));
-                            if(P.ContainsNaN() || P.Y>-.12*P.W || (V.X< -41.9 && P.Y>=-P.W)){
-                                AddError(FString::Printf(TEXT("Sleeve entry in aim or cut end exposed %dx%d t=%.3f"),Size.X,Size.Y,Time));
-                                return false;
+                    for(const auto* Outfit: RosterArms){
+                        const auto& Cloth=Outfit->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer;
+                        const auto Samples=ArenaView::SleeveEntrySamples(Fit,Ratio);
+                        double VisibleDepth=DBL_MAX;
+                        for(int32 I=0;I<Samples.Num();++I){
+                            const float Time=I/60.f;
+                            const auto ToScreen=Samples[I].ToMatrixWithScale()*Lenses.Last();
+                            for(uint32 J=0;J<Cloth.GetNumVertices();++J){
+                                const FVector V(Cloth.VertexPosition(J));
+                                const auto P=ToScreen.TransformFVector4(FVector4(V,1.));
+                                if(P.ContainsNaN() || P.Y>-.12*P.W || (V.X< -41.9 && P.Y>=-P.W)){
+                                    AddError(FString::Printf(TEXT("Sleeve entry in aim or cut end exposed %dx%d t=%.3f arm=%s"),Size.X,Size.Y,Time,*Outfit->GetName()));
+                                    return false;
+                                }
+                                if(P.Y>=-P.W && FMath::Abs(P.X)<=P.W) VisibleDepth=FMath::Min(VisibleDepth,P.W);
                             }
-                            if(P.Y>=-P.W && FMath::Abs(P.X)<=P.W) VisibleDepth=FMath::Min(VisibleDepth,P.W);
                         }
+                        UE_LOG(LogTemp,Display,TEXT("LANCE_ENTRY viewport=%dx%d fov=%.0f samples=31 visibleDepth=%.2f near=%.2f"),
+                            Size.X,Size.Y,Fov,VisibleDepth,Near);
+                        TestTrue(TEXT("Sleeve entry clear of near plane"),VisibleDepth>Near && VisibleDepth<DBL_MAX);
                     }
-                    UE_LOG(LogTemp,Display,TEXT("LANCE_ENTRY viewport=%dx%d fov=%.0f samples=31 visibleDepth=%.2f near=%.2f"),
-                        Size.X,Size.Y,Fov,VisibleDepth,Near);
-                    TestTrue(TEXT("Sleeve entry clear of near plane"),VisibleDepth>Near && VisibleDepth<DBL_MAX);
                 }
                 // At 16:9 record the original and proposed composition in
                 // percentages of the active image. Bounds include the handle
@@ -611,7 +630,6 @@ bool FArenaGearProjection::RunTest(const FString&)
                     const auto Profile=ArenaView::Framing(Items[K]->Form,Ratio,ArenaView::IsInjector(Items[K]->Collector));
                     const auto Rig=Profile.Apply(Animated,Fit);
                     const FMatrix Clip=Rig.ToMatrixWithScale()*Lenses[K];
-                    int32 Inside=0;
                     const bool Sleeve=Items[K]->Form==ArenaCatalog::EForm::Sleeve;
                     const bool Pulse=Items[K]->Form==ArenaCatalog::EForm::Pulse;
                     if(Pulse || Sleeve || Items[K]->Form==ArenaCatalog::EForm::Beam){
@@ -625,21 +643,24 @@ bool FArenaGearProjection::RunTest(const FString&)
                             Lowest=FMath::Max(Lowest,360.*(1.-P.Y/P.W));
                         }
                     }
-                    const auto& GripPoints=Sleeve?
-                        Arm->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer:Points;
-                    for(uint32 J=0;J<GripPoints.GetNumVertices();++J){
-                        const FVector Point(GripPoints.VertexPosition(J));
-                        const auto V=Clip.TransformFVector4(FVector4(Point,1.));
-                        if(V.W<GripDepth){GripDepth=V.W;NearestHand=Items[K]->Label;}
-                        if(V.ContainsNaN() || V.W<=0 || V.Y>-.12*V.W){
-                            AddError(TEXT("Glove crosses aiming area"));return false;
+                    for(int32 Index=0;Index<(Sleeve?RosterArms.Num():1);++Index){
+                        int32 Inside=0;
+                        const auto& GripPoints=Sleeve?
+                            RosterArms[Index]->GetRenderData()->LODResources[0].VertexBuffers.PositionVertexBuffer:Points;
+                        for(uint32 J=0;J<GripPoints.GetNumVertices();++J){
+                            const FVector Point(GripPoints.VertexPosition(J));
+                            const auto V=Clip.TransformFVector4(FVector4(Point,1.));
+                            if(V.W<GripDepth){GripDepth=V.W;NearestHand=Sleeve?RosterArms[Index]->GetName():FString(Items[K]->Label);}
+                            if(V.ContainsNaN() || V.W<=0 || V.Y>-.12*V.W){
+                                AddError(TEXT("Glove crosses aiming area"));return false;
+                            }
+                            // The final ring is at X=-42 cm. Even during a fall
+                            // its nearest edge must continue below the viewport.
+                            if(Sleeve && Point.X< -41.9) SleeveExit=FMath::Min(SleeveExit,360.*(1.-V.Y/V.W));
+                            if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
                         }
-                        // The final ring is at X=-42 cm. Even during a fall
-                        // its nearest edge must continue below the viewport.
-                        if(Sleeve && Point.X< -41.9) SleeveExit=FMath::Min(SleeveExit,360.*(1.-V.Y/V.W));
-                        if(V.Y>=-V.W && FMath::Abs(V.X)<=V.W) ++Inside;
+                        if(Inside<MinGlove){MinGlove=Inside;MinHand=Sleeve?RosterArms[Index]->GetName():FString(Items[K]->Label);HandVertices=GripPoints.GetNumVertices();}
                     }
-                    if(Inside<MinGlove){MinGlove=Inside;MinHand=Items[K]->Label;HandVertices=GripPoints.GetNumVertices();}
                     if(!CoreFits(Clip,Ratio,Near) && ++CoreFailures<=3)
                         AddError(FString::Printf(TEXT("Core outside usable area %s %dx%d %.0f %s"),Items[K]->Label,Size.X,Size.Y,Fov,*Pose.Name));
                     const auto* Meter=Pointer && Items[K]->Form==ArenaCatalog::EForm::Arc?

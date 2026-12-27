@@ -118,7 +118,7 @@ $stages = @(
 )
 $manifests = @{}
 foreach ($stage in ($stages | Sort-Object -Unique)) {
-    foreach ($name in 'rig_verified.json','sleeve_verified.json') {
+    foreach ($name in 'rig_verified.json','sleeve_verified.json','sleeve_installed.json') {
         $file = Join-Path $stage $name
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         $manifest = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json -AsHashtable

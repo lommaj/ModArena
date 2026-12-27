@@ -5,13 +5,14 @@
 namespace ArenaCatalog { enum class EForm : uint8; struct FRow; }
 
 class AActor;
+class UStaticMeshComponent;
 class UProceduralMeshComponent;
 class AArenaState;
 namespace ArenaView
 {
 FVector Muzzle(ArenaCatalog::EForm Form);
-FTransform SleeveEntry(float Seconds);
-inline constexpr const TCHAR* LanceArmPath=TEXT("/Game/Pickups/Armory/Actions/SM_LanceSleeve_Arm");
+// First-person parts follow the dressed pawn, including spectator targets.
+inline constexpr const TCHAR* ArmRoot=TEXT("/Game/Rigs/FirstPerson/SM_Arm_");
 
 // A fresh profile is resolved from the displayed catalog item, including
 // spectator changes. No state is carried from the last weapon or mode.
@@ -30,6 +31,11 @@ inline bool IsInjector(const TCHAR* Collector)
     return Collector && FCString::Strcmp(Collector,TEXT("/Game/Pickups/Armory/SM_Injector158"))==0;
 }
 FFraming Framing(ArenaCatalog::EForm Form,double Aspect,bool bInjector=false);
+
+#if WITH_EDITOR
+FString CharacterArmPath(const AActor* Subject);
+bool MatchesCharacter(const UStaticMeshComponent* Arm);
+#endif
 
 #if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
 TArray<FTransform> SleeveEntrySamples(double Fit,double Ratio);

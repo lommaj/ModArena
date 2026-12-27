@@ -111,7 +111,7 @@ static bool Camera(const FArenaViewModel& Model,AArenaRunner* Hero,const ArenaCa
     const auto* Arm=Model.LanceArm.Get();
     if(Sleeve!=IsValid(Arm)) return false;
     if(Sleeve && (!Safe(Arm) || Arm->bHiddenInGame || !Arm->bOnlyOwnerSee || Arm->bOwnerNoSee ||
-       !Arm->GetStaticMesh() || Arm->GetStaticMesh()->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+       !ArenaView::MatchesCharacter(Arm) ||
        Arm->GetAttachParent()!=Body || !Arm->GetRelativeTransform().Equals(FTransform::Identity) ||
        !Safe(Model.Core.Get()) || Model.Core->GetNumSections()!=0)) return false;
     if(!IsValid(Glove) || !Glove->IsRegistered() || Glove->IsVisible()==(Missing || Sleeve) ||

@@ -20,6 +20,7 @@
 #include "Components/PoseableMeshComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "GoreLab.h"
 #include "Camera/CameraComponent.h"
@@ -1199,11 +1200,17 @@ struct FReel
             if(Part->ComponentHasTag(TEXT("ArenaGrip")) || Part->ComponentHasTag(TEXT("ArenaSupportGrip"))) ++Hands;
             auto* Stock=Cast<UStaticMeshComponent>(Part);
             if(Stock && Stock->ComponentHasTag(TEXT("ArenaLanceArm"))){
-                if(!Stock->GetStaticMesh() || Stock->GetStaticMesh()->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+                if(!ArenaView::MatchesCharacter(Stock) ||
                    !Stock->bOnlyOwnerSee || Stock->bOwnerNoSee || Stock->IsCollisionEnabled() ||
                    Stock->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson ||
                    (CaptureFrame>=(RailCycle?32:45) && !Stock->GetRelativeTransform().Equals(FTransform::Identity,.001)))
                     return Stop(TEXT("incorrect sleeve attachment"));
+                const int32 ArmWidth=ArenaReelTextures::ArmResident(*Stock);
+                if(CaptureFrame==0 || CaptureFrame==58 || ArmWidth<2048)
+                    UE_LOG(LogTemp,Display,TEXT("PLAYER_ARM frame=%d character=%s mesh=%s material=%s width=%d"),
+                        CaptureFrame,*GetNameSafe(Hero->GetMesh()->GetSkeletalMeshAsset()),
+                        *Stock->GetStaticMesh()->GetName(),*GetNameSafe(Stock->GetMaterial(0)),ArmWidth);
+                if(CaptureFrame>=32 && ArmWidth<2048) return Stop(TEXT("Missing or undersized character arm maps"));
                 ++Sleeves;
             }
             if((FocusKey==1 || VaultSurface() || WispSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&

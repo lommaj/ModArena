@@ -32,6 +32,30 @@
 namespace ArenaView
 {
 using ArenaCatalog::EForm;
+// A pose-specific extract of the character, with its original UVs. Don't
+// infer the outfit from the weapon, playlist or the local viewer's profile.
+static FString ArmPackage(const USkeletalMesh* Skin)
+{
+    if(!Skin) return {};
+    FString Name=Skin->GetOutermost()->GetName();
+    if(!Name.RemoveFromStart(TEXT("/Game/Rigs/Roster/SK_")) || Name.Contains(TEXT("/"))) return {};
+    return FString(ArmRoot)+Name;
+}
+
+#if WITH_EDITOR
+FString CharacterArmPath(const AActor* Subject)
+{
+    const auto* Runner=Cast<AArenaRunner>(Subject);
+    return Runner && Runner->GetMesh()?ArmPackage(Runner->GetMesh()->GetSkeletalMeshAsset()):FString{};
+}
+
+bool MatchesCharacter(const UStaticMeshComponent* Arm)
+{
+    const auto* Runner=Arm?Cast<AArenaRunner>(Arm->GetOwner()):nullptr;
+    return Runner && Arm->GetStaticMesh() && Arm->GetStaticMesh()->GetOutermost()->GetName()==CharacterArmPath(Runner) &&
+        Arm->GetNumMaterials()==1 && Arm->GetMaterial(0) && Arm->GetMaterial(0)==Runner->GetMesh()->GetMaterial(0);
+}
+#endif
 enum ECoat { Rubber, Graphite, Titanium, Porcelain, Signal, Flux, Glass, Count };
 
 // Owner feedback follows the confirmed result, independently of wrist motion.
@@ -1676,13 +1700,27 @@ struct FArenaViewModel
     TWeakObjectPtr<UProceduralMeshComponent> Body,Ring,Core;
     TWeakObjectPtr<UPointLightComponent> MuzzleLight;
     TWeakObjectPtr<UStaticMeshComponent> Collector,LanceArm;
-    int32 SleeveLife=INDEX_NONE;
-    float SleeveTime=.42f;
+    TWeakObjectPtr<USkeletalMesh> ArmSource;
 
-    void SeatArm()
+    void SyncArm(AArenaRunner* Subject)
     {
-        SleeveTime=.42f;
-        if(LanceArm.IsValid()) LanceArm->SetRelativeTransform(FTransform::Identity);
+        auto* Arm=LanceArm.Get();
+        if(!Arm) return;
+        const auto* Outfit=Subject->GetMesh();
+        auto* Skin=Outfit?Outfit->GetSkeletalMeshAsset():nullptr;
+        if(ArmSource.Get()!=Skin || ArmSource.IsStale()){
+            ArmSource=Skin;
+            const FString Path=ArenaView::ArmPackage(Skin);
+            auto* Part=!Path.IsEmpty() && FPackageName::DoesPackageExist(Path)?LoadObject<UStaticMesh>(nullptr,*Path):nullptr;
+            // Don't display the previous character during replication or on
+            // an unsupported rig. Leave the weapon itself fully operational.
+            Arm->EmptyOverrideMaterials();
+            Arm->SetStaticMesh(Part);
+            if(!Part && !Path.IsEmpty()) UE_LOG(LogTemp,Warning,TEXT("Missing character forearm %s"),*Path);
+        }
+        // A team change can replace the MID without changing the rig.
+        if(Arm->GetStaticMesh() && Outfit && Arm->GetMaterial(0)!=Outfit->GetMaterial(0))
+            Arm->SetMaterial(0,Outfit->GetMaterial(0));
     }
     TWeakObjectPtr<UPoseableMeshComponent> Grip;
     TWeakObjectPtr<UMaterialInstanceDynamic> GripSignal;
@@ -2273,17 +2311,18 @@ struct FArenaViewModel
         if(LanceArm.IsValid()){
             LanceArm->DestroyComponent();
             LanceArm.Reset();
+            ArmSource.Reset();
         }
         if(EquipCollector(Entry)){
-            // The clothed right arm docks inside the cuff. Keep it entirely out
-            // of the pickup and the third-person rig, which has its own arm.
+            // Only the hardware belongs to the weapon. The owner supplies
+            // the forearm and hand. World and pickup meshes never get a copy.
             if(Form==EForm::Sleeve){
-                if(auto* ArmMesh=LoadObject<UStaticMesh>(nullptr,LanceArmPath)){
-                    auto* Arm=NewObject<UStaticMeshComponent>(Hero);
-                    Arm->ComponentTags.Add(TEXT("ArenaLanceArm"));
-                    Arm->SetStaticMesh(ArmMesh);
-                    LanceArm=Make(Arm,Body.Get());
-                }else ReportFallback(Entry,TEXT("camera"),TEXT("arm"));
+                auto* Arm=NewObject<UStaticMeshComponent>(Hero);
+                Arm->ComponentTags.Add(TEXT("ArenaLanceArm"));
+                Arm->bForceMipStreaming=true;
+                ArmSource.Reset();
+                LanceArm=Make(Arm,Body.Get());
+                SyncArm(Hero);
             }
             if(Grip.IsValid()) Grip->SetHiddenInGame(Form==EForm::Sleeve);
             Body->ComponentTags.Remove(TEXT("ArenaCollectorFallback"));
@@ -2394,13 +2433,6 @@ static float ThrowWeight(double Remaining,bool Stable,bool Reduced)
 
 // Audited against the empty cuff and moving jaw meshes. The private
 // garment turns into its seat after the fingers have cleared the rim.
-FTransform ArenaView::SleeveEntry(float Seconds)
-{
-    const float Slide=1.f-FMath::SmoothStep(.08f,.42f,Seconds);
-    const float Twist=1.f-FMath::SmoothStep(.27f,.416f,Seconds);
-    return FTransform(FRotator(0.,0.,7.*Twist),FVector(-30.*Slide,0.,0.));
-}
-
 // Sample the same hand as this pose's flash, even with effects disabled.
 const UStaticMeshComponent* AArenaRunner::FiringCollector(uint8 FormId) const
 {
@@ -2442,7 +2474,6 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
             ViewModel->PrimeLower=0.;
         }
         if(ViewModel) ViewModel->HidePair();
-        if(ViewModel && ViewModel->SleeveTime<.42f) ViewModel->SeatArm();
         if(ViewModel && ViewModel->Body.IsValid() && ViewModel->Body->IsVisible()){
             ViewModel->ClearShotEffects();
             ViewModel->Body->SetVisibility(false,true);
@@ -2511,24 +2542,8 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
     // The viewed pawn supplies the item and feedback. Only the local viewer
     // decides whether it moves, including during a teammate or frag follow.
     const bool FullMotion=!Viewer->bStableView && !Viewer->bReduced && Viewer->EffectsPreset!=0;
-    if(Model.LanceArm.IsValid()){
-        bool bLocalSleeve=Viewer==this && !Watched;
-#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
-        bLocalSleeve&=ArenaView::Review.Subject.Get()!=this;
-#endif
-        // Menu, camera and motion changes must never start another insertion.
-        if(bLocalSleeve && Model.SleeveLife!=Wounds.Life){
-            Model.SleeveLife=Wounds.Life;
-            Model.SleeveTime=0.f;
-        }
-        if(Model.SleeveTime<.42f){
-            if(!bLocalSleeve || !FullMotion) Model.SeatArm();
-            else{
-                Model.SleeveTime=FMath::Min(.42f,Model.SleeveTime+FMath::Max(0.f,Dt));
-                Model.LanceArm->SetRelativeTransform(ArenaView::SleeveEntry(Model.SleeveTime));
-            }
-        }
-    }else Model.SleeveLife=INDEX_NONE;
+    // Raise the weapon with the character already seated in the cuff.
+    Model.SyncArm(this);
     const bool Driven=FullMotion && Viewer==this && !Legacy && Entry.Form!=EForm::Knot;
     const bool Busy=SaltViewer && (SaltViewer->Ammo.Reloading() || SaltViewer->ThrowingGrenade());
     // Local input sets Flash to .085 on a shot, then counts it down before
@@ -3188,12 +3203,11 @@ TArray<FTransform> ArenaView::SleeveEntrySamples(double Fit,double Ratio)
     const auto Frame=Framing(EForm::Sleeve,Ratio);
     for(int32 I=0;I<=30;++I){
         const float Dt=I?1.f/60:0.f;
-        const float Time=I/60.f;
         const FRotator Facing(0.,7.*I,0.);
         auto Step=Draw.Advance(Dt,Fit,Facing.Yaw,.8f,0.f,true,false,false,
             I>=14?FMath::Max(0.f,.085f-(I-14)/60.f):0.f,0.f,0.f,0.f,true);
         Handling.Advance(Step.Body,FHandlingProfile::For(EForm::Sleeve),Facing,Dt,Fit,true,I==14);
-        Samples.Add(SleeveEntry(Time)*Frame.Apply(Step.Body,Fit));
+        Samples.Add(Frame.Apply(Step.Body,Fit));
     }
     return Samples;
 }
@@ -3217,16 +3231,30 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
     PC->SetViewTarget(Hero);
     Hero->bStableView=Hero->bReduced=false;
     Hero->EffectsPreset=1;
+    auto* Outfit=Hero->GetMesh();
+    auto* Stock=Outfit->GetSkeletalMeshAsset();
+    auto Wear=[&](const FString& Name){
+        auto* Skin=LoadObject<USkeletalMesh>(nullptr,*(TEXT("/Game/Rigs/Roster/SK_")+Name));
+        if(!TestNotNull(Name,Skin)) return false;
+        Outfit->EmptyOverrideMaterials();
+        Outfit->SetSkeletalMesh(Skin);
+        return true;
+    };
+    if(!Wear(TEXT("Variant_Cryo"))) return false;
     Hero->UpdateViewModel(State,.016f);
     const auto* Model=Hero->ViewModel.Get();
     if(!TestTrue(TEXT("Sleeve arm"),Model && Model->LanceArm.IsValid())) return false;
     auto* Arm=Model->LanceArm.Get();
     auto Seated=[&]{return Arm->GetRelativeTransform().Equals(FTransform::Identity,.0001);};
-    TestTrue(TEXT("Unseated arm is private"),Arm->bOnlyOwnerSee && Arm->GetRelativeLocation().X< -29.);
-    TestTrue(TEXT("Wrist starts rotated"),FMath::IsNearlyEqual(Arm->GetRelativeRotation().Roll,7.,.001));
+    TestTrue(TEXT("Character starts seated and private"),Arm->bOnlyOwnerSee && Seated());
+    TestTrue(TEXT("First entry uses actual Cryo arm"),ArenaView::MatchesCharacter(Arm));
+    const auto EntryPose=Arm->GetRelativeTransform();
+    if(!Wear(TEXT("Q3_Ranger"))) return false;
+    Hero->UpdateViewModel(State,0.f);
+    TestTrue(TEXT("Outfit swap retains mount"),ArenaView::MatchesCharacter(Arm) && Arm->GetRelativeTransform().Equals(EntryPose));
     Hero->Flash=.085f;
     Hero->UpdateViewModel(State,.1f);
-    TestTrue(TEXT("Immediate shot does not gate or snap grip"),Model->Mechanism.Active && !Seated());
+    TestTrue(TEXT("Immediate shot with arm seated"),Model->Mechanism.Active && Seated());
     Hero->Flash=0.f;
     Hero->bMenu=true;
     Hero->UpdateViewModel(State,.016f);
@@ -3247,12 +3275,9 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
         Hero->UpdateViewModel(State,.01f);
         Hero->Health=100;
         ++Hero->Wounds.Life;
-        double Prev=-31.;
         for(int32 I=0;I<Hz/2;++I){
             Hero->UpdateViewModel(State,1.f/Hz);
-            const double X=Arm->GetRelativeLocation().X;
-            if(!TestTrue(TEXT("Respawn entry is monotone"),X>=Prev && X<=0. && (I || X< -29.))) return false;
-            Prev=X;
+            if(!TestTrue(TEXT("Respawn keeps arm inside cuff"),Seated() && ArenaView::MatchesCharacter(Arm))) return false;
         }
         TestTrue(TEXT("Arm reaches exact seat"),Seated());
     }
@@ -3266,8 +3291,27 @@ bool FArenaSleeveEntryTest::RunTest(const FString&)
         Hero->bReduced=Hero->bStableView=false;
         Hero->EffectsPreset=1;
         Hero->UpdateViewModel(State,.016f);
-        TestTrue(TEXT("Disabling motion or hitch completes entry"),Seated());
+        TestTrue(TEXT("Disabling motion or hitch keeps arm seated"),Seated());
     }
+    // Change character, then material only, without switching weapons or respawning.
+    for(const FString& Name:TArray<FString>{TEXT("CS_CT"),TEXT("CS_T"),TEXT("UT_Xan"),TEXT("UT_Commando"),
+        TEXT("Q3F_Trooper"),TEXT("Q3_Ranger"),TEXT("Q3_Visor"),TEXT("Variant_Cryo")}){
+        if(!Wear(Name)) return false;
+        Hero->UpdateViewModel(State,.016f);
+        if(!TestTrue(*Name,ArenaView::MatchesCharacter(Arm) && Seated() && Model->LanceArm.Get()==Arm &&
+            Arm->GetStaticMesh()->GetName()==TEXT("SM_Arm_")+Name && Arm->GetStaticMesh()->GetNumLODs()==1)) return false;
+        auto* Team=Outfit->CreateDynamicMaterialInstance(0);
+        Hero->UpdateViewModel(State,.016f);
+        TestTrue(TEXT("Live team material follows pawn"),Team && Arm->GetMaterial(0)==Team && ArenaView::MatchesCharacter(Arm));
+        UE_LOG(LogTemp,Display,TEXT("CHARACTER_ARM skin=%s arm=%s live=%d"),*Name,*Arm->GetStaticMesh()->GetName(),int32(Team && Arm->GetMaterial(0)==Team));
+    }
+    Outfit->EmptyOverrideMaterials();
+    Outfit->SetSkeletalMesh(Stock);
+    Hero->UpdateViewModel(State,.016f);
+    TestNull(TEXT("Undressed pawn cannot retain another skin"),Arm->GetStaticMesh());
+    if(!Wear(TEXT("Variant_Cryo"))) return false;
+    Hero->UpdateViewModel(State,.016f);
+    TestTrue(TEXT("Delayed dressing restores arm without replay"),ArenaView::MatchesCharacter(Arm) && Seated());
     return !HasAnyErrors();
 }
 

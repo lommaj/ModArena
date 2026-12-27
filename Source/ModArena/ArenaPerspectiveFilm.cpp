@@ -123,7 +123,7 @@ public:
                     if(!Arm && !Part->ComponentHasTag(TEXT("ArenaCollector"))) continue;
                     if(!Part->IsVisible() || Part->bHiddenInGame || !Part->bOnlyOwnerSee || !Part->GetStaticMesh() ||
                        !ArenaMechanismProof::Complete(Part->GetAttachParent()) ||
-                       Part->GetStaticMesh()->GetOutermost()->GetName()!=(Arm?ArenaView::LanceArmPath:Item.Collector))
+                       (Arm?!ArenaView::MatchesCharacter(Part):Part->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector))
                         return Fail(TEXT("incorrect first-person assembly"));
                     if(Arm) ++Arms; else ++Receivers;
                 }

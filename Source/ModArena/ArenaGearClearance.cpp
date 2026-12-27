@@ -379,7 +379,7 @@ class FRun final : public IAutomationLatentCommand
                 if(!Mesh || Shell->bHiddenInGame || !ArenaMechanismProof::Complete(Shell->GetAttachParent()) || !Mesh->GetRenderData() ||
                    Mesh->GetRenderData()->LODResources.IsEmpty()) return TEXT("missing or incorrect collector assembly");
                 if(Arm){
-                    if(!Sleeve || Mesh->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+                    if(!Sleeve || !ArenaView::MatchesCharacter(Shell) ||
                        !Shell->GetRelativeTransform().Equals(FTransform::Identity)) return TEXT("incorrect private arm");
                     ++Arms;
                 }else if(Action) ++Actions;

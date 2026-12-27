@@ -12,6 +12,7 @@
 #include "ArenaMechanism.h"
 #include "ArenaMechanismProof.h"
 #include "ArenaViewModel.h"
+#include "ArenaReelTextures.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
@@ -219,10 +220,15 @@ public:
                 if(Part->ComponentHasTag(TEXT("ArenaLanceArm"))){
                     if(!Part->IsRegistered() || !Part->IsVisible() || Part->bHiddenInGame || !Part->IsAttachedTo(P->Eyes) ||
                        !Part->bOnlyOwnerSee || Part->bOwnerNoSee || !Part->GetStaticMesh() ||
-                       Part->GetStaticMesh()->GetOutermost()->GetName()!=ArenaView::LanceArmPath ||
+                       !ArenaView::MatchesCharacter(Part) ||
                        !Part->GetRelativeTransform().Equals(FTransform::Identity,.001) ||
                        Part->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson || Part->IsCollisionEnabled())
                         return Fail(TEXT("Lance arm must be a private non-colliding view component"));
+                    if(ReferenceViews && Frame==0){
+                        const int32 Width=ArenaReelTextures::ArmResident(*Part);
+                        UE_LOG(LogTemp,Display,TEXT("ROSTER_ARM mesh=%s width=%d"),*Part->GetStaticMesh()->GetName(),Width);
+                        if(Width<2048) return Fail(TEXT("Missing or undersized roster arm maps"));
+                    }
                     ++Arms;
                 }
                 if(!Part->ComponentHasTag(TEXT("ArenaMechanism")) || !Part->IsAttachedTo(P->Eyes)) continue;

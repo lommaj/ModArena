@@ -41,6 +41,7 @@ $versions=[ordered]@{
     SaltProps='SaltProps.csv'
     Current='Release131.csv'
     Tactical158='Tactical158.csv'
+    Arms158='Arms158.csv'
 }
 $historical=@(foreach($version in $versions.Keys){if($PSBoundParameters[$version]){$version}})
 if($historical.Count -gt 1){throw 'Choose one historical art inventory'}
@@ -51,6 +52,7 @@ $ledger=@(foreach($version in $versions.Keys){
 $families=[ordered]@{
     Finishes='^Pickups/Aegis/[MT]_MA_'
     Grip='^Rigs/Grip/'
+    Arms158='^Rigs/FirstPerson/SM_Arm_\w+\.uasset$'
     Armory='^Pickups/Armory/'
     Gore='^Effects/Gore/'
     VFX='^Effects/(VFX|Pyro)/'

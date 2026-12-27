@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 
 namespace ArenaReelTextures
@@ -21,6 +22,31 @@ inline void StreamingView(UWorld* World,const FVector& Eye,int32 Width,float Fov
     const float Scale=1.f/FMath::Clamp(Fov/FMath::Max(.01f,Base),.2f,1.f);
     const float Screen=float(Width)/FMath::Tan(FMath::DegreesToRadians(Fov*.5f));
     IStreamingManager::Get().AddViewInformation(Eye,float(Width),Screen,Scale,false,0.f,nullptr,World);
+}
+
+// Check the dressed character separately from the 4K weapon atlas.
+inline int32 ArmResident(const UStaticMeshComponent& Arm)
+{
+    if(!Arm.GetStaticMesh() || !Arm.GetMaterial(0)) return 0;
+    FString Id=Arm.GetStaticMesh()->GetName();
+    if(!Id.RemoveFromStart(TEXT("SM_Arm_"))) return 0;
+    const FString Prefix=TEXT("/Game/Rigs/Roster/T_SK_")+Id+TEXT("_");
+    TArray<UTexture*> Used;
+    Arm.GetMaterial(0)->GetUsedTextures(Used);
+    TMap<FString,int32> Widths;
+    for(auto* Tex:Used){
+        auto* Map=Cast<UTexture2D>(Tex);
+        if(!Map) continue;
+        const FString Package=Map->GetOutermost()->GetName();
+        if(!Package.StartsWith(TEXT("/Game/Rigs/Roster/"))) continue;
+        if(!Package.StartsWith(Prefix)) return 0;
+        const int32 Mips=Map->GetNumResidentMips();
+        Widths.Add(Package.Mid(Prefix.Len()),Mips?Map->GetSizeX() >> FMath::Max(0,Map->GetNumMips()-Mips):0);
+    }
+    int32 Width=MAX_int32;
+    for(const TCHAR* Suffix:{TEXT("BaseColor"),TEXT("Normal"),TEXT("Roughness"),TEXT("Metallic"),TEXT("Cavity")})
+        Width=FMath::Min(Width,Widths.FindRef(Suffix));
+    return Width;
 }
 
 // Inspect actual bindings and residency. Both parts use the stock ID,
