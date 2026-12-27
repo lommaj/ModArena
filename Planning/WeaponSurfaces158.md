@@ -1,5 +1,13 @@
 # Weapon surfaces · 1.5.8
 
+## PT107 · Arena Flux grip and contact (#375)
+
+Local development revision 647a32f. The second finish pass retains the r02 shape and separates the teal enamel, ivory cover, worn rim and grip ribs. The 32,076 triangle assembly has four 2048 maps. A clean reimport cleared 145 sampled bearing poses. The editable action turns through 120 degrees in 340 ms. The studio full turn illustrates an override. Stock secondary still zooms.
+
+- Run Tools/FilmReactions.ps1 -Modes ArenaDM -WeaponKey 4 -Seconds 5 -Sustain -SurfaceArena Spillway and repeat on PumpHouse. Each 60 Hz owner take recorded seven swings, seven matching arcs and two confirmed 55 base damage contacts taking the watched player from 100 to 45 to zero. No teleport or weapon flash. The hit check now requires affirmative local contact flags at each watched hit. Independent replay rejected six corrupted cases.
+- The Ranger hand belongs to the character. A calibrated side study exposed a raised thumb. After rotating the three thumb joints, all 540 rendered grip samples cleared the fixed guard and rotating wheel. The nearest hand surface stayed within 0.65 mm of the stem. Ten detailed snapshots measured 2.08 to 2.21 mm between sampled thumb tip vertices and the stem, with no detected thumb to finger crossings. These measurements show proximity. The Blender study uses studio lighting.
+- Passed 111 automation checks, 49 reference assemblies, 28,224 projection cases and 96 Flux motion cases across two maps and four widths. Minimum wall clearance was 6.13 cm. Independent review covered Blender studies, code, numeric evidence and clip metadata. The eight second owner clip awaits player review. Current peer rendering, additional outfits, reduced effects, performance comparison and final fidelity remain open.
+
 ## PT106 · Circuit Duet materials and paired fire (#375)
 
 Local 1.5.8 Development e1ca0c2, module 3DFF7547. The rotary Arena Vortex remains the PT92 benchmark. Keep the reviewed Duet r01 silhouette and one central aperture per pistol. The second finish study removed branching scratches across dark metal and reduced metal grain on the rubber. The C bake retained the worn sea-green enamel, black ribbed grip and brushed shuttle at player distance. Same 21,564 and 2,472 triangles after Blender reimport. The slide cleared 121 sampled poses with 0.1189 cm minimum clearance. The editable Blender study samples 3 cm travel in 180 ms. The trigger guard floor is still thinner than the concept.
