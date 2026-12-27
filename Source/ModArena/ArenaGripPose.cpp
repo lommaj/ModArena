@@ -636,6 +636,57 @@ bool ApplyFirstPersonPose(UPoseableMeshComponent* Glove, const FArenaGripBoneCac
         }
     }
 
+    if (Inputs.bVortex)
+    {
+        // The rotary collar sweeps right up to the rear pad. Seat the palm
+        // on the sloping grip with rigid wrist rotation, keeping the knuckles
+        // behind the rotor and the existing finger articulation intact.
+        const FVector Pivot(6.,0.,-10.);
+        const FQuat Seat = FQuat(FVector::UpVector, FMath::DegreesToRadians(-.91365)) *
+            FQuat(FVector::RightVector, FMath::DegreesToRadians(30.9274)) *
+            FQuat(FVector::ForwardVector, FMath::DegreesToRadians(4.1224));
+        const FVector Shift(.9682,-.0442,-2.28064);
+        for (FTransform& Bone : PosedCS)
+        {
+            Bone.SetTranslation(Pivot + Shift + Seat.RotateVector(Bone.GetLocation() - Pivot));
+            Bone.SetRotation((Seat * Bone.GetRotation()).GetNormalized());
+        }
+        // Close each finger around the sloping rear pad. Rotate the entire
+        // chain past each joint so the fingertip follows the knuckle.
+        const FVector CurlAxis(-.5, 0., -.866025403784);
+        constexpr double Curl[4][3] = {
+            {8.25,28.,11.}, {4.75,12.,10.}, {7.,26.,16.}, {9.,33.,18.}
+        };
+        for (int32 Digit = 0; Digit < 4; ++Digit)
+        {
+            const int32 Base = 2 + 3 * Digit;
+            for (int32 Joint = 0; Joint < 3; ++Joint)
+            {
+                if (!Cache.bValid[Base + Joint]) continue;
+                const FVector Center = PosedCS[Cache.SkeletonIndices[Base + Joint]].GetLocation();
+                const FQuat Flex(CurlAxis, FMath::DegreesToRadians(Curl[Digit][Joint]));
+                for (int32 Part = Joint; Part < 3; ++Part)
+                {
+                    if (!Cache.bValid[Base + Part]) continue;
+                    FTransform& Bone = PosedCS[Cache.SkeletonIndices[Base + Part]];
+                    Bone.SetTranslation(Center + Flex.RotateVector(Bone.GetLocation() - Center));
+                    Bone.SetRotation((Flex * Bone.GetRotation()).GetNormalized());
+                }
+            }
+        }
+        if (Cache.bValid[0] && Cache.bValid[1])
+        {
+            // The sloped grip raises the wrist. Direct the open end of
+            // the sleeve below the camera without moving the fingers.
+            auto& Sleeve = PosedCS[Cache.SkeletonIndices[0]];
+            const FVector Palm = PosedCS[Cache.SkeletonIndices[1]].GetLocation();
+            const FVector Joint = Sleeve.InverseTransformPosition(Palm);
+            const FQuat Bend(FVector::RightVector, FMath::DegreesToRadians(-40.));
+            Sleeve.SetRotation((Bend * Sleeve.GetRotation()).GetNormalized());
+            Sleeve.AddToTranslation(Palm - Sleeve.TransformPosition(Joint));
+        }
+    }
+
     if (Cache.RootBoneIdx != INDEX_NONE && PosedCS.IsValidIndex(Cache.RootBoneIdx))
     {
         Glove->SetBoneTransformByName(TEXT("WristRig_R"), PosedCS[Cache.RootBoneIdx], EBoneSpaces::ComponentSpace);
@@ -718,6 +769,20 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(11, FVector::UpVector, CurlSign * PinkyCup * 0.66f);
     SetDelta(12, FVector::UpVector, CurlSign * PinkyCup * 0.90f);
     SetDelta(13, FVector::UpVector, CurlSign * PinkyCup * 0.62f);
+
+    if (bLeftHand && Form == EForm::Vortex)
+    {
+        // The palm sits diagonally on the post. Ease the middle pad clear
+        // under recoil and wrap the little finger around the bottom lip.
+        constexpr float Fit[4] = {.6f, -.8f, .9f, 8.f};
+        for (int32 Digit = 0; Digit < 4; ++Digit)
+        {
+            const int32 Base = 2 + Digit * 3;
+            SetDelta(Base, FVector::UpVector, .5f * Fit[Digit]);
+            SetDelta(Base + 1, FVector::UpVector, Fit[Digit]);
+            SetDelta(Base + 2, FVector::UpVector, .85f * Fit[Digit]);
+        }
+    }
 
     // Spread each bend across the knuckle, middle and tip instead of
     // keeping all four digits parallel as they close around a magazine.

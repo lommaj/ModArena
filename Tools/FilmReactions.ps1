@@ -11,6 +11,7 @@ param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [switch]$KeepFrames,
+    [switch]$VortexGripStudy,
     # One-based slot. Circuit key 8 uses actual charged volleys, 10 is
     # close-range Hammer, 12 always records one timed launch/teleport cycle.
     [ValidateRange(0,12)][int]$WeaponKey=0,
@@ -25,6 +26,9 @@ param(
     [switch]$RailCycle
 )
 $ErrorActionPreference='Stop'
+if($VortexGripStudy -and (!$SurfaceArena -or $Modes.Count -ne 1 -or $Modes[0] -ne 'ArenaDM' -or $WeaponKey -ne 6)){
+    throw 'VortexGripStudy requires one ArenaDM surface run with WeaponKey 6'
+}
 $railSurface=$SurfaceArena -and $Modes[0] -in 'Instagib','InstaFreeze' -and $WeaponKey -eq 1
 $loadSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -in 3,8 -and $AlternateHold -and !$Sustain
 if($RailCycle){
@@ -594,6 +598,99 @@ function Measure-ReelOptics([string]$Log,[string]$Playlist,[string]$Life,[int]$F
     " mode=$mode round=$round travelCm=$([Math]::Round($stroke,3)) signalRGBSum=$([Math]::Round($low,3))..$([Math]::Round($high,3)) recovered"
 }
 
+function Measure-ReelVortex([string]$Log,[string]$Life,[int]$Frames){
+    # Cold switch at frame 1. Record the four actual resident widths on BOTH
+    # mounts, including the warm-up frames before the ordinary lighting check.
+    $records=@(Select-String -LiteralPath $Log -Pattern 'REEL vortex f=')
+    $grips=@(Select-String -LiteralPath $Log -Pattern 'VORTEX_GRIP f=')
+    $shots=@(foreach($line in (Select-String -LiteralPath $Log -Pattern 'REEL shot f=')){
+        if($line.Line -cnotmatch "REEL shot f=(\d+) key=6 slot=5 display=5 life=$Life held=1 heavy=0 valid=1\s*$"){throw "Invalid Vortex shot in $Log"}
+        [int]$Matches[1]
+    })
+    if($shots.Count -ne 3 -or $records.Count -notin @(($Frames-1),$Frames) -or $grips.Count -ne $records.Count){
+        throw "Incomplete Vortex switch, shots or grip samples in $Log"
+    }
+    $exits=@(Select-String -LiteralPath $Log -Pattern 'EXIT mesh view=owner form=Vortex ')
+    $barrels=@(Select-String -LiteralPath $Log -Pattern 'REEL barrel f=\d+ mesh=SM_Vortex158 ')
+    if($exits.Count -ne $shots.Count -or $barrels.Count -ne $shots.Count){throw "Missing or extra Vortex owner exits in $Log"}
+    $seen=@{}
+    $start=$Frames-$records.Count
+    $near2=$near4=-1
+    $gap=$fixedGap=1.
+    $summary=@(Select-String -LiteralPath $Log -Pattern 'VORTEX_GRIP_STUDY ')
+    if($summary.Count -or $VortexGripStudy){
+        if($summary.Count -ne 1 -or $summary[0].Line -cnotmatch "VORTEX_GRIP_STUDY samples=$($grips.Count) rightBlocked=0 leftBlocked=0 dumps=5\s*$"){
+            throw "Incomplete Vortex grip study in $Log"
+        }
+    }
+    $lastFrame=-1
+    $angle=0.
+    $index=0
+    for($i=0;$i -lt $records.Count;$i++){
+        $f=$i+$start
+        if($records[$i].Line -cnotmatch "^.*REEL vortex f=$f life=$Life body=(\d+,\d+,\d+,\d+) drum=(\d+,\d+,\d+,\d+) angle=(-?\d+\.\d+)\s*$"){
+            throw "Invalid Vortex mounts at frame $f in $Log"
+        }
+        $widths=[int[]](($Matches[1]+','+$Matches[2]) -split ',')
+        $now=[double]$Matches[3]
+        if($now -lt -179.99){$now+=360.}
+        foreach($size in $widths){
+            if($size -lt 1 -or $size -gt 4096 -or ($size -band ($size-1))){throw "Invalid Vortex resident width $size at f=$f"}
+        }
+        $width=($widths|Measure-Object -Minimum).Minimum
+        if($width -ge 2048 -and $near2 -lt 0){$near2=$f}
+        if($width -ge 4096 -and $near4 -lt 0){$near4=$f}
+        if(($near2 -ge 0 -and $width -lt 2048) -or ($near4 -ge 0 -and $width -lt 4096)){
+            throw "Vortex texture residency regressed at frame $f in $Log"
+        }
+        # The live .53 s index must traverse one pocket without reversing,
+        # teleporting at the shot or turning before the next trigger.
+        if($index -lt $shots.Count -and $f -eq $shots[$index]){++$index}
+        $target=60.*$index
+        $rest=($index -eq 0 -or $f -ge $shots[$index-1]+33)
+        if($now -lt $angle-.01 -or $now -gt $angle+3.1 -or $now -gt $target+.01 -or
+           ($rest -and [math]::Abs($target-$now) -gt .01)){
+            throw "Vortex angle $now after $angle at frame $f for pocket $index in $Log"
+        }
+        $angle=$now
+        if($grips[$i].Line -cnotmatch "VORTEX_GRIP f=$f frame=(\d+) rotor=(37704) right=(23168) left=(23168) rGapCm=(\d+\.\d+) lGapCm=(\d+\.\d+) rHits=0 lHits=0 rFixedCm=(\d+\.\d+) lFixedCm=(\d+\.\d+) rFixedHits=0 lFixedHits=0\s*$" -or
+           [long]$Matches[1] -le $lastFrame){throw "Vortex grip contact or stale sample f=$f in $Log"}
+        $lastFrame=[long]$Matches[1]
+        if([double]$Matches[7] -le 0 -or [double]$Matches[7] -ge 1 -or
+           [double]$Matches[8] -le 0 -or [double]$Matches[8] -ge 1){throw "Vortex fixed housing separation f=$f in $Log"}
+        if([double]$Matches[5] -le 0 -or [double]$Matches[5] -gt 1 -or
+           [double]$Matches[6] -le 0 -or [double]$Matches[6] -gt 1){throw "Vortex grip gap out of range f=$f in $Log"}
+        $gap=[math]::Min($gap,[math]::Min([double]$Matches[5],[double]$Matches[6]))
+        $fixedGap=[math]::Min($fixedGap,[math]::Min([double]$Matches[7],[double]$Matches[8]))
+        # Each accepted rocket first appears at the barrel on the next engine tick.
+        if($index -gt 0 -and $f -eq $shots[$index-1]){
+            if($exits[$index-1].Line -cnotmatch 'EXIT mesh view=owner form=Vortex alt=0 id=([1-9]\d*) engine=(\d+) visible=1 scale=(\d+\.\d+) depth=(\d+\.\d+) gap=(\d+\.\d+)\s*$' -or
+               $seen.ContainsKey($Matches[1]) -or [long]$Matches[2] -ne $lastFrame+1 -or
+               [double]$Matches[4] -le 10 -or [double]$Matches[3] -gt .10001 -or
+               [double]$Matches[3]+.00001 -lt [math]::Min(.1,.0012*[double]$Matches[4]) -or
+               [double]$Matches[5] -gt .01){
+                throw "Vortex owner rocket missed the muzzle at shot f=$f in $Log"
+            }
+            $rocket=$Matches[1]
+            $tick=$Matches[2]
+            $lipScale=[double]$Matches[3]
+            $seen[$rocket]=$true
+            # Match the actual socket after the final view and recoil update.
+            # Apply the same 12.4 cm span and projection bounds as ConfirmBarrelLaunch.
+            if($barrels[$index-1].Line -cnotmatch "REEL barrel f=$($f+1) mesh=SM_Vortex158 id=$rocket gapCm=(\d+\.\d+) gapPx=(\d+\.\d+) depth=(\d+\.\d+) focal=(\d+\.\d+) scale=(\d+\.\d+) engine=$tick socket=1\s*$" -or
+               [double]$Matches[1] -gt .4 -or [double]$Matches[2] -gt 4 -or [double]$Matches[3] -le 10 -or
+               [math]::Abs([double]$Matches[5]-$lipScale) -gt .00001 -or
+               12.4*[double]$Matches[4]*[double]$Matches[5]/[double]$Matches[3] -lt 6){
+                throw "Vortex final socket or visible size mismatch at shot f=$f in $Log"
+            }
+        }
+    }
+    if($near2 -lt 0 -or $near2-$start -gt 12 -or $near4 -lt 0 -or $near4-$start -gt 32){
+        throw "Vortex cold texture delay, equipped f=$start 2K f=$near2 4K f=$near4 in $Log"
+    }
+    " Vortex equipped=$start both2K=$near2 both4K=$near4 angle=$angle exits=$($seen.Count) grips=$($grips.Count) minRotorGapCm=$gap minFixedGapCm=$fixedGap"
+}
+
 function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Playlist='ArenaDM',[bool]$Cycle=$false){
     # Assert-FocusedReel already checks the actual button, weapon and accepted shot sequence.
     $mesh=@('SM_Pulse158','SM_Tide','SM_Nova',$null,'SM_Comet158','SM_Vortex158','SM_Arc158','SM_Prism158','SM_Eclipse158')[$Key-1]
@@ -738,6 +835,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     }
     # The camera sample is a lighting observation. A reviewer judges the rendered finish.
     $optics=if($Key -eq 1){Measure-ReelOptics $Log $Playlist $life $first $last $begin $frames}
+        elseif(!$circuit -and $Key -eq 6){Measure-ReelVortex $Log $life $frames}
     "surface map=$Arena mesh=$mesh frames=$begin..$($frames-1) direct=$direct other=$($samples-$direct) preShot=$($first-$begin) shots=$first..$last postShot=$($frames-1-$last) life=$life fov=$fov fp=$lens maxStepCm=$([Math]::Round($maxStep,2)) maxDisplacementCm=$([Math]::Round($maxDrift,2)) no scripted teleport$optics"
 }
 
@@ -854,6 +952,7 @@ foreach($mode in $Modes){
         '-MULTIHOME=127.0.0.1','-UseFixedTimeStep','-FPS=60','-FixedSeed',"-ReactionReel=$dir","-ReelSeconds=$Seconds","-ReelExposure=$Exposure",
         "-UserDir=$dir\User","-AbsLog=$dir\Game.log")
     if($WeaponKey){$argv+="-ReelWeaponKey=$WeaponKey"}
+    if($VortexGripStudy){$argv+='-VortexGripStudy'}
     if($SurfaceArena){$argv+="-ReelSurface=$SurfaceArena"}
     if($RailCycle){$argv+='-ReelRailCycle'}
     if($Knife){$argv+='-ReelKnife'}

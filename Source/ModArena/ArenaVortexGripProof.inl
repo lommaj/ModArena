@@ -1,0 +1,309 @@
+// Editor-only post-pose measurement included by ArenaReactionReel.cpp.
+// Both hands and the rotor share a first-person parent. Measure in drum-local
+// centimetres before projection, using the actual skinning matrices for this tick.
+#if WITH_EDITOR
+#include "StaticMeshResources.h"
+#include "Misc/FileHelper.h"
+
+namespace ArenaVortexGripProof
+{
+struct FTriangle
+{
+    FVector P[3];
+    FBox Box;
+
+    FTriangle(const FVector& A,const FVector& B,const FVector& C)
+        :P{A,B,C},Box(P,3){}
+};
+
+// An edge can pierce a triangle's interior without touching any of its edges.
+// Test both directions. Coplanar contact is covered by point and edge distances.
+static bool Pierces(const FVector& A,const FVector& B,const FTriangle& Face)
+{
+    const FVector D=B-A,E=Face.P[1]-Face.P[0],F=Face.P[2]-Face.P[0];
+    const FVector P=D^F,S=A-Face.P[0],Q=S^E;
+    const double Det=E|P;
+    if(FMath::Abs(Det)<1.e-24) return false;
+    const double U=(S|P)/Det,V=(D|Q)/Det,T=(F|Q)/Det;
+    return U>=0. && V>=0. && U+V<=1. && T>=0. && T<=1.;
+}
+
+static double DistanceSquared(const FTriangle& A,const FTriangle& B)
+{
+    double Best=DBL_MAX;
+    for(int32 I=0;I<3;++I){
+        const int32 Next=(I+1)%3;
+        if(Pierces(A.P[I],A.P[Next],B) || Pierces(B.P[I],B.P[Next],A)) return 0.;
+        auto ToFace=[](const FVector& Point,const FTriangle& Face){
+            const auto& P=Face.P;
+            if(((P[1]-P[0])^(P[2]-P[0])).SizeSquared()<1.e-20) return DBL_MAX;
+            return FVector::DistSquared(Point,FMath::ClosestPointOnTriangleToPoint(Point,P[0],P[1],P[2]));
+        };
+        Best=FMath::Min(Best,FMath::Min(ToFace(A.P[I],B),ToFace(B.P[I],A)));
+        for(int32 J=0;J<3;++J){
+            FVector U,V;
+            FMath::SegmentDistToSegmentSafe(A.P[I],A.P[Next],B.P[J],B.P[(J+1)%3],U,V);
+            Best=FMath::Min(Best,FVector::DistSquared(U,V));
+        }
+    }
+    return Best;
+}
+
+struct FResult
+{
+    int32 Faces=0,Hits=0;
+    double GapSq=1.; // Report the closest surface distance up to one centimetre.
+};
+
+struct FMeshTree
+{
+    struct FNode
+    {
+        FBox Box{ForceInit};
+        int32 Begin=0,End=0,Child=INDEX_NONE;
+    };
+    TArray<FNode> Nodes;
+    TArray<FTriangle> Faces;
+    TWeakObjectPtr<const UStaticMesh> Mesh;
+    const void* VertexData=nullptr;
+
+    void Build(int32 Index,int32 Begin,int32 End)
+    {
+        FBox Box(ForceInit);
+        for(int32 I=Begin;I<End;++I) Box+=Faces[I].Box;
+        Nodes[Index]={Box,Begin,End,INDEX_NONE};
+        if(End-Begin<=8) return;
+        const auto Extent=Box.GetExtent();
+        const int32 Axis=Extent.X>=Extent.Y && Extent.X>=Extent.Z?0:Extent.Y>=Extent.Z?1:2;
+        const double Mid=Box.GetCenter()[Axis];
+        int32 Split=Begin;
+        for(int32 I=Begin;I<End;++I){
+            if(Faces[I].Box.GetCenter()[Axis]<Mid){
+                Faces.Swap(I,Split);
+                ++Split;
+            }
+        }
+        if(Split==Begin || Split==End) Split=Begin+(End-Begin)/2;
+        const int32 Child=Nodes.AddDefaulted(2);
+        Nodes[Index].Child=Child;
+        Build(Child,Begin,Split);
+        Build(Child+1,Split,End);
+    }
+
+    bool Prepare(const UStaticMesh* Asset)
+    {
+        const auto* Data=Asset?Asset->GetRenderData():nullptr;
+        if(!Data || Data->LODResources.IsEmpty() || Data->CurrentFirstLODIdx!=0) return false;
+        const auto& LOD=Data->LODResources[0];
+        const auto& Points=LOD.VertexBuffers.PositionVertexBuffer;
+        if(!Points.GetVertexData() || !LOD.IndexBuffer.GetAllowCPUAccess() ||
+           LOD.IndexBuffer.GetIndexDataSize()<=0) return false;
+        const auto Indices=LOD.IndexBuffer.GetArrayView();
+        if(Indices.Num()<=0 || Indices.Num()%3) return false;
+        if(Mesh.Get()==Asset && VertexData==Points.GetVertexData() && Faces.Num()==Indices.Num()/3) return true;
+        Mesh.Reset();
+        Faces.Reset(Indices.Num()/3);
+        for(int32 I=0;I<Indices.Num();I+=3){
+            const uint32 A=Indices[I],B=Indices[I+1],C=Indices[I+2];
+            if(FMath::Max3(A,B,C)>=Points.GetNumVertices()) return false;
+            Faces.Emplace(FVector(Points.VertexPosition(A)),FVector(Points.VertexPosition(B)),FVector(Points.VertexPosition(C)));
+            if(Faces.Last().Box.Min.ContainsNaN() || Faces.Last().Box.Max.ContainsNaN()) return false;
+        }
+        Nodes.Reset();
+        Build(Nodes.AddDefaulted(),0,Faces.Num());
+        Mesh=Asset;
+        VertexData=Points.GetVertexData();
+        return true;
+    }
+
+    void Visit(int32 Index,const FTriangle& Hand,FResult& Out) const
+    {
+        const FNode& Node=Nodes[Index];
+        if(Node.Box.ComputeSquaredDistanceToBox(Hand.Box)>Out.GapSq) return;
+        if(Node.Child!=INDEX_NONE){
+            Visit(Node.Child,Hand,Out);
+            Visit(Node.Child+1,Hand,Out);
+            return;
+        }
+        for(int32 I=Node.Begin;I<Node.End;++I){
+            if(Faces[I].Box.ComputeSquaredDistanceToBox(Hand.Box)>Out.GapSq) continue;
+            const double D=DistanceSquared(Hand,Faces[I]);
+            if(D<=1.e-12) ++Out.Hits;
+            Out.GapSq=FMath::Min(Out.GapSq,D);
+        }
+    }
+
+    bool Check(UPoseableMeshComponent& Glove,const UStaticMeshComponent& Surface,FResult& Out) const
+    {
+        const auto* Data=Glove.GetSkeletalMeshRenderData();
+        if(!Data || Data->LODRenderData.IsEmpty() || Data->CurrentFirstLODIdx!=0) return false;
+        const auto& LOD=Data->LODRenderData[0];
+        const auto* Weights=Glove.GetSkinWeightBuffer(0);
+        const auto* IndexBuffer=LOD.MultiSizeIndexContainer.GetIndexBuffer();
+        if(!IndexBuffer || !IndexBuffer->GetNeedsCPUAccess() ||
+           !LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData() || !Weights ||
+           !Weights->GetNeedsCPUAccess() || Weights->GetNumVertices()!=LOD.GetNumVertices()) return false;
+        TArray<FMatrix44f> Matrices;
+        Glove.CacheRefToLocalMatrices(Matrices);
+        if(Matrices.IsEmpty()) return false;
+        TArray<FVector3f> Skin;
+        USkinnedMeshComponent::ComputeSkinnedPositions(&Glove,Skin,Matrices,LOD,*Weights);
+        if(Skin.IsEmpty() || uint32(Skin.Num())!=LOD.GetNumVertices()) return false;
+        const FTransform ToMesh=Glove.GetComponentTransform().GetRelativeTransform(Surface.GetComponentTransform());
+        if(ToMesh.ContainsNaN() || ToMesh.GetScale3D().GetAbsMin()<.001) return false;
+        TArray<FVector> Points;
+        Points.Reserve(Skin.Num());
+        for(const FVector3f& V:Skin){
+            if(V.ContainsNaN()) return false;
+            Points.Add(ToMesh.TransformPosition(FVector(V)));
+        }
+        TArray<uint32> Indices;
+        LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+        if(Indices.IsEmpty() || Indices.Num()%3) return false;
+        Out.Faces=Indices.Num()/3;
+        for(int32 I=0;I<Indices.Num();I+=3){
+            const uint32 A=Indices[I],B=Indices[I+1],C=Indices[I+2];
+            if(FMath::Max3(A,B,C)>=uint32(Points.Num())) return false;
+            Visit(0,FTriangle(Points[A],Points[B],Points[C]),Out);
+        }
+        return true;
+    }
+};
+
+// Optional, bounded diagnostic for solving local wrist corrections. A study can
+// continue past a penetration, but must still fail the take at the final sample.
+static bool WriteStudy(const UStaticMeshComponent& Drum,const UStaticMeshComponent* Body,UPoseableMeshComponent& Right,
+                       UPoseableMeshComponent& Left,int32 Frame)
+{
+    FString Folder;
+    if(!FParse::Value(FCommandLine::Get(),TEXT("ReactionReel="),Folder) || FPaths::IsRelative(Folder)) return false;
+    const FTransform Space=Body->GetComponentTransform();
+    FString Json=FString::Printf(TEXT("{\"frame\":%d,\"units\":\"UE collector cm\""),Frame);
+    auto Geometry=[&](const TCHAR* Name,int32 Count,auto At,const auto& Indices){
+        if(!Count || !Indices.Num() || Indices.Num()%3) return false;
+        Json.Appendf(TEXT(",\"%s\":{\"v\":["),Name);
+        for(int32 I=0;I<Count;++I){
+            const FVector V=At(I);
+            if(V.ContainsNaN()) return false;
+            Json.Appendf(TEXT("%s[%.7f,%.7f,%.7f]"),I?TEXT(","):TEXT(""),V.X,V.Y,V.Z);
+        }
+        Json+=TEXT("],\"f\":[");
+        for(int32 I=0;I<Indices.Num();I+=3){
+            const uint32 A=Indices[I],B=Indices[I+1],C=Indices[I+2];
+            if(FMath::Max3(A,B,C)>=uint32(Count)) return false;
+            Json.Appendf(TEXT("%s[%u,%u,%u]"),I?TEXT(","):TEXT(""),A,B,C);
+        }
+        Json+=TEXT("]");
+        return true;
+    };
+    auto Hardware=[&](const TCHAR* Name,const UStaticMeshComponent& Component){
+        const auto* Data=Component.GetStaticMesh()->GetRenderData();
+        if(!Data || Data->LODResources.IsEmpty()) return false;
+        const auto& LOD=Data->LODResources[0];
+        const auto& Vertices=LOD.VertexBuffers.PositionVertexBuffer;
+        const auto Xf=Component.GetComponentTransform().GetRelativeTransform(Space);
+        if(!Vertices.GetVertexData() || !LOD.IndexBuffer.GetAllowCPUAccess() ||
+           !Geometry(Name,int32(Vertices.GetNumVertices()),[&](int32 I){
+                return Xf.TransformPosition(FVector(Vertices.VertexPosition(I)));
+           },LOD.IndexBuffer.GetArrayView())) return false;
+        Json+=TEXT("}");
+        return true;
+    };
+    auto Hand=[&](const TCHAR* Name,UPoseableMeshComponent& Glove){
+        const auto& LOD=Glove.GetSkeletalMeshRenderData()->LODRenderData[0];
+        const auto* Weights=Glove.GetSkinWeightBuffer(0);
+        TArray<FMatrix44f> Matrices;
+        TArray<FVector3f> Skin;
+        Glove.CacheRefToLocalMatrices(Matrices);
+        USkinnedMeshComponent::ComputeSkinnedPositions(&Glove,Skin,Matrices,LOD,*Weights);
+        TArray<uint32> Indices;
+        LOD.MultiSizeIndexContainer.GetIndexBuffer(Indices);
+        const auto Xf=Glove.GetComponentTransform().GetRelativeTransform(Space);
+        if(!Geometry(Name,Skin.Num(),[&](int32 I){
+            return Xf.TransformPosition(FVector(Skin[I]));
+        },Indices)) return false;
+        Json+=TEXT(",\"bones\":[");
+        for(int32 I=0;I<Glove.GetNumBones();++I){
+            const FName Bone=Glove.GetBoneName(I);
+            const FVector Pivot=Xf.TransformPosition(Glove.GetBoneTransformByName(Bone,EBoneSpaces::ComponentSpace).GetLocation());
+            Json.Appendf(TEXT("%s[\"%s\",%.7f,%.7f,%.7f]"),I?TEXT(","):TEXT(""),*Bone.ToString(),Pivot.X,Pivot.Y,Pivot.Z);
+        }
+        Json+=TEXT("],\"weights\":[");
+        int32 Count=0;
+        for(const auto& Section:LOD.RenderSections){
+            for(uint32 V=Section.BaseVertexIndex;V<Section.BaseVertexIndex+Section.NumVertices;++V){
+                if(V!=uint32(Count) || V>=Weights->GetNumVertices()) return false;
+                Json+=Count?TEXT(",["):TEXT("[");
+                bool Any=false;
+                for(uint32 K=0;K<Weights->GetMaxBoneInfluences();++K){
+                    const uint16 Weight=Weights->GetBoneWeight(V,K);
+                    if(!Weight) continue;
+                    const int32 Local=int32(Weights->GetBoneIndex(V,K));
+                    if(!Section.BoneMap.IsValidIndex(Local)) return false;
+                    Json.Appendf(TEXT("%s[%d,%d]"),Any?TEXT(","):TEXT(""),int32(Section.BoneMap[Local]),int32(Weight));
+                    Any=true;
+                }
+                if(!Any) return false;
+                Json+=TEXT("]");
+                ++Count;
+            }
+        }
+        Json+=TEXT("]}");
+        return Count==Skin.Num();
+    };
+    if(!Hardware(TEXT("body"),*Body) || !Hardware(TEXT("rotor"),Drum) ||
+       !Hand(TEXT("right"),Right) || !Hand(TEXT("left"),Left)) return false;
+    Json+=TEXT("}");
+    const FString Path=Folder/FString::Printf(TEXT("VortexGrip-%03d.json"),Frame);
+    return FFileHelper::SaveStringToFile(Json,*Path,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+static bool Measure(AArenaRunner& Hero,const UStaticMeshComponent& Body,const UStaticMeshComponent& Drum,int32 Frame)
+{
+    static FMeshTree Tree,Fixed; // Cache rigid meshes only, never a posed glove.
+    const auto* Parent=Drum.GetAttachParent();
+    if(!Parent || Drum.GetOwner()!=&Hero || !Drum.IsRegistered() || !Drum.IsVisible() ||
+       Drum.bHiddenInGame || !Drum.GetStaticMesh() || Drum.GetStaticMesh()->GetName()!=TEXT("SM_Vortex158_Action") ||
+       !Tree.Prepare(Drum.GetStaticMesh())) return false;
+    if(Body.GetOwner()!=&Hero || !Body.IsRegistered() || !Body.IsVisible() || Body.bHiddenInGame ||
+       !Fixed.Prepare(Body.GetStaticMesh())) return false;
+    FResult Right,Left,RightFixed,LeftFixed;
+    UPoseableMeshComponent* RightHand=nullptr;
+    UPoseableMeshComponent* LeftHand=nullptr;
+    for(USceneComponent* Part:Parent->GetAttachChildren()){
+        auto* Glove=Cast<UPoseableMeshComponent>(Part);
+        if(!Glove || !Glove->IsVisible() || Glove->bHiddenInGame) continue;
+        const bool Support=Glove->ComponentHasTag(TEXT("ArenaSupportGrip"));
+        if(!Support && !Glove->ComponentHasTag(TEXT("ArenaGrip"))) continue;
+        FResult& Result=Support?Left:Right;
+        if(Result.Faces || !Glove->IsRegistered() || !Glove->bOnlyOwnerSee || Glove->bOwnerNoSee ||
+           Glove->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson || !Glove->GetSkinnedAsset() ||
+           Glove->GetSkinnedAsset()->GetName()!=(Support?TEXT("SK_Glove_L"):TEXT("SK_Glove_R")) ||
+           !Tree.Check(*Glove,Drum,Result) || !Fixed.Check(*Glove,Body,Support?LeftFixed:RightFixed)) return false;
+        (Support?LeftHand:RightHand)=Glove;
+    }
+    UE_LOG(LogTemp,Display,TEXT("VORTEX_GRIP f=%d frame=%llu rotor=%d right=%d left=%d rGapCm=%.6f lGapCm=%.6f rHits=%d lHits=%d rFixedCm=%.6f lFixedCm=%.6f rFixedHits=%d lFixedHits=%d"),
+        Frame,uint64(GFrameCounter),Tree.Faces.Num(),Right.Faces,Left.Faces,
+        FMath::Sqrt(Right.GapSq),FMath::Sqrt(Left.GapSq),Right.Hits,Left.Hits,
+        FMath::Sqrt(RightFixed.GapSq),FMath::Sqrt(LeftFixed.GapSq),RightFixed.Hits,LeftFixed.Hits);
+    if(!RightHand || !LeftHand || !Right.Faces || !Left.Faces) return false;
+    if(!FParse::Param(FCommandLine::Get(),TEXT("VortexGripStudy"))) return !Right.Hits && !Left.Hits && !RightFixed.Hits && !LeftFixed.Hits;
+    static int32 Last=INDEX_NONE,Samples=0,BlockedR=0,BlockedL=0,Dumps=0;
+    if(Frame<=Last) Samples=BlockedR=BlockedL=Dumps=0;
+    Last=Frame;
+    ++Samples;
+    BlockedR+=int32(Right.Hits!=0 || RightFixed.Hits!=0);
+    BlockedL+=int32(Left.Hits!=0 || LeftFixed.Hits!=0);
+    if(Frame==1 || Frame==45 || Frame==63 || Frame==70 || Frame==83){
+        if(!WriteStudy(Drum,&Body,*RightHand,*LeftHand,Frame)) return false;
+        ++Dumps;
+    }
+    // SurfaceArena takes are fixed to five seconds at 60 Hz. Frame 0 may
+    // still show the previous equipment during a cold switch.
+    if(Frame<299) return true;
+    UE_LOG(LogTemp,Display,TEXT("VORTEX_GRIP_STUDY samples=%d rightBlocked=%d leftBlocked=%d dumps=%d"),
+           Samples,BlockedR,BlockedL,Dumps);
+    return Frame==299 && Samples>=299 && Dumps==5 && !BlockedR && !BlockedL;
+}
+}
+#endif

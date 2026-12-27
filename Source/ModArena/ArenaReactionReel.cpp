@@ -39,6 +39,7 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+#include "ArenaVortexGripProof.inl"
 
 // Review fixture for ordinary matches in every mode. The director only aims,
 // pulls the trigger and, outside ice modes, cycles weapon keys and tops up health.
@@ -1185,7 +1186,8 @@ struct FReel
            State->RoundNumber!=SurfaceRound) return Stop(TEXT("surface life or round changed"));
         const bool Legacy=!Circuit && (FocusKey==2 || FocusKey==3);
         const bool Lance=RailSurface && State->Playlist=="INSTAGIB";
-        const int32 MapWidth=Lance?4096:Legacy?512:2048;
+        const bool Vortex=!Circuit && FocusKey==6;
+        const int32 MapWidth=(Lance || Vortex)?4096:Legacy?512:2048;
         int32 Sleeves=0,Actions=0;
         const UStaticMeshComponent *Body=nullptr,*Drum=nullptr;
         FVector Stroke=FVector::ZeroVector;
@@ -1213,22 +1215,23 @@ struct FReel
                 if(CaptureFrame>=32 && ArmWidth<2048) return Stop(TEXT("Missing or undersized character arm maps"));
                 ++Sleeves;
             }
-            if((FocusKey==1 || VaultSurface() || WispSurface()) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
+            if((FocusKey==1 || VaultSurface() || WispSurface() || Vortex) && Stock && Stock->ComponentHasTag(TEXT("ArenaMechanism")) &&
                Stock->bOnlyOwnerSee && !Stock->bOwnerNoSee && Stock->GetStaticMesh() &&
                Stock->FirstPersonPrimitiveType==EFirstPersonPrimitiveType::FirstPerson &&
                Stock->GetStaticMesh()->GetOutermost()->GetName()==FString(TEXT("/Game/Pickups/Armory/Actions/"))+
                    FPaths::GetCleanFilename(Item.Collector)+TEXT("_Action")){
                 ++Actions;
                 Stroke=Stock->GetRelativeLocation();
-                if(VaultSurface() || WispSurface()){
+                if(Vortex || VaultSurface() || WispSurface()){
                     Drum=Stock;
                     const auto& Pose=Stock->GetRelativeTransform();
-                    const FVector Pivot(0,0,WispSurface()?-.59:-1.62);
+                    const FVector Pivot(0,0,Vortex?-4.8:WispSurface()?-.59:-1.62);
                     const FVector Up=Pose.GetRotation().GetAxisZ();
                     Collar=FMath::RadiansToDegrees(FMath::Atan2(-Up.Y,Up.Z));
-                    if(!Pose.IsValid() || !Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
+                    if(!Pose.IsValid() || !Pose.GetScale3D().Equals(FVector::OneVector,.001) ||
+                       !Pose.GetRotation().GetAxisX().Equals(FVector::ForwardVector,.001) ||
                        !Pose.TransformPosition(Pivot).Equals(Pivot,.01) || Stock->IsCollisionEnabled())
-                        return Stop(TEXT("invalid Circuit drum pivot"));
+                        return Stop(TEXT("invalid drum pivot"));
                 }
             }
             if(!Stock || !Stock->ComponentHasTag(TEXT("ArenaCollector")) || !Stock->GetStaticMesh()) continue;
@@ -1311,6 +1314,23 @@ struct FReel
                 return Stop(TEXT("invalid Vault surface assembly"));
             UE_LOG(LogTemp,Display,TEXT("REEL vault f=%d life=%u actions=%d angle=%.4f cells=%.4f"),
                 CaptureFrame,ArmedLife,Actions,Collar,Signal.R);
+        }
+        // Sample the actual owner mounts, including the first switched frame.
+        // Do not warm up the texture pool or hold back the shot for this check.
+        if(Vortex && (CaptureFrame>0 || Mesh==TEXT("SM_Vortex158"))){
+            if(!Body || !Drum || Actions!=1 || Collectors!=1 || !Body->GetStaticMesh() ||
+               Body->GetStaticMesh()->GetOutermost()->GetName()!=Item.Collector ||
+               Body->GetAttachParent()!=Drum->GetAttachParent() || Body->IsCollisionEnabled() ||
+               !Body->bOnlyOwnerSee || Body->bOwnerNoSee || Body->FirstPersonPrimitiveType!=EFirstPersonPrimitiveType::FirstPerson)
+                return Stop(TEXT("invalid Vortex surface assembly"));
+            FString BodyMaps,DrumMaps;
+            const int32 ShellSize=ArenaReelTextures::Resident(*Body,TEXT("Vortex158"),&BodyMaps);
+            const int32 RotorSize=ArenaReelTextures::Resident(*Drum,TEXT("Vortex158"),&DrumMaps);
+            UE_LOG(LogTemp,Display,TEXT("REEL vortex f=%d life=%u body=%s drum=%s angle=%.4f"),
+                CaptureFrame,ArmedLife,*BodyMaps,*DrumMaps,Collar);
+            if(ShellSize<4096 || RotorSize<4096) ++Low;
+            if(!ArenaVortexGripProof::Measure(*Hero,*Body,*Drum,CaptureFrame))
+                return Stop(TEXT("Vortex grip or assembly verification failed"));
         }
         if(FocusKey==1){
             UE_LOG(LogTemp,Display,TEXT("REEL optic f=%d mode=%s life=%u round=%d arms=%d actions=%d stroke=%.4f,%.4f,%.4f signal=%.4f,%.4f,%.4f backing=%.4f"),

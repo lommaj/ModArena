@@ -22,6 +22,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "ContentStreaming.h"
+#include "Misc/App.h"
+#include "Misc/ScopeExit.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -407,9 +411,11 @@ FFraming Framing(EForm Form,double Aspect,bool bInjector)
             Out.Offset={4.75,1.2+3.*Wide,-1.75+.5*Wide};
             break;
         case EForm::Vortex:
-            Out.Support={22.6,-.77,-12.15};
+            Out.Support={21.32378,-1.031686,-10.52109};
             Out.Tilt={-3.4,-12.5,13.};
-            Out.Offset={6.8,3.7+4.5*Wide,-1.85+.5*Wide};
+            // Keep the rear brace inside 4:3 at peak sprint. Preserve
+            // the selected PT92 placement at 16:9 and above.
+            Out.Offset={6.8,.25+7.95*Wide,-1.85+.5*Wide};
             break;
         case EForm::Arc:
             Out.Support={15.60,-.75,-11.55};
@@ -1731,6 +1737,7 @@ struct FArenaViewModel
     ArenaView::EForm LastGripForm=ArenaView::EForm::Count;
     float LastGripStamp=-1.f;
     double LastPressure=0.;
+    bool bLastVortexGrip=false;
     FVector BarrelTip=FVector::ZeroVector;
 
     static bool TacticalGlove(ArenaView::EForm Item)
@@ -1792,6 +1799,7 @@ struct FArenaViewModel
         // Fit both deep grips locally while preserving their world poses.
         Inputs.bFold=bAlignToWeapon && Form==ArenaCatalog::EForm::Fold;
         Inputs.bVault=bAlignToWeapon && Form==ArenaCatalog::EForm::Vault;
+        Inputs.bVortex=bAlignToWeapon && Form==ArenaCatalog::EForm::Vortex;
         Inputs.bVeil=bAlignToWeapon && Form==ArenaCatalog::EForm::Veil;
         Inputs.bSaltDeagle=bAlignToWeapon && Form==ArenaCatalog::EForm::Deagle;
         const bool bInjector=bAlignToWeapon && ArenaView::IsInjector(CollectorPath);
@@ -1822,7 +1830,7 @@ struct FArenaViewModel
         Inputs.bStable=Stable;
         Inputs.bReduced=Reduced;
         // Keep the fitted wrist on the housing through jumps and equip motion.
-        if(Inputs.bKnot || Inputs.bWrench || Inputs.bVault || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
+        if(Inputs.bKnot || Inputs.bWrench || Inputs.bVault || Inputs.bVortex || Inputs.bChime || Form==ArenaCatalog::EForm::Flux || Form==ArenaCatalog::EForm::Translocator ||
            Form==ArenaCatalog::EForm::Chorus || Form==ArenaCatalog::EForm::Wisp || Form==ArenaCatalog::EForm::Weaver ||
            Form==ArenaCatalog::EForm::Veil || Form==ArenaCatalog::EForm::Duet || Form==ArenaCatalog::EForm::Minigun){
             Inputs.Run=Inputs.Air=0.f;
@@ -1831,10 +1839,16 @@ struct FArenaViewModel
         const float Stamp=Stable?(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f)
             :(float(Inputs.Style)*100.f+float(Inputs.RootOffset.Z)*19.f+float(Inputs.RootOffset.X)*11.f+Flash*37.f+Reveal*13.f+Run*7.f+Stride*3.f+Air*5.f+(Reduced?0.5f:0.f));
         const double Pressure=Inputs.bVault?.75+.25*Handling.Pressure:Handling.Pressure;
-        if(FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f) && LastPressure==Pressure) return;
+        if(Inputs.bVortex==bLastVortexGrip && FMath::IsNearlyEqual(Stamp,LastGripStamp,1e-4f) && LastPressure==Pressure) return;
         LastGripStamp=Stamp;
         LastPressure=Pressure;
-        if(!ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs) || Pressure<=0.) return;
+        if(!ArenaGripPose::ApplyFirstPersonPose(Grip.Get(),GripBones,Inputs)) return;
+        // A cold swap can follow the component tick. Commit the new grip
+        // before this frame is skinned, including at zero trigger pressure.
+        const bool bCommitGrip=Inputs.bVortex || bLastVortexGrip;
+        bLastVortexGrip=Inputs.bVortex;
+        ON_SCOPE_EXIT { if(bCommitGrip) Grip->RefreshBoneTransforms(); };
+        if(Pressure<=0.) return;
         // Curl only the three gripping fingers from the freshly solved FK.
         // Keep the palm and trigger finger locked to the measured grip.
         for(const int32 Slot:{5,8,11}){
@@ -1925,7 +1939,9 @@ struct FArenaViewModel
             Form==EForm::Courier || Form==EForm::Anchor || Form==EForm::Kite || (Form==EForm::Mender && !bInjector);
         const bool Sidearm=bSupportIsLeft && (Form==EForm::Veil || Form==EForm::Deagle);
         const float Overhand=Sidearm?float(FMath::SmoothStep(.643,.698,Phase)-FMath::SmoothStep(.909,.944,Phase)):0.f;
-        const float CurPressure=float(Handling.Pressure)*(1.f-Overhand);
+        // The forward post already fills the closed glove at rest. Limit
+        // the extra finger curl under load without damping weapon recoil.
+        const float CurPressure=float(Handling.Pressure)*(1.f-Overhand)*(Form==EForm::Vortex?.08f:1.f);
         const FArenaGripBoneCache& ActiveSupBones=SupportBones.bInitialized?SupportBones:GripBones;
         const bool Compact=bSupportIsLeft && (Form==EForm::Skip || Form==EForm::Reach || Form==EForm::M4A1S || Form==EForm::Chime);
         const double T=Compact && Release>0.f?Phase:0.;
@@ -1963,7 +1979,11 @@ struct FArenaViewModel
             PalmRef={-.8,.5,-12.6};
             BaseWrist={4.65-.31*Handling.Pressure,11.55+.03*Handling.Pressure,-33.6-.09*Handling.Pressure};
             break;
-        case EForm::Vortex: case EForm::ImpactHammer: case EForm::Warden: case EForm::Weaver:
+        case EForm::Vortex:
+            PalmRef={-.8,.5,-12.6};
+            BaseWrist={5.74-1.4*CurPressure,11.55+.03*CurPressure,-33.29-.4*CurPressure};
+            break;
+        case EForm::ImpactHammer: case EForm::Warden: case EForm::Weaver:
             PalmRef={-.8,.5,-12.6};
             BaseWrist={5.74-1.4*Handling.Pressure,11.55+.03*Handling.Pressure,-33.29-.4*Handling.Pressure};
             break;
@@ -2011,8 +2031,15 @@ struct FArenaViewModel
         const FQuat Reference=(Form==EForm::Chorus || Form==EForm::Minigun)?FRotator(.2,-20.,-14.).Quaternion():
             (bInjector || bDeepPad || Form==EForm::Veil || Form==EForm::Deagle || Form==EForm::M4A1S || Form==EForm::Reach || Form==EForm::Chime || Form==EForm::Skip || Form==EForm::Fold)?FRotator(-3.15,-15.,-10.).Quaternion():
             Form==EForm::Eclipse?FRotator(1.,-27.,-24.).Quaternion():
-            (Form==EForm::Wisp || Form==EForm::Vault || Form==EForm::Warden || Form==EForm::Weaver)?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
+            (Form==EForm::Wisp || Form==EForm::Vault || Form==EForm::Vortex || Form==EForm::Warden || Form==EForm::Weaver)?FRotator(-1.4,-18.,-2.).Quaternion():Parent.GetRotation();
         FQuat Wrist=Reference.Inverse()*BaseWrist.Quaternion();
+        // Wrap the support hand around the forward post. Keep this pose
+        // in weapon space through the equip swing and all three indexes.
+        if(Form==EForm::Vortex){
+            Wrist=FQuat(FVector::UpVector,FMath::DegreesToRadians(9.60677))*
+                FQuat(FVector::RightVector,FMath::DegreesToRadians(19.23388))*
+                FQuat(FVector::ForwardVector,FMath::DegreesToRadians(-4.7545))*Wrist;
+        }
         FVector PalmTarget=Pose.Palm;
         if(Form==EForm::Vault){
             // Frame.Support already contains the rotated palm center.
@@ -2155,7 +2182,7 @@ struct FArenaViewModel
                 Support->SetBoneTransformByName(TEXT("hand"),Palm,EBoneSpaces::ComponentSpace);
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
-                if(Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || bInjector) Support->RefreshBoneTransforms();
+                if(Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || Form==EForm::Vortex || bInjector) Support->RefreshBoneTransforms();
             }
         }
         Support->SetRelativeTransform(HandTransform);
@@ -2205,6 +2232,35 @@ struct FArenaViewModel
         }
     }
 
+    // The Vortex shell and drum share one 4K atlas. Notify the texture
+    // streamer once on a cold switch, instead of waiting a full update
+    // cycle for the viewmodel's existing bForceMipStreaming flag. Only
+    // touch the equipped camera asset. Never wait for texture IO here.
+    void RequestVortexDetail() const
+    {
+        if(!FApp::CanEverRender() || !IStreamingManager::Get().IsStreamingEnabled() ||
+           !IStreamingManager::Get().IsTextureStreamingEnabled()) return;
+        const double StartTime=FPlatformTime::Seconds();
+        TArray<UTexture*> Used;
+        for(auto* Material:Collector->GetMaterials()){
+            if(!Material) continue;
+            TArray<UTexture*> Textures;
+            Material->GetUsedTextures(Textures);
+            for(auto* Tex:Textures) Used.AddUnique(Tex);
+        }
+        int32 Requests=0;
+        for(auto* Tex:Used){
+            auto* Map=Cast<UTexture2D>(Tex);
+            if(!Map || !Map->IsStreamable() || !Map->RenderResourceSupportsStreaming() ||
+               !Map->GetOutermost()->GetName().StartsWith(TEXT("/Game/Pickups/Armory/Atelier/Vortex158/T_Vortex158_")) ||
+               Map->IsFullyStreamedIn()) continue;
+            if(!Map->ShouldMipLevelsBeForcedResident()) Map->SetForceMipLevelsToBeResident(.5f);
+            IStreamingManager::Get().GetRenderAssetStreamingManager().UpdateIndividualRenderAsset(Map);
+            ++Requests;
+        }
+        UE_LOG(LogTemp,Display,TEXT("VORTEX_DETAIL textures=%d updateMs=%.3f"),Requests,(FPlatformTime::Seconds()-StartTime)*1000.);
+    }
+
     bool EquipCollector(const ArenaCatalog::FRow& Entry)
     {
         Trim.Reset();
@@ -2231,6 +2287,7 @@ struct FArenaViewModel
         }
         ArenaView::FMechanism::Mount(Body.Get(),Collector.Get(),true,false);
         Mechanism.Bind(Body.Get(),Form);
+        if(Trim.IsValid() && Form==ArenaCatalog::EForm::Vortex) RequestVortexDetail();
         PreviousFlash=0;
         ArenaView::PrepareMagazine(Body.Get(),Collector.Get(),Form,true);
         const uint64 Bit=uint64(1)<<uint32(Form);
@@ -3191,7 +3248,6 @@ bool FArenaThrowMotionTest::RunTest(const FString&)
 #include "Misc/AutomationTest.h"
 #include "StaticMeshCompiler.h"
 #include "StaticMeshResources.h"
-#include "Misc/ScopeExit.h"
 
 TArray<FTransform> ArenaView::SleeveEntrySamples(double Fit,double Ratio)
 {
