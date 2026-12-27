@@ -1,5 +1,15 @@
 # Weapon surfaces · 1.5.8
 
+## PT105 · Circuit Duet left sleeve (#375)
+
+Development e7b515a, module 7CF59FF8. The second pistol previously mirrored the complete right rig. The mirrored weapon still points and cycles as before. Its owner now supplies a left grip and left sleeve with the correct outfit material. Apply the mirror to weapon motion, reflect grip animation relative to the left bind pose and cancel the mount reflection on the hand. Stock right fallback for a partial install was reviewed in code only.
+
+- The 111-test run passed. DuetCamera checked Xan at 17 joints with three offset probes per joint, active and idle fingers, regrip, alternate timing, Haste, a material change and holster. CharacterGrip and the 49 single-assembly checks passed again.
+- Run Tools/FilmReactions.ps1 -Modes Circuit -WeaponKey 1 -AlternateHold -Seconds 5 with an isolated stage. The Pump House owner recording checked Commando twice solo and 28 times with both pistols. All 26 paired shots alternated, four primary and 22 alternate. Each check verified the correct mesh and body material on the corresponding side. This does not measure how many sleeve pixels are visible.
+- Run Tools/TestGear.ps1 -Circuit -Duet. In the separate two-client test all 13 phases passed, including the death drop, pickup, two solo and four paired shots, holster, re-equip and solo respawn. Mesh identity and material checks supplement the existing slide and cue tests. The network checks alone cannot establish final rendered visibility.
+
+The local review combines PT104 Ranger and Cryo with PT105 Commando. No new weapon surface, muzzle or remote visual approval. The PT104 hand-design, color, performance and follow-view gaps remain open.
+
 ## PT104 · Character sleeves on conventional weapons (#375)
 
 Development d9d77a8, module 35711652. Keep the PT103 calibrated C3 Pulse and r02 Glacier grips, the PT92 Vortex rotary launcher and the PT99 straight Lance. No new weapon or clothing design. Both forearms now come from the subject’s dressed character, retain that side’s UVs, and share the current body material instance. The stock articulated fingers and palm stay in use. The shooter’s visible support sleeve differs between Ranger and Cryo. There are no arms in these weapon assets.
