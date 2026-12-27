@@ -10,7 +10,7 @@ param(
     [ValidateRange(30,1200)][int]$WallSeconds=180,
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+\z')][string]$ReviewRun,
     [Alias('Item')][ValidateNotNullOrEmpty()]
-    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor')][string[]]$Items,
+    [ValidateSet('All','Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor','Swift')][string[]]$Items,
     [switch]$Motion,
     [switch]$LegacyPulse
 )
@@ -20,9 +20,9 @@ if($LegacyPulse -and !$ReviewRun){throw 'Use -LegacyPulse only with -ReviewRun f
 $root=Split-Path -Parent $PSScriptRoot
 $module="$root\Binaries\Win64\UnrealEditor-ModArena.dll"
 $exe="$EngineRoot\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor'
+$catalog='Pulse','Tide','Nova','Flux','Comet','Vortex','Arc','Prism','Eclipse','Lance','Glacier','Duet','Loop','Vault','Chorus','Needle','Nexus','Bloom','Wisp','Crown','ImpactHammer','Minigun','Translocator','Anchor','Swift'
 $pulseMesh=if($LegacyPulse){'Pulse'}else{'Pulse158'}
-$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';Wisp='Wisp158';Duet='Duet158';Minigun='Minigun158';ImpactHammer='ImpactHammer158';Translocator='Translocator158';Anchor='Anchor158'}
+$models=@{Pulse=$pulseMesh;Lance='LanceSleeve';Glacier='Glacier158';Arc='Arc158';Eclipse='Eclipse158';Flux='Flux158';Prism='Prism158';Vortex='Vortex158';Comet='Comet158';Vault='Vault158';Chorus='Chorus158';Wisp='Wisp158';Duet='Duet158';Minigun='Minigun158';ImpactHammer='ImpactHammer158';Translocator='Translocator158';Anchor='Anchor158';Swift='Swift158'}
 $mask=0
 $selected=@()
 if($Motion -and !$PSBoundParameters.ContainsKey('WallSeconds')){$WallSeconds=600}
@@ -142,6 +142,7 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
             Coverage=[int]$g[8].Value; Core=[int]$g[9].Value; Charge=[int]$g[10].Value
             Spread=[int]$g[11].Value; Reticle=[int]$g[12].Value
         }
+        $minimumCharge=100
         $key="$($row.Site)/$($row.Fov)/$($row.Competitive)/$($row.Reduced)"
         if($mask){
             $slot=[int]$g[13].Value
@@ -152,18 +153,33 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
                 throw "Unexpected slot $slot, label $($g[14].Value) or pose $key in $Log"
             }
             Add-Member -InputObject $row -NotePropertyMembers @{Item=$name; Slot=$slot}
+            if($name -ceq 'Swift'){
+                $cells=[regex]::Matches($interval,'SWIFT_CELL index=(\d+) changed=(\d+) area=(\d+)\b')
+                if($cells.Count -ne 6){throw "Missing Swift lamps for $key"}
+                $minimumCharge=0
+                for($i=0;$i -lt 6;$i++){
+                    $cell=$cells[$i].Groups
+                    $lit=[int]$cell[2].Value
+                    $area=[int]$cell[3].Value
+                    if([int]$cell[1].Value -ne $i -or $lit -lt 4 -or $lit -gt $area -or 2*$lit -lt $area){
+                        throw "Invalid Swift lamp $i for $key"
+                    }
+                    $minimumCharge+=$lit
+                }
+                if($row.Charge -ne $minimumCharge){throw "Wrong Swift lamp total for $key"}
+            }
             if($Motion){
-                if($name -ceq 'Anchor'){
+                if($name -cin 'Anchor','Swift'){
                     # Both skinned cuffs must clear the bottom in all three
                     # visible phases. The fourth phase is the clean backdrop.
-                    $hems=[regex]::Matches($interval,'GRIP_HEM item=ANCHOR [^\r\n]*')
-                    if($hems.Count -ne 6){throw "Missing Anchor sleeve evidence for $key in $Log"}
+                    $hems=[regex]::Matches($interval,"GRIP_HEM item=$label [^\r\n]*")
+                    if($hems.Count -ne 6){throw "Missing $name sleeve evidence for $key in $Log"}
                     for($phase=0;$phase -lt 6;$phase+=2){
                         $sides=@{}
                         foreach($hem in $hems[$phase..($phase+1)]){
-                            if($hem.Value -cnotmatch "^GRIP_HEM item=ANCHOR side=(right|left) size=${Width}x540 vertices=(\d+) bottomPx=(\d+\.\d+)$" -or
+                            if($hem.Value -cnotmatch "^GRIP_HEM item=$label side=(right|left) size=${Width}x540 vertices=(\d+) bottomPx=(\d+\.\d+)$" -or
                                [int]$Matches[2] -lt 24 -or [double]$Matches[3] -lt 2. -or $sides[$Matches[1]]){
-                                throw "Invalid Anchor sleeve evidence for $key in $Log"
+                                throw "Invalid $name sleeve evidence for $key in $Log"
                             }
                             $sides[$Matches[1]]=$true
                         }
@@ -184,7 +200,7 @@ function Confirm-Clearance([string]$Map,[int]$Width,[string]$Log){
         }
         if($seen[$key] -or $row.Site -cnotin $sites -or $row.Width -ne $Width -or $row.Fov -notin 80,106,125 -or
            $row.NearCM -le 0 -or $row.GapCM -le 0 -or $row.Coverage -lt 3000 -or $row.Core -lt 480 -or
-           $row.Core -gt $row.Coverage -or $row.Charge -gt $row.Core -or $row.Charge -lt 100 -or
+           $row.Core -gt $row.Coverage -or $row.Charge -gt $row.Core -or $row.Charge -lt $minimumCharge -or
            $row.Spread -lt 35 -or $row.Reticle -gt 25){throw "Invalid case $key in $Log"}
         $seen[$key]=$true
         $row

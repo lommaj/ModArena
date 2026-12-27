@@ -913,6 +913,30 @@ bool ApplyFirstPersonSupportPose(UPoseableMeshComponent* Glove, const FArenaGrip
     SetDelta(14, FVector::ForwardVector, -RollSign * Angle(bCloseGrip ? 15.f : bPump ? 60.f : bChime ? 33.f : 14.f, bSlide ? 30.f : 10.f, -11.f));
     SetDelta(15, FVector::UpVector, ThumbSwingSign * Angle(ThumbJoint, bSlide ? 18.f : SeatBend, 22.f));
     SetDelta(16, FVector::UpVector, ThumbSwingSign * Angle(bCloseGrip ? -8.f : 14.f, bSlide ? 14.f : 8.f, 10.f));
+    if (Form==EForm::Courier && bLeftHand && !Glove->ComponentHasTag(TEXT("ArenaPrimeHand")))
+    {
+        // The back of the ribbed pad narrows. Bring the three trailing
+        // fingers in at rest and ease that extra curl as grip pressure rises.
+        const float P = FMath::Clamp(Pressure, 0.f, 1.f);
+        const float Fit[] = {2.2f - 1.6f*P, 2.92f*(1.f-P), 3.f - 1.8f*P};
+        for (int32 Digit = 0; Digit < 3; ++Digit)
+        {
+            const int32 Base = 5 + Digit * 3;
+            SetDelta(Base, FVector::UpVector, .5f * Fit[Digit]);
+            SetDelta(Base + 1, FVector::UpVector, Fit[Digit]);
+            SetDelta(Base + 2, FVector::UpVector, .85f * Fit[Digit]);
+        }
+        // Sweep the thumb forward and flex the last joint around the near rail.
+        SetDelta(14, FVector::ForwardVector, -7.f);
+        SetDelta(14, FVector::RightVector, -7.f);
+        SetDelta(14, FVector::UpVector, -38.f);
+        SetDelta(15, FVector::ForwardVector, 32.f);
+        SetDelta(15, FVector::RightVector, -28.5f);
+        SetDelta(15, FVector::UpVector, -9.f);
+        SetDelta(16, FVector::ForwardVector, 3.f);
+        SetDelta(16, FVector::RightVector, -13.5f);
+        SetDelta(16, FVector::UpVector, .5f);
+    }
     // Relay also uses the base pose to hold a primed grenade.
     const bool bAnchorPad=Form==EForm::Anchor && bLeftHand && !Glove->ComponentHasTag(TEXT("ArenaPrimeHand"));
     if (bAnchorPad)

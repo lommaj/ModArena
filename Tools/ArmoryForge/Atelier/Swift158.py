@@ -1,6 +1,7 @@
 """Build Swift r03 in background Blender with MA_ATELIER set outside Content.
 Options --study (fit/lighting), --review (existing bake), --audit (existing FBX).
 Use --refit <approved folder> for the same atlas and byte-identical FBXs.
+Use --space-cells <PT115 folder> to spread the lamps across the same recess.
 """
 import hashlib
 import json
@@ -138,7 +139,7 @@ def fairing(b):
         b.box(5.207,3.599*s,.907,5.973,.315,2.82,'Coal',.141,3)
         b.box(5.47,s*3.728,.659,5.01,.285,1.194,'Black',.117,3)
         for j in range(6):
-            b.box(7.486-j*.486,3.887*s,.618,.301,.189,.763,'Ion',.06,2)
+            b.box(7.486-j*.81,3.825*s,.618,.301,.189,.763,'Ion',.06,2)
         b.box(7.298,3.789*s,1.726,.429,.267,.361,'Ion',.095,3)
         b.box(4.214,s*3.829,1.75,2.137,.279,.658,'BlackRubber',.083,2)
         for j in range(5):
@@ -365,6 +366,65 @@ def bake(objs):
 
 
 
+def seat_cells(mesh):
+    # Use the full width of the 5.01 cm dark recess. Preserve UVs, bevels
+    # and normals by moving each isolated lamp as a rigid piece.
+    ion = next(i for i,m in enumerate(mesh.materials) if m.name == 'Ion')
+    ids = {i for face in mesh.polygons if face.material_index == ion for i in face.vertices}
+    groups = {}
+    for i in ids:
+        p = mesh.vertices[i].co
+        if p.z > 1.25:
+            continue  # separate status dot
+        j = round((7.486-p.x)/.486)
+        assert 0 <= j < 6 and abs(p.x-(7.486-j*.486)) < .156 and abs(abs(p.y)-3.887) < .10
+        groups.setdefault((1 if p.y > 0 else -1, j), set()).add(i)
+    assert len(groups) == 12 and all(len(g) == 56 for g in groups.values())
+    for (side, j), indices in groups.items():
+        for i in indices:
+            p = mesh.vertices[i].co
+            p.x -= j*(.81-.486)
+            p.y -= side*.062
+    mesh.update()
+    print('Shifted twelve independent amber cells', len(next(iter(groups.values()))))
+
+
+def space_cells(prior, folder):
+    """Reuse the PT115 finish. Only the rigid amber inserts change position."""
+    hashes = {
+        'SwiftSource.blend': '2a76338b2a0dfd61112b417f0a67c740b3e67f3fd4a885909e28c0736b4fda42',
+        'SwiftBaked.blend': '07cf08602c79d91d0c88cf23e6b88b8929764778c361ff5c87a949a15900a1a5',
+        'textures/BaseColor.png': '718f70a167c248eec3758cbdcc00dd359a90de0cac4183d1e53ff9ce11a4801a',
+        'textures/Emissive.png': '515e085ca2db0db4bb205f187e39e24e9e6b2f7350cb3f8ba61e7861da67c4dc',
+        'textures/Normal.png': 'c45ea524cc1db9d0c3bfcca673113ba0da8c15d89c2e18f763d3d8e8898a4d79',
+        'textures/ORM.png': 'f72b8f0a1cdbea9629e1713623b24fdcc1ef77c9caba24e324fb859a345f9f3a',
+        **{name: digest for name, digest in REFIT_INPUTS.items() if name.endswith('.fbx')},
+    }
+    if prior == ROOT or '--refit' in sys.argv or STUDY:
+        raise ValueError('Use --space-cells alone with a separate output folder')
+    for name, digest in hashes.items():
+        if hashlib.sha256((prior/name).read_bytes()).hexdigest() != digest:
+            raise ValueError(f'Swift PT115 input changed: {name}')
+    for name in hashes:
+        if name.startswith('textures/') or name.endswith(('_Right.fbx', '_Action.fbx')):
+            shutil.copyfile(prior/name, ROOT/name)
+    for file in ('SwiftSource.blend', 'SwiftBaked.blend'):
+        bpy.ops.wm.open_mainfile(filepath=str(prior/file))
+        objs = [bpy.data.objects['SM_'+NAME+s] for s in SUFFIXES]
+        seat_cells(objs[0].data)
+        for image in bpy.data.images:
+            if image.source == 'FILE' and not image.packed_file:
+                copy = ROOT/'textures'/Path(bpy.path.abspath(image.filepath)).name
+                if copy.is_file():
+                    image.filepath = str(copy)
+        bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/file), compress=True)
+    source = measure(objs)
+    forge.export_fbx([objs[0]], ROOT/'fbx'/(objs[0].name+'.fbx'))
+    if '--fast' not in sys.argv:
+        render(objs, folder)
+    return source
+
+
 def main():
     if '--review' in sys.argv:
         bpy.ops.wm.open_mainfile(filepath=str(ROOT/'SwiftBaked.blend'))
@@ -377,6 +437,10 @@ def main():
     folder=ROOT/('study' if STUDY else 'review')
     for d in (folder,ROOT/'fbx',ROOT/'textures'):
         d.mkdir(parents=True,exist_ok=True)
+    if '--space-cells' in sys.argv:
+        prior = Path(sys.argv[sys.argv.index('--space-cells')+1]).resolve()
+        write_rig(space_cells(prior, folder))
+        return
     prior = Path(sys.argv[sys.argv.index('--refit')+1]).resolve() if '--refit' in sys.argv else None
     if prior:
         if prior == ROOT:
@@ -428,6 +492,10 @@ def main():
             forge.export_fbx([obj],path)
     bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'SwiftBaked.blend'),compress=True)
     if "--fast" not in sys.argv:render(objs,folder)
+    write_rig(source)
+
+
+def write_rig(source):
     result = audit()
     rig = dict(id=NAME,**SOCKETS,ion=ION)
     for key in ('triangles','bounds'):

@@ -2264,6 +2264,11 @@ struct FArenaViewModel
                 double Length=bInjector?3.65:(Form==EForm::Veil || Form==EForm::Deagle)?2.15:Form==EForm::Reach?2.29:
                     Form==EForm::Fold?3.9:Form==EForm::Weaver?2.25:Form==EForm::Wisp?1.95:
                     (Form==EForm::Chime || Form==EForm::Skip)?1.75:1.32;
+                if(Form==EForm::Courier && bSupportIsLeft){
+                    // Let the elbow drop while keeping the same hand pivot on the pad.
+                    const FQuat Down=SeatRotation(8.,-4.,0.);
+                    Sleeve.SetRotation((Wrist.Inverse()*Down*Wrist*Sleeve.GetRotation()).GetNormalized());
+                }
                 if(Form==EForm::Minigun && bSupportIsLeft){
                     // Drop the elbow below the lens without moving the grip.
                     // Keep the open end of the selected outfit out of view.
@@ -2355,7 +2360,8 @@ struct FArenaViewModel
                 // The wrist transform changes immediately. Supply the matching
                 // local bones in this frame, including the first frame at rest.
                 if(Rebound || Compact || Sidearm || Form==EForm::Fold || Form==EForm::Vault || Form==EForm::Vortex ||
-                   Form==EForm::Pulse || Form==EForm::Beam || Form==EForm::Minigun || Form==EForm::ImpactHammer || bInjector) Support->RefreshBoneTransforms();
+                   Form==EForm::Pulse || Form==EForm::Beam || Form==EForm::Minigun || Form==EForm::Courier ||
+                   Form==EForm::ImpactHammer || bInjector) Support->RefreshBoneTransforms();
             }
         }
         Support->SetRelativeTransform(HandTransform);
@@ -3170,7 +3176,16 @@ void AArenaRunner::UpdateViewModel(const AArenaState* State,float Dt)
         }
         if(Model.Form==EForm::Knot) Level=0.f;
         // Keep the narrow amber cells legible against the recessed dark plate.
-        if(Model.Form==EForm::Courier) Level=FMath::Min(.32f*Level,FullMotion?2.45f:1.35f);
+        if(Model.Form==EForm::Courier){
+            const float Peak=FullMotion?2.45f:1.35f;
+            Level=FMath::Min(.32f*Level,Peak);
+#if WITH_EDITOR && WITH_DEV_AUTOMATION_TESTS
+            // The stationary rig has no Relay inputs. Pair peak discharge
+            // with the normal recovery endpoint while the gun is held still.
+            if(ArenaView::Review.SampleCue && ArenaView::Review.Subject.Get()==this &&
+               ArenaView::Review.Item==&Entry && NextPulse<=0.f) Level=Peak;
+#endif
+        }
         if(Model.Form==EForm::Pulse){
             // Red drives the seven UV-coded meter rows. The low glow reads
             // during recovery and the full display peaks only on discharge.
