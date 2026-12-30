@@ -1,13 +1,13 @@
 #Requires -Version 7.4
 # Windows, local only. Example from the project root
-# ./Tools/TestArmoryMaterials158.ps1 -Log D:/MA/Playtests158/PT95/QA03/Game.log -OutputDirectory D:/MA/Tests/Materials95
+# ./Tools/TestArmoryMaterials158.ps1 -Log C:/MA-Work/Playtests158/PT95/QA03/Game.log -OutputDirectory C:/MA-Work/Tests/Materials95
 # Compare one historical collector run with CURRENT disk evidence. Never edit planning or approval records.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Log,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [string]$Checklist = (Join-Path $PSScriptRoot '../Planning/Weapons158.csv'),
-    [string]$Library = 'D:/MA',
+    [string]$Library = 'C:/MA-Work',
     [string[]]$AdditionalStages = @()
 )
 $ErrorActionPreference = 'Stop'

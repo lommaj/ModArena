@@ -1,4 +1,5 @@
 #include "Fortress.h"
+#include "Maps/BlockPlan.h"
 #include "CanalPlay.h"
 #include "ArenaLighting.h"
 #include "FortressArt.h"
@@ -13,6 +14,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "HAL/FileManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
@@ -121,7 +123,8 @@ static bool Read(const FString& Layout,FFortressMap& Map)
 {
     const bool High=Layout==TEXT("Cableworks");
     const bool Canal=Layout==TEXT("2Fort");
-    const bool Gallery=High || Canal;
+    const bool Planned=BlockPlan::Find(Layout)!=nullptr;     // the shape comes from Maps/BlockPlan.cpp, the file only holds the match rules
+    const bool Gallery=High || Canal || Planned;
     const FString File=FPaths::ProjectDir()/TEXT("Mods/Fortress")/(Layout+TEXT(".map.json"));
     const int64 Bytes=IFileManager::Get().FileSize(*File);
     FString Text;
@@ -170,14 +173,14 @@ static bool Read(const FString& Layout,FFortressMap& Map)
            !Number(Team,TEXT("spawnYaw"),-180,180,Map.Yaw[I]) ||
            !ReadPath(Team,TEXT("spawns"),Map.Spawns[I],4,4) ||
            !Paths(Team,TEXT("spawnExits"),Map.Exits[I],4,4) ||
-           !Paths(Team,TEXT("returns"),Map.Returns[I],Gallery?2:0,Gallery?2:0)) return false;
+           !Paths(Team,TEXT("returns"),Map.Returns[I],Planned?0:Gallery?2:0,Gallery?2:0)) return false;
         for(int32 J=0;J<4;++J){
             if(!Map.Exits[I][J][0].Equals(Map.Spawns[I][J]) || !Map.Exits[I][J].Last().Equals(Map.Flags[I])) return false;
             Map.Spawns[I][J].Z+=92;
         }
         for(const auto& Path:Map.Returns[I])
             if(!Path[0].Equals(Map.Flags[I]) || !Path.Last().Equals(Map.Captures[I])) return false;
-        return Gallery ? Map.Captures[I].Z>Map.Flags[I].Z : Map.Captures[I].Equals(Map.Flags[I]);
+        return Planned || Gallery ? Planned || Map.Captures[I].Z>Map.Flags[I].Z : Map.Captures[I].Equals(Map.Flags[I]);
     })) return false;
     if(!Paths(Root,TEXT("routes"),Map.Routes,High?4:3,8) || !Paths(Root,TEXT("links"),Map.Links,1,24)) return false;
     for(const auto& Path:Map.Routes)
@@ -193,16 +196,16 @@ static bool Read(const FString& Layout,FFortressMap& Map)
         return Extent.X<=B.X && Extent.Y<=B.Y && Extent.Z<=B.Z;
     };
     const FObject* Ground=nullptr;
-    if(!Root->TryGetObjectField(TEXT("ground"),Ground) || !Ground || !Ground->IsValid() || !Block(*Ground) ||
+    if(!Planned && (!Root->TryGetObjectField(TEXT("ground"),Ground) || !Ground || !Ground->IsValid() || !Block(*Ground) ||
        !Map.Blocks[0].Center.Equals(FVector(0,0,-45)) || !Map.Blocks[0].Size.Equals(FVector(2*B.X,2*B.Y,90)) ||
-       !Each(Root,TEXT("decks"),1,16,Block) || !Each(Root,TEXT("cover"),1,128,Block)) return false;
-    if(!Each(Root,TEXT("ramps"),2,16,[&](const FObject& Row){
+       !Each(Root,TEXT("decks"),1,32,Block) || !Each(Root,TEXT("cover"),1,160,Block))) return false;
+    if(!Planned && !Each(Root,TEXT("ramps"),2,24,[&](const FObject& Row){
         auto& R=Map.Ramps.AddDefaulted_GetRef();
         return Point(Row,TEXT("start"),R.Start) && Point(Row,TEXT("end"),R.End) &&
                Inside(R.Start) && Inside(R.End) && Number(Row,TEXT("width"),100,900,R.Width) &&
                (Canal || R.Start.Z==0) && R.Start.Y==R.End.Y && R.End.Z>R.Start.Z && R.End.Z-R.Start.Z<=.75*FMath::Abs(R.End.X-R.Start.X);
     })) return false;
-    if(!Each(Root,TEXT("pads"),High?4:0,High?4:0,[&](const FObject& Row){
+    if(!Planned && !Each(Root,TEXT("pads"),High?4:0,High?4:0,[&](const FObject& Row){
         auto& Lift=Map.Pads.AddDefaulted_GetRef();
         return Point(Row,TEXT("start"),Lift.Start) && Point(Row,TEXT("end"),Lift.End) &&
                Inside(Lift.Start) && Inside(Lift.End) && Lift.End.Z>Lift.Start.Z &&
@@ -298,6 +301,10 @@ static bool Read(const FString& Layout,FFortressMap& Map)
         if(Row->HasField(TEXT("setupSeconds"))){
             if(!Number(Row,TEXT("setupSeconds"),0.f,300.f,St.SetupSeconds)) return false;
         }
+        for(const auto& [Field,Value]:{TPair<const TCHAR*,float*>(TEXT("captureSeconds"),&St.CaptureSeconds),
+            TPair<const TCHAR*,float*>(TEXT("attackerRespawnSeconds"),&St.AttackerRespawn),
+            TPair<const TCHAR*,float*>(TEXT("defenderRespawnSeconds"),&St.DefenderRespawn)})
+            if(Row->HasField(Field) && !Number(Row,Field,0.f,60.f,*Value)) return false;
         if(Row->HasField(TEXT("flagPos"))){
             if(!Point(Row,TEXT("flagPos"),St.FlagPos) || !Inside(St.FlagPos)) return false;
             St.bHasFlagPos=true;
@@ -536,6 +543,8 @@ static void Markers(AArenaState* Arena,const FFortressMap& Map)
 
 bool FFortressMap::IsFortressLayout(const FString& Layout)
 {
+    // Sunlock cannot be picked or hosted any more. Its data stays readable so
+    // this game can still join an older server that is running it.
     return Layout==TEXT("Sunlock") || Layout==TEXT("Cableworks") ||
            Layout==TEXT("2Fort") || Layout==TEXT("Well") ||
            Layout==TEXT("Badlands") || Layout==TEXT("Dustbowl");
@@ -596,6 +605,10 @@ bool AArenaState::BuildFortress()
         for(const auto& St:Data.Stages){
             const FName StageTag(*FString::Printf(TEXT("FortressStageGate_%d"),St.Index));
             for(const auto& Gate:St.Gates){
+#if WITH_EDITOR
+                static const bool bOpen=FParse::Param(FCommandLine::Get(),TEXT("OpenGates"));     // shape tests walk through
+                if(bOpen) break;
+#endif
                 if(auto* Comp=Surface(Gate.Center,Gate.Size,GatePaint,1,true)){
                     Comp->ComponentTags.Add(TEXT("FortressStageGate"));
                     Comp->ComponentTags.Add(StageTag);
@@ -613,7 +626,18 @@ bool AArenaState::BuildFortress()
         const FVector Span=R.End-R.Start;
         const FRotator Tilt=Span.Rotation();
         const FVector Normal=Tilt.RotateVector(FVector::UpVector);
-        Surface((R.Start+R.End)*.5-Normal*21,{Span.Size(),R.Width,42},Stone,0)->SetWorldRotation(Tilt);
+        auto* Slope=Surface((R.Start+R.End)*.5-Normal*21,{Span.Size(),R.Width,42},Stone,0);
+        Slope->SetWorldRotation(Tilt);
+        // Footsteps read the floor's material name. The pool steps are under water,
+        // so wading there splashes. The solid's own name stays as peers expect it.
+        if(Layout==TEXT("2Fort") && GetNetMode()!=NM_DedicatedServer && Surfaces.IsValidIndex(0) && Surfaces[0] &&
+           R.Start.Z<=0 && Canal::Surface((R.Start+R.End)*.5)>0){
+            const FName Wet=MakeUniqueObjectName(this,UMaterialInstanceDynamic::StaticClass(),TEXT("WetPoolSteps"));
+            if(auto* Paint=UMaterialInstanceDynamic::Create(Surfaces[0],this,Wet)){
+                if(auto* Was=Slope->GetMaterial(0)) Paint->K2_CopyMaterialInstanceParameters(Was,true);
+                Slope->SetMaterial(0,Paint);
+            }
+        }
         // The upper approaches cross the sewer and cannot be filled to the bed.
         if(R.Start.Z>0) continue;
         constexpr int32 N=16;
@@ -623,6 +647,24 @@ bool AArenaState::BuildFortress()
             const FVector P=R.Start+Span*((J+.5)/N);
             Surface({P.X,P.Y,Height*.5},{FMath::Abs(Span.X)/N,R.Width-.5,Height},Iron,0);
         }
+    }
+    if(const auto* Plan=BlockPlan::Find(Layout)){
+        BlockPlan::Build(*this,*Plan);
+        const FLinearColor Team[2]={{.94f,.065f,.025f},{.028f,.37f,.94f}};
+        if(GetNetMode()!=NM_DedicatedServer){
+            for(int32 I=0;I<2;++I) for(const FVector& At:{Data.Flags[I],Data.Captures[I]})
+                for(int32 K=0;K<16;++K){
+                    const FVector D(FMath::Cos(PI*K/8.),FMath::Sin(PI*K/8.),0);
+                    if(auto* Mark=Panel(At+D*Data.CaptureRadii[I]+FVector(0,0,2),{10,50,2},Team[I],2,false)) Mark->SetWorldRotation(D.Rotation());
+                }
+            for(const auto& CP:Data.ControlPoints) for(int32 K=0;K<24;++K){
+                const FVector D(FMath::Cos(PI*K/12.),FMath::Sin(PI*K/12.),0);
+                if(auto* Mark=Panel(CP.Position+D*CP.Radius+FVector(0,0,2),{14,56,2},FLinearColor(1,.62f,.08f),2,false)) Mark->SetWorldRotation(D.Rotation());
+            }
+            Fortress::Daylight(this,High);
+        }
+        BuildHealthItem();
+        return true;
     }
     for(double Side:{-1.,1.}){
         Surface({Side*(B.X+50),0,395},{100,2*B.Y,790},Stone,0);

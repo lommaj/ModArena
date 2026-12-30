@@ -231,7 +231,7 @@ if($RequireArtPack -and !$artRuns){throw 'No reviewed GlyphDuel evidence in the 
 if($RequireCatalogPack -and !$catalogRuns){throw 'No reviewed CrestDuel evidence in the requested runs'}
 if($FullMatrix){
     $required='DM/Foundry','TDM/Foundry','CTF/Foundry','INSTAGIB/Foundry','FREEZE/Foundry','INSTAFREEZE/Foundry',
-        'RELAY/Sunlock','RELAY/Cableworks','SURGE/Conduit','SALTRUN/Saltworks'
+        'RELAY/2Fort','RELAY/Well','SURGE/Conduit','SALTRUN/Saltworks'
     if(Test-Path -LiteralPath "$PackageRoot\Project\Source\ModArena\Conversion\CircuitMode.h"){$required+='CIRCUIT/Foundry'}
     $missing=@($required|Where-Object {!$played.Contains($_)})
     if($missing.Count){throw "Missing two-winner runs from this snapshot for $($missing -join ', ')"}

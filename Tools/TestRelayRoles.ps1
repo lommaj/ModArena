@@ -8,7 +8,7 @@ param(
     [switch]$Engineer,
     [switch]$ToolProof,
     [switch]$PrimeProof,
-    [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks')
+    [ValidateSet('2Fort','Well')][string[]]$Maps=@('2Fort','Well')
 )
 $ErrorActionPreference='Stop'
 if($PrimeProof -and ($Engineer -or $ToolProof)){throw 'Run the prime proof separately from the engineer and tool checks'}
@@ -258,6 +258,6 @@ function Invoke-RelayRoles([string]$Map,[int]$Port){
 }
 
 foreach($layout in $Maps){
-    $canonical=if($layout -eq 'Sunlock'){'Sunlock'}else{'Cableworks'}
+    $canonical=if($layout -eq '2Fort'){'2Fort'}else{'Well'}
     Invoke-RelayRoles $canonical $Port
 }

@@ -2,11 +2,11 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Snapshot','RefreshWarmup','Build','Cook','Stage','Verify')][string]$Step,
-    [string]$Job='D:\MA\Linux59',
+    [string]$Job='C:\MA-Work\Linux59',
     [string]$Snapshot='Match',
     [ValidatePattern('^Archive[A-Za-z0-9_-]{0,22}$')][string]$ArchiveName='Archive',
     [switch]$ReuseWarmup,
-    [string]$SourceEngine='D:\UE59',
+    [string]$SourceEngine='C:\MA-Work\UE59',
     [string]$EditorEngine="$HOME\Epic Games\UE_5.9",
     [ValidateRange(1,24)][int]$Parallel=5
 )
@@ -119,6 +119,7 @@ if($Step -eq 'Install'){
     return
 }
 if($Step -eq 'Snapshot'){
+    & "$PSScriptRoot\LargeArt.ps1"
     Copy-ModArenaInputs $root $project
     Get-ModArenaDigest $project | Set-Content "$project\inputs.txt"
     if(Compare-Object (Get-Content "$project\inputs.txt") (Get-ModArenaDigest $root)){throw 'Inputs changed during snapshot. Choose a fresh snapshot name.'}

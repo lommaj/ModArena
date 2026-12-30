@@ -682,7 +682,7 @@ struct FTake
         if(Anchor || Pistol){
             auto* Soldier=Cast<ARelayRunner>(Me);
             auto* Rival=Cast<ARelayRunner>(Peer);
-            if(!Soldier || !Rival || S->Playlist!="CTF" || S->Layout!="Sunlock" || S->BotSlots ||
+            if(!Soldier || !Rival || S->Playlist!="CTF" || S->Layout!="2Fort" || S->BotSlots ||
                Me->Scorecard()->Team==Peer->Scorecard()->Team) return Stop(TEXT("wrong Soldier match"));
             if(S->Elapsed<.3f || Me->Health<=0 || Peer->Health<=0 || !PC->PlayerInput || (!Host && PC->AcknowledgedPawn!=Me)) return;
             const FKey RoleKey=Pistol?(Host?EKeys::Nine:EKeys::Six):EKeys::Four;

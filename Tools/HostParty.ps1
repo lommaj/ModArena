@@ -54,8 +54,8 @@ if(!$Local){
         $job.Mode=$mode
     }
     $maps=@('PumpHouse','Foundry','Spillway')
-    if($mode -eq 'CTF'){$maps=@('Sunlock','Cableworks')+$maps}
-    if($mode -eq 'RELAY'){$maps=@('Sunlock','Cableworks')}
+    if($mode -eq 'CTF'){$maps=@('2Fort','Well')+$maps}
+    if($mode -eq 'RELAY'){$maps=@('2Fort','Well')}
     if($mode -eq 'SALTRUN'){$maps=@('Saltworks');$job.Goal=2;$job.TimeLimit=0}
     if($mode -eq 'SURGE'){$maps=@('Conduit');$job.Profile='Surge';$job.Switches=2}
     $job.Arena=$maps[0]

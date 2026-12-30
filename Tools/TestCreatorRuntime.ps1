@@ -1,6 +1,6 @@
 #requires -Version 7.4
 param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[string]$Resume,
-      [string]$OutputRoot='D:\MA\ArenaPackages')
+      [string]$OutputRoot='C:\MA-Work\ArenaPackages')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $job=if($Resume){(Resolve-Path -LiteralPath $Resume).Path}else{Join-Path ([IO.Path]::GetFullPath($OutputRoot,$PWD.Path)) "Creator-$(Get-Date -Format 'yyyyMMdd-HHmmss')"}

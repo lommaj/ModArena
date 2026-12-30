@@ -1,15 +1,17 @@
-# Squad Fortress on Sunlock and Cableworks
+# Squad Fortress
 
 > The six-role notes below describe an earlier build. See the [current nine-class field guide](FortressClasses.md) for controls, equipment and balance.
 
-In **ModArena Demo**, open **Mods**, browse to **Squad Fortress** and press **Enter** to play. Choose **Play Two Forts** for Sunlock or **Play Twin Forts** for Cableworks directly. For a different map or team size, choose **Customize match**, set **Arena**, **Capture limit**, **Time limit** and **Solo teams**, then select **Play Squad Fortress**. On the older 1.0.6 client, select **Relay**, then choose **Use selected mod** and **Start with bots**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
+In **ModArena Demo**, open **Mods**, browse to **Squad Fortress** and press **Enter** to play. Choose **Play 2Fort** to go straight to the main map. For a different map or team size, choose **Customize match**, set **Arena**, **Capture limit**, **Time limit** and **Solo teams**, then select **Play Squad Fortress**. On the older 1.0.6 client, select **Relay**, then choose **Use selected mod** and **Start with bots**. For a local multiplayer session, select **RELAY** in the desktop server launcher. Two players must ready up.
 
 ## How to score
 
 Touch the opposing flag and carry it into your team's capture zone while your own flag is home. Each capture earns one team point. Any class can carry. If a carrier falls, a teammate can pick up the dropped flag or a defender can touch it to return it immediately. An unattended drop returns after 15 seconds.
 
-- **Sunlock** scores at your own flag stand. If a teammate is carrying home, help recover your flag and clear the approach to the stand.
-- **Cableworks** scores on the raised platform, 4.2 meters above the apron and closer to midfield than your flag stand. Take a side ramp or touch a lift pad, then cross to the center of your team's platform. A defender can stay by the ground-level flag while another player escorts the carrier upstairs.
+- **2Fort** scores on the upper floor of your own base, 8.5 meters above the flag stand and nearer the canal. Bring the flag up from the flag room. Standing underneath does not score.
+- **Well** scores at your own flag stand. If a teammate is carrying home, help recover your flag and clear the approach to the stand.
+
+Sunlock and Cableworks were retired on December 28, 2026. The test results further down that name them are kept as history.
 
 The first team to the capture limit wins. The playlist default is three captures. If time runs out, the leader wins. A tie goes to overtime, where the next capture decides the match.
 

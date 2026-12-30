@@ -6,6 +6,7 @@
 #include "FacingWorlds.h"
 #include "Conversion/CircuitPlay.h"
 #include "Fortress.h"
+#include "Maps/BlockPlan.h"
 #include "Conversion/RelayMode.h"
 #include "Conversion/RelayGrenades.h"
 #include "Conversion/RelayBuildables.h"
@@ -181,6 +182,21 @@ struct FNode
 struct FNetwork
 {
     TArray<FNode> Nodes;
+    struct FLeap { FVector From, To; };
+    TArray<FLeap> Leaps;        // one-way jumps over open air (Morpheus)
+    void Leap(const FVector& From,const FVector& To)
+    {
+        const int32 A=Insert(From), B=Insert(To);
+        Nodes[A].Neighbors.AddUnique(B);
+        Leaps.Add({From,To});
+    }
+    bool bStacked=false;        // two levels: a drop is one way, a ladder is slow
+    static bool Steep(const FVector& A,const FVector& B){ return FMath::Abs(A.Z-B.Z)>200. && FVector::Dist2D(A,B)<200.; }
+    static bool Climbs(const FVector& A,const FVector& B)
+    {
+        const FVector& Low=A.Z<B.Z?A:B;
+        return SaltMap::LadderAt(TEXT("Nuke"),Low,Low.Z)!=nullptr;
+    }
     int32 Insert(const FVector& Point)
     {
         const int32 Index=Nodes.IndexOfByPredicate([&](const FNode& N){return N.Point.Equals(Point,1.);});
@@ -196,7 +212,7 @@ struct FNetwork
             const int32 Next=Insert(Point);
             if(Last!=INDEX_NONE && Last!=Next){
                 Nodes[Last].Neighbors.AddUnique(Next);
-                Nodes[Next].Neighbors.AddUnique(Last);
+                if(!bStacked || !Steep(Nodes[Last].Point,Point) || Climbs(Nodes[Last].Point,Point)) Nodes[Next].Neighbors.AddUnique(Last);
             }
             Last=Next;
         }
@@ -223,7 +239,7 @@ struct FNetwork
         return Id;
     }
 
-    void Plan(const FVector& From,const FVector& To,TArray<FVector>& Path) const
+    void Plan(const FVector& From,const FVector& To,TArray<FVector>& Path,const TArray<FVector>* Avoid=nullptr) const
     {
         Path.Reset();
         if(Nodes.IsEmpty() || FVector::DistSquared(From,To)<330.*330.) return;
@@ -242,7 +258,9 @@ struct FNetwork
             Open.RemoveAtSwap(Best);
             if(At==End) break;
             for(const int32 Next:Nodes[At].Neighbors){
-                const double Step=FVector::Distance(Nodes[At].Point,Nodes[Next].Point);
+                double Step=FVector::Distance(Nodes[At].Point,Nodes[Next].Point);
+                if(bStacked && Steep(Nodes[At].Point,Nodes[Next].Point) && Climbs(Nodes[At].Point,Nodes[Next].Point)) Step+=1100.;
+                if(Avoid && Avoid->ContainsByPredicate([&](const FVector& P){return P.Equals(Nodes[Next].Point,60.);})) Step+=6000.;
                 if(Cost[At]+Step>=Cost[Next]) continue;
                 Cost[Next]=Cost[At]+Step;
                 Previous[Next]=At;
@@ -286,6 +304,7 @@ struct FMember
     int32 PatrolSide=0;
     int32 OpeningLane=INDEX_NONE;
     TArray<FVector> Path;
+    const TArray<FVector>* Avoid=nullptr;
     FVector Destination=FVector::ZeroVector, Last=FVector::ZeroVector;
     bool Planned=false, Guard=false, Down=false;
     ESpire Spire=ESpire::Ground;
@@ -302,10 +321,14 @@ struct FMember
     FArenaBotSupply Supply;
     FTeamTiming Timing;
     float Watch=0, Escape=0, NextShot=0, Scan=0, PlanDelay=0;
+    bool bLeaping=false;
+    FVector LeapTo=FVector::ZeroVector;
+    float BackUp=0;        // time left stepping back for a straight run at a gap
     float SupportRetryAt=0;
     int32 Recoveries=0;
 #if WITH_EDITOR
     int32 LastRouteMask=-1, LastRecoveries=0;
+    bool bSlipped=false;
     bool FirstSight=false;
 #endif
     TWeakObjectPtr<AArenaRunner> Focus;
@@ -450,7 +473,30 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
         P->GetWorld()->GetGameState<AArenaState>()->Layout==TEXT("2Fort");
     if(Wet){
         Foot.Z=0;
-        if((Bot.Path.IsEmpty()?Goal:Bot.Path.Last()).Z>214) Bot.Planned=false;
+        // The pool landing at 226 cm is reached by swimming on; only the decks need a new plan.
+        if((Bot.Path.IsEmpty()?Goal:Bot.Path.Last()).Z>300) Bot.Planned=false;
+    }
+    // Over open air: hold the course of the jump, and never plan a way from a point in the air.
+    if(!Graph.Leaps.IsEmpty()){
+        if(!P->GetCharacterMovement()->IsMovingOnGround()){
+            const FVector Aim=Bot.bLeaping?Bot.LeapTo:Bot.Path.IsEmpty()?Goal:Bot.Path.Last();
+            const FVector Way=Aim-Foot-P->GetVelocity()*.3;
+            if(Way.Size2D()>40) P->AddMovementInput(Way.GetSafeNormal2D(),1,true);
+            Bot.Watch=0;
+            Bot.Last=Foot;
+#if WITH_EDITOR
+            if(!Bot.bLeaping && !Bot.bSlipped){
+                Bot.bSlipped=true;
+                UE_LOG(LogTemp,Display,TEXT("LEAPLOG off at %s going %s to %s"),*Foot.ToCompactString(),*P->GetVelocity().ToCompactString(),*Aim.ToCompactString());
+            }
+#endif
+            return;
+        }
+#if WITH_EDITOR
+        Bot.bSlipped=false;
+        if(Bot.bLeaping) UE_LOG(LogTemp,Display,TEXT("LEAPLOG landed %s wanted %s"),*Foot.ToCompactString(),*Bot.LeapTo.ToCompactString());
+#endif
+        if(Bot.bLeaping){ Bot.bLeaping=false; Bot.Planned=false; Bot.PlanDelay=0; P->StopJumping(); }
     }
     Bot.PlanDelay-=Dt;
     // A knockoff can put the runner directly below the target on another deck.
@@ -462,7 +508,7 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
         if(Graph.Nodes.IsEmpty())
             FArenaNavSystem::FindNavPath(P->GetWorld(),Foot,Goal,Bot.Path);
         else
-            Graph.Plan(Foot,Goal,Bot.Path);
+            Graph.Plan(Foot,Goal,Bot.Path,Bot.Avoid);
         Bot.Destination=Goal;
         Bot.Planned=true;
         Bot.PlanDelay=.45f;
@@ -471,6 +517,43 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
         FMath::Abs(Bot.Path.Last().Z-Foot.Z)<85) Bot.Path.Pop();
 
     FVector Waypoint=Bot.Path.IsEmpty()?Goal:Bot.Path.Last();
+    if(Graph.bStacked){
+        // On a ladder the way is up or down. At its foot, walk square into the wall to take hold.
+        const auto* Body=Cast<UArenaMovement>(P->GetCharacterMovement());
+        const bool On=Body && Body->OnLadder();
+        const FVector Middle=Foot+FVector(0,0,88);
+        const auto* L=SaltMap::LadderAt(TEXT("Nuke"),On?Middle:FVector(Waypoint.X,Waypoint.Y,Foot.Z),Foot.Z);
+        const auto* Near=SaltMap::LadderAt(TEXT("Nuke"),Middle,Foot.Z);
+        if(On || (Near && Waypoint.Z-Foot.Z>120.)){
+            if(!L) L=Near;
+            const bool Up=L && FMath::Abs(Waypoint.Z-L->Top)<FMath::Abs(Waypoint.Z-L->Foot.Z);   // whichever end the way leads to
+            if(L) P->AddMovementInput(Up?(FVector(0,0,.7)-L->Out*.72):(On?FVector(0,0,-1):L->Out),1,true);
+            Bot.Watch=0;
+            Bot.Last=Foot;
+            return;
+        }
+    }
+    if(const auto* Gap=Graph.Leaps.FindByPredicate([&](const auto& L){ return L.To.Equals(Waypoint,1.); });
+       Gap && FVector::Dist2D(Foot,Gap->To)>300. && FMath::PointDistToSegment(FVector(Foot.X,Foot.Y,0),FVector(Gap->From.X,Gap->From.Y,0),FVector(Gap->To.X,Gap->To.Y,0))<150.){
+        // Run at the edge and jump where the floor ends.
+        const FVector Way=(Gap->To-Foot).GetSafeNormal2D(), Ahead=Foot+Way*75.;
+        FHitResult Floor;
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(BotLeap),false,P);
+        const bool Edge=!P->GetWorld()->LineTraceSingleByChannel(Floor,Ahead+FVector(0,0,50),Ahead-FVector(0,0,90),ECC_Pawn,Query);
+        // Sideways speed is kept in the air, so only a straight and full run counts.
+        const FVector Speed(P->GetVelocity().X,P->GetVelocity().Y,0);
+        const bool Straight=(Speed|Way)>.8*P->GetCharacterMovement()->GetMaxSpeed() && FMath::Abs(Speed|FVector(-Way.Y,Way.X,0))<90.;
+        Bot.BackUp-=Dt;
+        if(Edge && Straight){
+            P->Jump();
+            Bot.bLeaping=true;
+            Bot.LeapTo=Gap->To;
+        }else if(Edge && Bot.BackUp<=0) Bot.BackUp=.45f;
+        P->AddMovementInput(Bot.BackUp>0 && !Bot.bLeaping?-Way:Way,1,true);
+        Bot.Watch=0;
+        Bot.Last=Foot;
+        return;
+    }
     // Opportunistic pickups must never replace the objective in the route planner.
     const bool Shopping=Supplies && Supplies->BotDetour(P,Waypoint,Dt,Bot.Supply);
     if(!Supplies) Bot.Supply.Stop();
@@ -481,7 +564,7 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
             ++Bot.Recoveries;
             Bot.Escape=.32f;
             Bot.Planned=false;
-            if(!Wet) P->Jump();
+            if(!Wet && Graph.Leaps.IsEmpty()) P->Jump();
         }
         Bot.Watch=0;
         Bot.Last=Foot;
@@ -491,6 +574,22 @@ static void Move(FMember& Bot,AArenaRunner* P,const FNetwork& Graph,const FVecto
         Bot.Escape-=Dt;
         Direction=Direction.RotateAngleAxis(Bot.Recoveries%2?66.:-66.,FVector::UpVector);
         if(Bot.Escape<=0) P->StopJumping();
+    }
+    if(!Graph.Leaps.IsEmpty()){
+        // Never run off a tower: look for a floor where this step and the present speed lead.
+        FCollisionQueryParams Query(SCENE_QUERY_STAT(BotEdge),false,P);
+        auto Floor=[&](const FVector& At){
+            FHitResult Hit;
+            return P->GetWorld()->LineTraceSingleByChannel(Hit,At+FVector(0,0,50),At-FVector(0,0,110),ECC_Pawn,Query);
+        };
+        const FVector Drift(Velocity.X*.16,Velocity.Y*.16,0);
+        if(!Floor(Foot+Drift+Direction*70.)){
+            if(!Floor(Foot+Drift)) Direction=-Velocity.GetSafeNormal2D();
+            else if(Floor(Foot+Drift-Direction*70.)) Direction*=-1.;
+            else return;
+            P->AddMovementInput(Direction,1,true);
+            return;
+        }
     }
     if(To.Size2D()>28 || Bot.Escape>0) P->AddMovementInput(Direction,1,true);
 }
@@ -963,10 +1062,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
             Players[0]->GetCharacterMovement()->DisableMovement();
             Players[0]->SetActorLocation(FVector(0,0,1600));
         }else if(Salt){
-            if(Match->Layout==TEXT("DustII")){
-                for(const auto& Lane:SaltMap::CisternRoutes()) S.Graph.Connect(Lane);
+            S.Graph.bStacked=SaltMap::Stacked(Match->Layout);
+            if(const auto* Lanes=SaltMap::Routes(Match->Layout)){
+                for(const auto& Lane:*Lanes) S.Graph.Connect(Lane);
             }else Saltworks::VisitRoutes([&](const TArray<FVector>& Lane){S.Graph.Connect(Lane);});
         }else if(Fortress) S.Graph.Build(*Fortress);
+        else if(const auto* Block=BlockPlan::Find(Match->Layout)){
+            for(const auto& Lane:Block->Lanes) S.Graph.Connect(Lane);
+            for(const auto& Gap:Block->Jumps) S.Graph.Leap(Gap[0],Gap[1]);
+        }
         else if(Match->Layout=="FacingWorlds")
             FacingWorlds::Paths([&](const TArray<FVector>& Points){ S.Graph.Connect(Points); });
 
@@ -1001,9 +1105,31 @@ void AArenaMode::UpdateTeamBots(float Dt)
             }
         }
 #endif
+        bool Even=false;
+        int32 Swap=0;
+#if WITH_EDITOR
+        // Balance tests on block maps: another seed, six active bots a side, or the idle player on Blue.
+        if(Crew && BlockPlan::Find(Match->Layout)){
+            FParse::Value(FCommandLine::Get(),TEXT("BotSeed="),Seed);
+            Even=FParse::Param(FCommandLine::Get(),TEXT("EvenCrew"));
+            Swap=FParse::Param(FCommandLine::Get(),TEXT("SwapCrew"))?1:0;
+            for(AArenaRunner* Viewer:Players){
+                if(Even){
+                    Viewer->GetCharacterMovement()->DisableMovement();
+                    Viewer->SetActorEnableCollision(false);
+                    Viewer->SetActorLocation(FVector(0,0,5200));
+                }else if(Swap && Viewer->Scorecard()){
+                    Viewer->Scorecard()->Team=1;
+                    ResetRunner(Viewer);
+                }
+            }
+            if(Even) Players.Reset();
+            else Swap=0;
+        }
+#endif
         const int32 Count=
 #if WITH_EDITOR
-            S.CanalMatch?12:S.FaceMatch?8:
+            S.CanalMatch || Even?12:S.FaceMatch?8:
 #endif
             Listen?FMath::Clamp(Match->BotSlots,0,FMath::Clamp(MaxRoster-Players.Num(),0,MaxBots)):
             SoloDM?Match->BotSlots:Benchmark?MaxBots:
@@ -1030,10 +1156,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
             // The low slots stay available to humans, including replacements.
             int32 Slot=ListenDM?HumanSlots(Count)+Index-1:ListenTeam?0:Benchmark?Index-1:Index;
 #if WITH_EDITOR
-            if(S.FaceMatch || S.CanalMatch) Slot=Index-1;
+            if(S.FaceMatch || S.CanalMatch || Even) Slot=Index-1;
 #endif
             while(ListenTeam && Players.ContainsByPredicate([Slot](const auto& Other){return Other->Slot==Slot;})) ++Slot;
-            const int Side=FreeForAll?-1:ListenTeam?NextSide(CountSides(*this),HostSide):(Slot+HostSide)%2;
+            const int Side=FreeForAll?-1:ListenTeam?NextSide(CountSides(*this),HostSide):(Slot+HostSide+Swap)%2;
             const bool CanalCrew=Crew && Match->Layout==TEXT("2Fort");
             const uint8 Duty=Siege && Slot/2==1?uint8(Relay::Engineer):(CanalCrew || (Siege && Crew))?CanalRole(Slot/2,0,Side):
                 Crew?uint8(Slot/2):uint8(Slot==3 || (S.Defense && Slot==2));
@@ -1366,7 +1492,10 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 if(bAtk && (Salt->HostageNet.Carrier0==MyId || Salt->HostageNet.Carrier1==MyId)){
                     Goal=FVector(Salt->HostageNet.RescueZone);
                 }else{
-                    const int32 HIdx=(!Salt->HostageNet.bRescued0 && Salt->HostageNet.Carrier0==INDEX_NONE)?0:1;
+                    const auto& Net=Salt->HostageNet;
+                    const bool Open0=!Net.bRescued0 && Net.Carrier0==INDEX_NONE, Open1=!Net.bRescued1 && Net.Carrier1==INDEX_NONE;
+                    const int32 Pick=(P->Slot/2+Salt->Round)%2;        // split between the two hostages
+                    const int32 HIdx=(Pick?Open1:Open0)?Pick:(Open0?0:1);
                     Goal=HIdx==0?FVector(Salt->HostageNet.Pos0):FVector(Salt->HostageNet.Pos1);
                 }
             }else{
@@ -1376,14 +1505,15 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 int32 Site=(P->Slot/2+Salt->Round-1)%2;
                 if(Defend && Salt->Site>=0) Site=Salt->Site;
                 Goal=SaltMap::Site(Match->Layout,Site);
+                if(S.Graph.bStacked) Member.Avoid=&SaltMap::Detour(Match->Layout,P->Slot+Salt->Round);
                 if(FVector::Dist2D(At,Goal)<SaltMap::SiteRadius(Match->Layout) && FMath::Abs(At.Z-88-Goal.Z)<180) S.ReachedSite=true;
             }
         }else if(Ice){
             Goal=IceGoal(*this,P,Target,Hold);
-        }else if(Siege && RelayPawn && Member.Duty==Relay::Engineer){
+        }else if(Siege && RelayPawn && Member.Duty==Relay::Engineer && !BlockPlan::Find(Match->Layout)){     // the fixed building spots belong to the old map
             Hold=Workshop(Member,*RelayPawn,*Match,Sign,Goal);
         }else if(Siege){
-            const auto* ActiveStage=Match->ControlPoints.FindByPredicate([](const auto& CP){return CP.OwnerTeam!=0;});
+            const auto* ActiveStage=Match->ControlPoints.FindByPredicate([Attack=Fortress->AttackerTeam==1?1:0](const auto& CP){return CP.OwnerTeam!=Attack;});
             Goal=ActiveStage?FVector(ActiveStage->Position):At;
         }else if(Match->DominationGame() && !Match->ControlPoints.IsEmpty()){
             // Seek the nearest unowned/enemy control point (or hold an owned point if all are controlled).
@@ -1638,13 +1768,13 @@ void AArenaMode::UpdateTeamBots(float Dt)
                 Member.NextShot=FMath::Max(Member.NextShot,Member.Aim.Fired(bHard,Match->BeamGame()));
             if(Deathmatch && Match->Winner>=0) return;
         }
-        if(S.Test && S.Time>=S.NextLog){
+        if((S.Test || (Salt && UE_LOG_ACTIVE(LogTemp,Verbose))) && S.Time>=S.NextLog){
             UE_LOG(LogTemp,Display,TEXT("TEAMAI slot=%d at=%s goal=%s remaining=%d recoveries=%d hp=%d"),
                 P->Slot,*At.ToCompactString(),*Goal.ToCompactString(),Member.Path.Num(),Member.Recoveries,P->Health);
         }
     }
-    if(!S.Test) return;
     if(S.Time>=S.NextLog) S.NextLog+=5.f;
+    if(!S.Test) return;
     bool Passed=false;
     if(S.Routes || Salt || Ice) return;
     if(S.Defense){

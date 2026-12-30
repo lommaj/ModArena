@@ -39,7 +39,7 @@ struct FJourney
         Playlist=Capture?TEXT("CTF"):Choice==7 || Choice==9?TEXT("DM"):*Choices[Choice];
         Type=Choice==6?TEXT("SaltRunMode"):Choice==7?TEXT("SurgeMode"):Choice==8?TEXT("RelayMode"):
             Choice==9?TEXT("CircuitMode"):TEXT("ArenaMode");
-        Map=Choice==6?TEXT("Saltworks"):Choice==7?TEXT("Conduit"):Capture?TEXT("Sunlock"):TEXT("PumpHouse");
+        Map=Choice==6?TEXT("Saltworks"):Choice==7?TEXT("Conduit"):Capture?TEXT("2Fort"):TEXT("PumpHouse");
         Goal=Choice==6?2:5;
         Limit=Locked || Practice?0:Minutes*60;
         Tie=Limit==600;

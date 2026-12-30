@@ -64,7 +64,7 @@ Pump House has a breakable window at (700, 1515, 104). The Spillway window is at
 
 Open the menu with Escape. Pick **Arena**, **Rules** and **Match**, then **Play**. DM scores individual frags. TDM awards the team a point for each qualifying frag, rejects friendly damage and keeps the team total across player departures. CTF awards a point for a capture only while your flag is home. Three captures win. A dropped flag returns after 15 seconds or on a friendly touch. Leaving the match returns a carried flag. Team players have opposing starts and allies have a HUD marker. In standalone TDM and CTF, [three team bots](TeamBots.md) fill the other slots. Network games use human players. Practice uses the solo rules. Surge owns its scoring and map.
 
-Sunlock and Cableworks are [original fortress layouts](Maps/Fortress.md). Choosing one defaults the menu to CTF. The Cableworks launch pads activate on touch. Pick an alternate match type after picking the map. The solo arena on the desktop remains the default.
+2Fort, Well and Badlands are fort maps. Choosing one defaults the menu to CTF. Pick an alternate match type after picking the map. The solo arena on the desktop remains the default.
 
 From the menu press **G** for individual switches. Set them before starting a new round or a local host. In a network session this panel displays the host settings. Hold Space for repeated ground jumps. A second press in the air uses the extra jump when enabled. The rocket jump option adds a fictional self-launch to a nearby floor burst. Bullet penetration allows a single arena pulse to continue past a breakable pane. Ordinary arena walls always stop it.
 
@@ -78,8 +78,8 @@ Run these PowerShell commands from the UE project root, one at a time.
 .\Tools\TestLocalSession.ps1 -Stats
 .\Tools\TestLocalSession.ps1 -Stats -Arena PumpHouse -Mode TDM
 .\Tools\TestLocalSession.ps1 -Stats -Arena Spillway -Mode TDM -Directory -Switches 15
-.\Tools\TestLocalSession.ps1 -Stats -Arena Sunlock -Mode CTF
-.\Tools\TestLocalSession.ps1 -Stats -Arena Cableworks -Mode CTF
+.\Tools\TestLocalSession.ps1 -Stats -Arena 2Fort -Mode CTF
+.\Tools\TestLocalSession.ps1 -Stats -Arena Well -Mode CTF
 .\Tools\PlayLocal.ps1 -Test
 .\Tools\StartLocalRotation.ps1 -RoundSeconds 4
 ```
@@ -134,14 +134,14 @@ Two clients and the host passed 1,636 geometry probes each. Scripted assertions 
 
 ## Review capture
 
-Run `.\Tools\PreviewLab.ps1 -Arenas` for a 6.5-second local tour of Sunlock, Cableworks and Saltworks. Timed camera paths are exclusive to `-MapReview -Survey`. The frame sequence uses 52 frames per map. Encoding verifies dimensions, H.264 pixel format, count, duration and size.
+Run `.\Tools\PreviewLab.ps1 -Arenas` for a 6.5-second local tour of 2Fort, Well and Saltworks. Timed camera paths are exclusive to `-MapReview -Survey`. The frame sequence uses 52 frames per map. Encoding verifies dimensions, H.264 pixel format, count, duration and size.
 
 ## Disconnects and overtime
 
 CTF starts with a ten-minute limit unless the host sets `?TimeLimit=seconds` in the URL. A zero value disables the timer. A tie at expiry starts sudden death. The next capture wins. Hosts can still win by reaching the normal three captures before time expires.
 
 ```powershell
-.\Tools\TestLocalSession.ps1 -Mode CTF -Arena Sunlock -Stats -Handoff
+.\Tools\TestLocalSession.ps1 -Mode CTF -Arena 2Fort -Stats -Handoff
 .\Tools\TestLocalSession.ps1 -Mode FREEZE -Stats -Handoff
 ```
 

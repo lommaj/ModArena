@@ -1,7 +1,7 @@
 """Extract the dressed roster's right limbs, preserving the source UV0.
 
 blender -b --factory-startup --python-exit-code 1 -P CharacterArms158.py --
-    --work D:/MA --out D:/MA/PlayerArms99 --lance D:/MA/Lance98C --render
+    --work C:/MA-Work --out C:/MA-Work/PlayerArms99 --lance C:/MA-Work/Lance98C --render
 
 --review-only reopens the saved .blends without rewriting FBX or arms.json.
 Use a separate --out for --only studies so a staged manifest stays valid.
@@ -376,9 +376,9 @@ def render(args,arm,body,action,source):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--work', type=Path, default=Path('D:/MA'))
-    parser.add_argument('--out', type=Path, default=Path('D:/MA/PlayerArms99'))
-    parser.add_argument('--lance', type=Path, default=Path('D:/MA/Lance98C'))
+    parser.add_argument('--work', type=Path, default=Path('C:/MA-Work'))
+    parser.add_argument('--out', type=Path, default=Path('C:/MA-Work/PlayerArms99'))
+    parser.add_argument('--lance', type=Path, default=Path('C:/MA-Work/Lance98C'))
     parser.add_argument('--only', choices=NAMES)
     parser.add_argument('--render', action='store_true')
     parser.add_argument('--review-only', action='store_true')

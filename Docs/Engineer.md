@@ -21,7 +21,7 @@ Run these commands from the project directory in PowerShell 7.4+ after building 
 
 - `./Tools/TestWorkshop.ps1` checks placement, upgrades, supplies, wall protection, pad safety, rocket flight and splash in 2Fort and class selection and resupply in Dustbowl.
 - `./Tools/TestTeamBots.ps1 -Map 2Fort -Scenario CanalCrew -TimeoutSeconds 180` checks complete construction by both Engineers during six-on-six combat.
-- `./Tools/TestRelayRoles.ps1 -Maps Sunlock -Engineer -Jitter -TimeoutSeconds 150` checks a dedicated server and two clients. It uses the role key, holds and releases Z, selects the wrench and checks the 25-metal upgrade on all three peers.
+- `./Tools/TestRelayRoles.ps1 -Maps 2Fort -Engineer -Jitter -TimeoutSeconds 150` checks a dedicated server and two clients. It uses the role key, holds and releases Z, selects the wrench and checks the 25-metal upgrade on all three peers.
 - Run `ModArena.Maps.Camera` with `-WorkshopTour -SkylineFrames=54 -SkylineCamera=<folder>` on the offscreen renderer for the staged equipment showcase. A local softbox lights the machines. The tour drives assembly, aiming, firing and damage presentation independently of the combat tests.
 
 ## Asset rebuild

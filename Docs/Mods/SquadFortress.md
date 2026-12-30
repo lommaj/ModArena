@@ -1,8 +1,8 @@
 # Squad Fortress (`Relay`) — Quake III Fortress & TFC Inspired
 
-![Squad Fortress — Live CTF Action on Sunlock](../Art/Gallery/banner_squad_fortress.jpg)
+![Squad Fortress — Live CTF Action](../Art/Gallery/banner_squad_fortress.jpg)
 
-> **Launch in-game:** Press **`M`** → select **Squad Fortress** → **Play now** (or Docker `MODE=RELAY ARENA=Sunlock`).  
+> **Launch in-game:** Press **`M`** → select **Squad Fortress** → **Play now** (or Docker `MODE=RELAY ARENA=2Fort`).  
 > **Quick reference:** [Class controls and stats](../FortressClasses.md) · [Relay Design Doc](../Relay.md) · [Role Selection Menu](../RelayMenu.md) · [Squad Fortress Rules](../Rules/SquadFortress.md)
 
 Squad Fortress (`Relay`) brings classic 9-class **Quake III Fortress / Team Fortress Classic** Capture the Flag into Unreal Engine 5.9: distinct class speeds, health/armor profiles, dedicated primaries and sidearms (`Pyro` Flamethrower + Incendiary Cannon, `Spy` Tranquilizer + backstab Knife, `Engineer` Rail Pistol + Wrench), Quake-style knockback, and armored fortress soldiers battling across dual-base CTF maps.
@@ -33,12 +33,11 @@ The gallery includes earlier weapon designs. Click any weapon render to inspect 
 
 | Map Name | Inspiration / Style | Status | Modes Supported | Notes |
 | :--- | :--- | :---: | :--- | :--- |
-| **Sunlock** | Bright symmetrical two-fortress CTF (`2Fort` / `Well` spirit) | **Implemented** | Relay CTF | Dual armored bases, exterior bridge/yard, interior flank hallways ([Map Guide](../Maps/Fortress.md)) |
-| **Cableworks** | Industrial dual-base CTF fortress | **Implemented** | Relay CTF | Multi-elevation industrial lanes for heavy defense & fast Courier runs |
-| **2Fort (`2fort` / `q3f_2fort`)** | Iconic moat, covered bridge, sniper battlements, sewers & flag vaults | **Implemented** | Relay CTF | Classic twin battlements, center bridge ramp & north/south sewer routes (`Mods/Fortress/2Fort.map.json`) |
+| **2Fort (`2fort` / `q3f_2fort`)** | **Main map.** Iconic moat, covered bridge, sniper battlements, sewers & flag vaults | **Implemented** | Relay CTF | Classic twin battlements, center bridge ramp & north/south sewer routes (`Mods/Fortress/2Fort.map.json`) |
 | **Well (`well`)** | Massive rail-yard, freight cars & multi-route overpass | **Implemented** | Relay CTF | Wide industrial rail yard with twin water towers & central overpass (`Mods/Fortress/Well.map.json`) |
 | **Badlands (`badlands`)** | Red-rock canyon bridge, spiral ramps & central spire | **Implemented** | Relay CTF | Elevated central spire ridge + canyon gullies (`Mods/Fortress/Badlands.map.json`) |
 | **Dustbowl (`dustbowl`)** | 3-stage Attack/Defend asymmetric Capture Points | **Implemented** | Attack / Defend (`AD`) | Sequential 3-stage Control Points (`Gully`, `Minehouse`, `Silo`) — Red attacks, Blue defends (`Mods/Fortress/Dustbowl.map.json`) |
+| Sunlock, Cableworks | Early fort maps, replaced by 2Fort | Retired December 28, 2026 | None | No longer in any menu or rotation. The old names start 2Fort ([history](../Maps/Fortress.md)) |
 | **Rock2 (`rock2`)** | Prison yard, gas-chamber objective & underwater pipe infiltration | **Missing** | Objective CTF | Unique TFC keycard-to-gas-chamber infiltration classic |
 | **Crossfire / Canalzone** | Classic TFC territory control | **Missing** | Territorial Control | Multi-point control-point tug-of-war |
 

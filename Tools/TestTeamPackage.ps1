@@ -10,7 +10,7 @@ if("$hash Archive\Windows\ModArena\Binaries\Win64\ModArena.exe" -notin (Get-Cont
 $dir=if($ReviewRun){(Get-Item -LiteralPath "$job\$ReviewRun").FullName}else{(New-Item -ItemType Directory -Path "$job\TeamGames-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID").FullName}
 Write-Output "Evidence $dir"
 $rows=@()
-foreach($case in 'CTF-Cableworks','CTF-Sunlock','TDM-Foundry','TDM-PumpHouse','TDM-Spillway'){
+foreach($case in 'CTF-Well','CTF-2Fort','TDM-Foundry','TDM-PumpHouse','TDM-Spillway'){
     $mode,$map=$case.Split('-')
     $out="$dir\$case"
     $test="$out\Game.log"

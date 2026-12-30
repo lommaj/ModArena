@@ -168,7 +168,7 @@ The two example packs declare slot rules. [ArenaCorePlay.cpp](../Source/ModArena
 
 ## Image generation before Blender
 
-For every weapon, collect the current game image, a description of both actions, relevant mod inspiration and John's three supplied references. Preserved local originals are under `D:\MA\ModReference\Weapons158\` outside Git.
+For every weapon, collect the current game image, a description of both actions, relevant mod inspiration and John's three supplied references. Preserved local originals are under `C:\MA-Work\ModReference\Weapons158\` outside Git.
 
 1. `01-forearm-schematic.png` guides construction, cutaway presentation, visible articulation and attachment logic.
 2. `02-industrial-horror.png` guides material contrast, exposure and first-person composition in a dim industrial corridor.

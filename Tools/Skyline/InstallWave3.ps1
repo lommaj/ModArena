@@ -1,6 +1,6 @@
 #requires -Version 7.4
 param(
-    [string]$Stage = 'D:/MA/Art157_W3_Stage',
+    [string]$Stage = 'C:/MA-Work/Art157_W3_Stage',
     [string[]]$Targets = @(),
     [switch]$Install
 )

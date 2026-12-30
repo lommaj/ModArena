@@ -235,7 +235,8 @@ void ASaltGrenade::ExtinguishFiresNear(UWorld* World,const FVector& Center,doubl
     for(TActorIterator<ASaltGrenade> It(World);It;++It)
     {
         if(It->Payload==SaltThrows::Molotov && It->BurstAt>=0 &&
-           FVector::DistSquared2D(It->GetActorLocation(),Center)<=RadiusCm*RadiusCm)
+           FVector::DistSquared2D(It->GetActorLocation(),Center)<=RadiusCm*RadiusCm &&
+           FMath::Abs(It->GetActorLocation().Z-Center.Z)<=RadiusCm)
         {
             ToExtinguish.Add(*It);
         }

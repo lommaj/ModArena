@@ -1,7 +1,7 @@
 """Fit the dressed roster's two forearms to the HandForge cuff joint.
 
 Run headless with bpy + numpy, or from Blender background after "--".
-Example: python Tools/HandForge/RosterSleeves.py --work D:/MA --out D:/MA/Grip104Sleeve
+Example: python Tools/HandForge/RosterSleeves.py --work C:/MA-Work --out C:/MA-Work/Grip104Sleeve
 Append --only Q3_Ranger for a pair. --verify-only checks already saved blends.
 Each file is a static, centimetre-unit sleeve with the character's UV0.
 Bind every vertex to cuff in the glove rig, retaining the -2.60 cm brace.
@@ -208,7 +208,7 @@ def check(path, name, side):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--work', type=Path, default=Path('D:/MA'))
+    parser.add_argument('--work', type=Path, default=Path('C:/MA-Work'))
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--only', choices=NAMES)
     parser.add_argument('--verify-only', action='store_true')

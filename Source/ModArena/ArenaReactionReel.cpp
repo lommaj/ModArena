@@ -853,7 +853,7 @@ struct FReel
         if(!SurfaceArena.IsEmpty()){
             const auto* Board=World.GetGameState<AArenaState>();
             const bool RelayMap=Board && Board->Playlist=="CTF" && ArenaCatalog::Profile(Board)=="relay" &&
-                (SurfaceArena=="Sunlock" || SurfaceArena=="Cableworks");
+                (SurfaceArena=="2Fort" || SurfaceArena=="Well");
             if(ServiceRun() && !RelayMap) return false;
             Anchor=RelayMap && FocusKey==Relay::Anchor+1;
             Swift=RelayMap && FocusKey==Relay::Courier+1;

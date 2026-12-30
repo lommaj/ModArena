@@ -31,7 +31,7 @@ enum EAction { Start,Mode,Arena,Profile,Score,Clock,Switches,Mods,Host,Join,Free
     Ready,Port,Connect,Container,Address,Paste,Identity,Alias,Preference,Look,Pick,Enable,Disable,Import,Install,Remove,
     RoomMode,RoomMap,ApplyRoom,CancelRoom,RoomBots,EndMatch,Reopen,RoomProfile,VoteYes=44,VoteNo,Bit=40,Setting=50,
     TurnKit=70,KitView,KitTeam,ApplyKit,DefaultKit,RestoreMod,ReviewPage,RelayCrew,SaltSeries,SaltDefusal,
-    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,PlaySunlock,PlayCableworks,TypeAddress,
+    Controls,SaveBindings,ResetBindings,ShowInactive,RecoverMod,SoloBots,OpenFiles,PickFile,ReadFile,CheckGitHub,PlayPick,Play2Fort,RetiredPlay,TypeAddress,
     GraphicsPage,ApplyGraphicsPage,AutoGraphics,ResetGraphics,BrowseAssets,BindAction=100,GraphicsOpt=140 };
 constexpr float BrowseWidth=64.f;
 constexpr int BindingRows=11;
@@ -158,9 +158,11 @@ constexpr const TCHAR* Names[]={TEXT("Deathmatch"),TEXT("Team Deathmatch"),TEXT(
     TEXT("1v1 Duel"),TEXT("Clan Arena"),TEXT("Unreal CTF"),TEXT("Unreal Domination")};
 constexpr int32 FirstMod=3;
 constexpr int32 BundledCount=UE_ARRAY_COUNT(Names)-FirstMod;
-constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital (Space)"),
+// Saved choices are positions in this list. Positions 3 and 4 held Sunlock and
+// Cableworks. Both now mean 2Fort, so an old saved choice still starts a real map.
+constexpr const TCHAR* Layouts[]={TEXT("Pump House"),TEXT("Spillway"),TEXT("Foundry"),TEXT("2Fort"),TEXT("2Fort"),TEXT("Orbital (Space)"),
     TEXT("Longest Yard (Q3DM17)"),TEXT("Camping Grounds (Q3DM6)"),TEXT("Space CTF (Q3CTF4)"),TEXT("Deck 16 (UT99)"),TEXT("Facing Worlds (CTF-Face)"),TEXT("Morpheus (UT99)"),
-    TEXT("2Fort (Q3F)"),TEXT("Well (Q3F)"),TEXT("Badlands (Q3F)"),TEXT("Dustbowl (AD)")};
+    TEXT("2Fort"),TEXT("Well"),TEXT("Badlands"),TEXT("Dustbowl (Attack / Defend)")};
 constexpr const TCHAR* Goals[]={TEXT("Playlist default"),TEXT("1"),TEXT("3"),TEXT("5"),TEXT("10"),TEXT("20"),TEXT("30")};
 constexpr const TCHAR* Times[]={TEXT("1 min"),TEXT("5 min"),TEXT("10 min"),TEXT("15 min"),TEXT("20 min"),TEXT("No limit")};
 constexpr const TCHAR* Info[]={
@@ -174,7 +176,7 @@ constexpr const TCHAR* Info[]={
     TEXT("Surge rifle and double jumps. Hold the high ground."),
     TEXT("Class-based CTF. Pick a class and steal their flag."),
     TEXT("12 UT99 weapons, double-tap dodge & alt fire."),
-    TEXT("One-hit freeze railgun + Two Forts CTF. Thaw allies & cap."),
+    TEXT("One-hit freeze railgun + Capture the Flag. Thaw allies & cap."),
     TEXT("1v1 Tournament Duel. Control mega, armor & weapon spawns."),
     TEXT("Round-based team arena. Full arsenal, 200 HP, zero self-damage."),
     TEXT("UT99 CTF with Translocator, Dual Enforcers & Guided Redeemer."),
@@ -183,7 +185,7 @@ static_assert(UE_ARRAY_COUNT(Info)==UE_ARRAY_COUNT(Names));
 constexpr const TCHAR* ModeTags[]={
     TEXT("FREE-FOR-ALL  /  BASE"),
     TEXT("TEAM COMBAT  /  BASE"),
-    TEXT("TWO FORTS CTF  /  BASE"),
+    TEXT("TWO-TEAM CTF  /  BASE"),
     TEXT("RAILGUN  /  1-HIT FRAG"),
     TEXT("TEAM FREEZE  /  THAW ALLIES"),
     TEXT("RAILGUN FREEZE TAG"),
@@ -519,16 +521,15 @@ FString Community(const AArenaRunner* H)
 // Preview and launch must agree. Browsing never edits the active setup.
 static int MapForMode(int M,int Previous)
 {
-    if(M==13) return (Previous==8 || Previous==10 || Previous==3 || Previous==4)?Previous:10; // Unreal CTF -> FacingWorlds
-    if(M==8) return (Previous==3 || Previous==4 || (Previous>=12 && Previous<=15))?Previous:3;
-    if(M==2 || M==10) return (Previous==3 || Previous==4 || Previous==8 || Previous==10 || (Previous>=12 && Previous<=14))?Previous:3;
+    if(Previous==3 || Previous==4) Previous=12; // retired Sunlock and Cableworks positions
+    if(M==13) return (Previous==8 || Previous==10 || Previous==12)?Previous:10; // Unreal CTF -> FacingWorlds
+    if(M==8) return Previous>=12 && Previous<=15?Previous:12;
+    if(M==2 || M==10) return (Previous==8 || Previous==10 || (Previous>=12 && Previous<=14))?Previous:12;
     if(M==9 || M==14) return (Previous==9 || Previous==11 || Previous==0 || Previous==1 || Previous==2 || Previous==5 || Previous==6 || Previous==7)?Previous:9;
-    return (Previous==3 || Previous==4 || Previous==8 || Previous==10 || Previous>=12)?0:FMath::Clamp(Previous,0,int32(UE_ARRAY_COUNT(Layouts))-1);
+    return (Previous==8 || Previous==10 || Previous>=12)?0:FMath::Clamp(Previous,0,int32(UE_ARRAY_COUNT(Layouts))-1);
 }
 static FString MapLabel(int Index)
 {
-    if(Index==3) return TEXT("Two Forts / Sunlock");
-    if(Index==4) return TEXT("Twin Forts / Cableworks");
     return Layouts[FMath::Clamp(Index,0,int32(UE_ARRAY_COUNT(Layouts))-1)];
 }
 static int PreviewMode(const AArenaRunner* H,const UArenaInstance* G)
@@ -767,8 +768,7 @@ TArray<FOption> Rows(const AArenaRunner* H)
             Add(PlayPick,TEXT("PLAY NOW"),H->ModIndex<BundledCount?FString(Names[FirstMod+H->ModIndex]):Current,true);
             Add(Enable,TEXT("Customize match"),TEXT("SETUP"));
             if(PreviewMode(H,G)==8){
-                Add(PlaySunlock,TEXT("Play Two Forts"),TEXT("SUNLOCK"));
-                Add(PlayCableworks,TEXT("Play Twin Forts"),TEXT("CABLEWORKS"));
+                Add(Play2Fort,TEXT("Play 2Fort"),TEXT("MAIN MAP"));
             }
         }else{
             Add(Pick,TEXT("Browse"),TEXT("Unavailable"),true);
@@ -995,8 +995,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
     case RoomMode:
         if(GetNetMode()==NM_ListenServer && ChoiceMode<3){
             ChoiceMode=(ChoiceMode+Direction+3)%3;
-            if(ChoiceMode==2 && ChoiceMap<3) ChoiceMap=3;
-            else if(ChoiceMode!=2 && ChoiceMap>=3) ChoiceMap=0;
+            ChoiceMap=MapForMode(ChoiceMode,ChoiceMap);
         }
         break;
     case CancelRoom: RestoreLobbySettings(); FrontRow=0; break;
@@ -1037,15 +1036,15 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         break;
     case Arena: case RoomMap:
         if(ChoiceMode==8){
-            static constexpr int32 FortMaps[]={3,4,12,13,14,15};
+            static constexpr int32 FortMaps[]={12,13,14,15};
             int32 Idx=0;
-            for(int32 K=0;K<6;++K) if(FortMaps[K]==ChoiceMap){ Idx=K; break; }
-            ChoiceMap=FortMaps[(Idx+6+(Direction<0?-1:1))%6];
+            for(int32 K=0;K<4;++K) if(FortMaps[K]==ChoiceMap){ Idx=K; break; }
+            ChoiceMap=FortMaps[(Idx+4+(Direction<0?-1:1))%4];
         }else if(ChoiceMode==2 || ChoiceMode==10 || ChoiceMode==13){
-            static constexpr int32 CtfMaps[]={3,4,8,10};
+            static constexpr int32 CtfMaps[]={12,8,10};
             int32 Idx=0;
-            for(int32 K=0;K<4;++K) if(CtfMaps[K]==ChoiceMap){ Idx=K; break; }
-            ChoiceMap=CtfMaps[(Idx+4+(Direction<0?-1:1))%4];
+            for(int32 K=0;K<3;++K) if(CtfMaps[K]==ChoiceMap){ Idx=K; break; }
+            ChoiceMap=CtfMaps[(Idx+3+(Direction<0?-1:1))%3];
         }else{
             static constexpr int32 StandardMaps[]={0,1,2,5,6,7,9,11};
             int32 Idx=0;
@@ -1218,7 +1217,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         const FString Id=InactiveId(this);
         if(!Id.IsEmpty() && ModBrowser->Reviewable.Contains(Id)) ModBrowser->ReviewInactive(Id);
         FrontRow=0; break;}
-    case PlaySunlock: case PlayCableworks: case PlayPick: case Enable:{
+    case Play2Fort: case PlayPick: case Enable:{
         const FString Id=Community(this);
         if(ModIndex>=BundledCount && (Id.IsEmpty() || FModBrowser::NetworkPin(Id).IsEmpty())){
             OpenFrontPage(6);
@@ -1231,7 +1230,7 @@ void AArenaRunner::FrontAction(int Row,int Direction)
         if(SelectedMode!=ChoiceMode || Id!=G->LobbyProfile) SetMode(SelectedMode);
         G->LobbyProfile=ChoiceCommunity=Id;
         OpenFrontPage(0);
-        if(A==PlaySunlock || A==PlayCableworks) ChoiceMap=A==PlaySunlock?3:4;
+        if(A==Play2Fort) ChoiceMap=12;
         if(A!=Enable) LaunchMatch(false);
         break;}
     case Disable: SetMode(0); OpenFrontPage(0); break;
@@ -1694,7 +1693,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     const bool SameSelection=Preview && ModeIndex==H->ChoiceMode &&
         (HasRecipe?Session->LobbyProfile==Community(H):ModeIndex>=FirstMod);
     const int Hover=Preview && Options.IsValidIndex(H->FrontRow)?Options[H->FrontRow].Id:INDEX_NONE;
-    const int MapIndex=Hover==PlaySunlock?3:Hover==PlayCableworks?4:
+    const int MapIndex=Hover==Play2Fort?12:
         Preview && !SameSelection?MapForMode(ModeIndex,H->ChoiceMap):H->ChoiceMap;
     if(!(H->FrontPage==0 && S->bLobbyOpen && H->GetNetMode()==NM_Standalone)){
         Box(784,181,566,H->FrontPage==6 && Preview?130.f:241.f,FLinearColor(.004f,.011f,.017f,.90f));
@@ -1703,7 +1702,8 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
     const bool Custom=Preview && H->ModIndex>=BundledCount;
     const FString ModeLabel=Custom?Community(H):Active && !Preview && ModeIndex<FirstMod?S->Playlist:FString(Names[ModeIndex]);
     FString Detail=Custom?FString(TEXT("Select this profile to use it in the base game.")):FString(Info[ModeIndex]);
-    if(Preview && ModeIndex==8) Detail=MapIndex==4?TEXT("Twin Forts   /   Capture on the upper deck."):TEXT("Two Forts   /   Capture at your flag stand.");
+    if(Preview && ModeIndex==8) Detail=MapLabel(MapIndex)+(MapIndex==15?TEXT("   /   Attack or defend the points."):
+        MapIndex==12?TEXT("   /   Capture on your base's upper floor."):TEXT("   /   Capture at your flag stand."));
     if(!Custom && ModeIndex==6 && H->bSaltSeries) Detail=TEXT("First to 3. At 2-2, play to 4.");
     if(!Custom && ModeIndex==6 && H->bSaltDefusal) Detail+=TEXT("   /   Bomb Defusal.");
     if(Custom && H->ModBrowser) Detail=TEXT("Version ")+H->ModBrowser->Versions.FindRef(Community(H))+TEXT("   /   ")+Names[ModeIndex];
@@ -1716,7 +1716,7 @@ void AArenaHUD::DrawLobby(AArenaRunner* H,const AArenaState* S)
             FString::Printf(TEXT("%s    /    %d %s    /    %s"),*S->Rules.Title,S->Rules.Goal,*Unit,*Time);
     }
     const FString Location=Active?S->Layout:ModeIndex==6?FString(TEXT("Saltworks")):ModeIndex==7?FString(TEXT("Conduit")):
-        ModeIndex==8 && MapIndex<3?FString(TEXT("Sunlock")):FString(Layouts[FMath::Clamp(MapIndex,0,int32(UE_ARRAY_COUNT(Layouts))-1)]);
+        ModeIndex==8 && MapIndex<3?FString(TEXT("2Fort")):FString(Layouts[FMath::Clamp(MapIndex,0,int32(UE_ARRAY_COUNT(Layouts))-1)]);
     if(H->FrontPage==4){
         if(H->GetNetMode()==NM_ListenServer){
             const FString Invite=ArenaLanDiscovery::LocalInviteAddress(H->LocalPort);

@@ -917,7 +917,11 @@ void ASaltRunMode::ResetModeEffects(AArenaRunner* Player,bool Spawning)
     if(Spawning) return;
     if(auto* Salt=Cast<ASaltRunner>(Player)){
         if(bDefusalRules && Salt->Health<=0 && Salt->Scorecard()){
-            if(Defusal.DropCore(Salt->Scorecard()->GetPlayerId(),Salt->GetActorLocation())) SyncDefusalNet();
+            FVector Rest=Salt->GetActorLocation();
+            FHitResult Below;      // killed in the air or on a ladder: the bomb comes to rest on the floor
+            FCollisionQueryParams Ground(SCENE_QUERY_STAT(SaltBombRest),false,Salt);
+            if(SaltMap::Stacked(Match->Layout) && GetWorld()->LineTraceSingleByChannel(Below,Rest,Rest-FVector(0,0,900),ECC_WorldStatic,Ground)) Rest.Z=Below.ImpactPoint.Z+88.;
+            if(Defusal.DropCore(Salt->Scorecard()->GetPlayerId(),Rest)) SyncDefusalNet();
         }
         if(Salt->Health<=0 && Salt->bPlayedRound && AllowContact(Salt)){
             if(Salt->PrimaryKit!=INDEX_NONE){
@@ -1276,7 +1280,8 @@ void ASaltRunMode::PhaseEntered(const FArenaFlowState& Flow)
             Salt->RoundLedger.Reset();
             const auto* Card=Salt->Scorecard();
             Salt->bPlayedRound=Card && !Card->IsOnlyASpectator() && FMath::IsWithinInclusive(Card->Team,0,1);
-            if(bDefusalRules && Salt->bPlayedRound && Card->Team==State->Attacking && Defusal.CarrierId==INDEX_NONE){
+            if(bDefusalRules && Salt->bPlayedRound && Card->Team==State->Attacking && Defusal.CarrierId==INDEX_NONE &&
+               (Card->IsABot() || !FParse::Param(FCommandLine::Get(),TEXT("BotCarriesBomb")))){      // the switch is for unattended test matches
                 Defusal.AssignCarrier(Card->GetPlayerId(),Salt->GetActorLocation());
             }
         }
@@ -1369,6 +1374,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
                         HostagePos[H]=Loc;
                         if(FVector::Dist2D(Loc,RescueAt)<=260.){
                             HostageRescued[H]=true;
+                            UE_LOG(LogTemp,Display,TEXT("SALT hostage %d rescued round=%d"),H+1,State->Round);
                             HostageCarrier[H]=INDEX_NONE;
                             if(Salt){
                                 Salt->Credits=FMath::Min(SaltShop::MaxCash,Salt->Credits+1000);
@@ -1381,6 +1387,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
                         }
                     }else if(HostageCarrier[H]==INDEX_NONE && bInteract && FVector::Dist2D(Loc,HostagePos[H])<=135.){
                         HostageCarrier[H]=Id;
+                        UE_LOG(LogTemp,Display,TEXT("SALT hostage %d picked up round=%d"),H+1,State->Round);
                         if(Salt){
                             Salt->Credits=FMath::Min(SaltShop::MaxCash,Salt->Credits+300);
                             Salt->AddLedgerEntry(TEXT("+$300 Hostage Pickup"));
@@ -1417,10 +1424,12 @@ void ASaltRunMode::AdvanceMode(float Dt)
                 if(Defusal.CarrierId==Id){
                     int32 InSite=INDEX_NONE;
                     for(int32 S=0;S<2;++S){
-                        if(FVector::Dist2D(Loc,SaltMap::Site(Match->Layout,S))<=SaltMap::SiteRadius(Match->Layout)){ InSite=S; break; }
+                        const FVector Middle=SaltMap::Site(Match->Layout,S);      // height counts: Nuke has one site above the other
+                        if(FVector::Dist2D(Loc,Middle)<=SaltMap::SiteRadius(Match->Layout) && FMath::Abs(Loc.Z-88.-Middle.Z)<180.){ InSite=S; break; }
                     }
                     if(Defusal.StepPlant(Id,InSite,bHolding && InSite!=INDEX_NONE,InSite!=INDEX_NONE,Loc,Dt)){
                         bPlantedThisRound=true;
+                        UE_LOG(LogTemp,Display,TEXT("SALT plant map=%s site=%d round=%d at=%s"),*Match->Layout,Defusal.PlantedSite,State->Round,*Loc.ToCompactString());
                         if(Salt){
                             Salt->Credits=FMath::Min(SaltShop::MaxCash,Salt->Credits+SaltShop::PlantBonus);
                             Salt->AddLedgerEntry(FString::Printf(TEXT("+$%d Bomb Plant"),SaltShop::PlantBonus));
@@ -1433,7 +1442,7 @@ void ASaltRunMode::AdvanceMode(float Dt)
                 ++AliveDefenders;
                 if(Defusal.PreferDefuser(Id,DefuserCandidate) &&
                    (Defusal.Phase==ESaltCorePhase::Planted || Defusal.Phase==ESaltCorePhase::Defusing) &&
-                   bHolding && FVector::Dist2D(Loc,Defusal.CoreLocation)<=FSaltDefusalState::DefuseRadiusCm){
+                   bHolding && FVector::Dist2D(Loc,Defusal.CoreLocation)<=FSaltDefusalState::DefuseRadiusCm && FMath::Abs(Loc.Z-Defusal.CoreLocation.Z)<200.){
                     DefuserCandidate=Id;
                     DefuserPos=Loc;
                     bHasDefuser=true;
@@ -1767,11 +1776,23 @@ void ASaltHUD::DrawHUD()
             if(State->Layout==TEXT("DustII")) return FVector2D(Center.X+NY*Half,Center.Y-NX*Half);
             return FVector2D(Center.X+NX*Half,Center.Y+NY*Half);
         };
-        if(State->Layout==TEXT("DustII")){
-            for(const auto& Lane:SaltMap::CisternRoutes()){
+        // Nuke: two levels share one square. Mine is drawn bright; a mark above or below me carries a small arrow.
+        const bool Stacked=SaltMap::Stacked(State->Layout);
+        auto Upper=[](double Z){ return Z>SaltMap::LevelSplit; };
+        const bool MyLevel=Upper(Player->GetActorLocation().Z-88.);
+        auto Arrow=[&](const FVector2D& P,double Z,const FLinearColor& C){
+            if(!Stacked || Upper(Z)==MyLevel) return;
+            const float D=Upper(Z)?-1.f:1.f;
+            DrawLine(P.X,P.Y+D*11.f*RS,P.X-4.f*RS,P.Y+D*6.f*RS,C,1.6f*RS);
+            DrawLine(P.X,P.Y+D*11.f*RS,P.X+4.f*RS,P.Y+D*6.f*RS,C,1.6f*RS);
+        };
+        if(Stacked) DrawText(MyLevel?TEXT("UPPER LEVEL  A"):TEXT("LOWER LEVEL  B"),MyLevel?FLinearColor(1.f,.62f,.25f):FLinearColor(.42f,.76f,1.f),RX+6.f*RS,RY+6.f*RS,FArenaUIStyle::CanvasFont(),.86f*RS);
+        if(const auto* Lanes=SaltMap::Routes(State->Layout)){
+            for(const auto& Lane:*Lanes){
                 for(int32 I=1;I<Lane.Num();++I){
                     const auto A=ToRadar(Lane[I-1]), B=ToRadar(Lane[I]);
-                    DrawLine(A.X,A.Y,B.X,B.Y,FLinearColor(.24f,.35f,.41f,.55f),5.f*RS);
+                    const bool Mine=!Stacked || Upper(Lane[I-1].Z)==MyLevel || Upper(Lane[I].Z)==MyLevel;
+                    DrawLine(A.X,A.Y,B.X,B.Y,FLinearColor(.24f,.35f,.41f,Mine?.75f:.16f),(Mine?5.f:2.5f)*RS);
                 }
             }
         }
@@ -1790,13 +1811,18 @@ void ASaltHUD::DrawHUD()
             }
         }else{
             for(int32 SIdx=0;SIdx<2;++SIdx){
-                const FVector2D SP=ToRadar(SaltMap::Site(State->Layout,SIdx));
+                FVector2D SP=ToRadar(SaltMap::Site(State->Layout,SIdx));
+                if(Stacked){
+                    SP.Y+=(SIdx?10.f:-10.f)*RS;
+                    if((SIdx==0)==MyLevel) DrawRect(FLinearColor(1.f,.48f,.12f,.45f),SP.X-9*RS,SP.Y-9*RS,18*RS,18*RS);
+                }
                 DrawRect(FLinearColor(1.f,.48f,.12f,.28f),SP.X-9*RS,SP.Y-9*RS,18*RS,18*RS);
                 DrawText(SIdx==0?TEXT("A"):TEXT("B"),Gold,SP.X-4*RS,SP.Y-6*RS,FArenaUIStyle::CanvasFont(),0.82f*RS);
             }
             if(State->DefusalNet.bEnabled && State->DefusalNet.Phase>=uint8(ESaltCorePhase::Dropped)){
                 const FVector2D BP=ToRadar(FVector(State->DefusalNet.CoreLocation));
                 DrawRect(Alert,BP.X-4*RS,BP.Y-4*RS,8*RS,8*RS);
+                Arrow(BP,FVector(State->DefusalNet.CoreLocation).Z-88.,Alert);
             }
         }
         // Teammates + spotted/firing enemy radar blips
@@ -1808,6 +1834,7 @@ void ASaltHUD::DrawHUD()
             const FLinearColor Col=bAlly?FLinearColor(.16f,.92f,1.f):Alert;
             const float Dot=bAlly?3.2f*RS:4.0f*RS;
             DrawRect(Col,Pt.X-Dot,Pt.Y-Dot,Dot*2.f,Dot*2.f);
+            Arrow(Pt,FVector(Blip.Location).Z-88.,Col);
         }
         // Self marker + view direction tick
         const FVector2D Self=ToRadar(Player->GetActorLocation());

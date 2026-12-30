@@ -14,7 +14,7 @@ if($Mode.Count -gt 1){
     return
 }
 $playlist=$Mode[0].ToUpperInvariant()
-$arena=if($playlist -eq 'CTF'){'Sunlock'}else{'PumpHouse'}
+$arena=if($playlist -eq 'CTF'){'2Fort'}else{'PumpHouse'}
 $slots=@{DM=1;TDM=2;CTF=4}[$playlist]
 $team=$playlist -ne 'DM'
 $port=17882

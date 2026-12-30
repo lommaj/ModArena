@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [ValidateSet('Unit','PumpHouse','Foundry','Spillway','Sunlock','Cableworks')][string[]]$Case=@('Unit','PumpHouse','Foundry','Spillway','Sunlock','Cableworks')
+    [ValidateSet('Unit','PumpHouse','Foundry','Spillway','2Fort','Well')][string[]]$Case=@('Unit','PumpHouse','Foundry','Spillway','2Fort','Well')
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot

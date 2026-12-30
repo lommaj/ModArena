@@ -748,6 +748,7 @@ void AArenaRunner::Tick(float Dt)
             const float Speed2D=float(GetVelocity().Size2D());
             if(Swimming) FootstepStride+=FMath::Min(Speed2D,225.f)*Dt;
             else if(!Falling && Speed2D>120.f && !bQuiet) FootstepStride+=Speed2D*Dt;
+            else if(const auto* Climb=Cast<UArenaMovement>(MoveComp); Climb && Climb->OnLadder()) FootstepStride+=FMath::Abs(GetVelocity().Z)*2.2f*Dt;
             else if(Falling) FootstepStride=0.f;
             if((Landed && !bQuiet) || FootstepStride>=(Swimming?174.f:215.f)){
                 FootstepStride=0.f;
@@ -768,6 +769,7 @@ void AArenaRunner::Tick(float Dt)
                         else if(Hint.Contains(TEXT("Water")) || Hint.Contains(TEXT("Wet")) || Hint.Contains(TEXT("Puddle")) || Hint.Contains(TEXT("Drain"))) Surf=3;
                     }
                     if(MoveComp && MoveComp->IsSwimming()) Surf=3;
+                    if(const auto* Climb=Cast<UArenaMovement>(MoveComp); Climb && Climb->OnLadder()) Surf=1;
                     Pool->PlayFootstep(Feet,IsLocallyControlled(),Surf,Landed?1.35f:1.f);
                 }
             }
@@ -1332,7 +1334,9 @@ void AArenaRunner::Tick(float Dt)
         }
         return;
     }
-    if(GetCharacterMovement()->IsSwimming()){
+    if(const auto* Feet=Cast<UArenaMovement>(GetCharacterMovement()); Feet && Feet->OnLadder()){
+        AddMovementInput(View.Vector(),Input.MoveForward);     // look down and walk on to climb down
+    }else if(GetCharacterMovement()->IsSwimming()){
         // Use normal predicted movement input for pitch, dive and rise.
         AddMovementInput(View.Vector(),Input.MoveForward);
         const bool Dive=PC->IsInputKeyDown(Bindings.Key(EKeys::LeftControl));

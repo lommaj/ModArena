@@ -20,7 +20,7 @@ HEX = r"[0-9a-f]{64}"
 ELF = "opt/shipping/ModArena/Binaries/Linux/ModArenaServer"
 ROOM = "modarena-portable-7777"
 BASE = ("PumpHouse", "Foundry", "Spillway")
-FORTS = ("Sunlock", "Cableworks")
+FORTS = ("2Fort", "Well")
 MAPS = {mode: BASE for mode in ("DM", "TDM", "FREEZE", "INSTAGIB", "INSTAFREEZE", "CIRCUIT")}
 MAPS.update(CTF=BASE + FORTS, RELAY=FORTS, SALTRUN=("Saltworks",), SURGE=("Conduit",))
 
@@ -159,6 +159,8 @@ def install(root, distro, pair, data):
 def room_args(mode, arena, image_id):
     require(mode in MAPS, "Invalid playlist.")
     arena = arena or MAPS[mode][0]
+    if arena in ("Sunlock", "Cableworks"):  # retired, runs 2Fort
+        arena = "2Fort"
     require(arena in MAPS[mode], "Invalid arena for " + mode)
     return ["run", "-d", "--name", ROOM, "--pull=never", "--cap-drop=ALL", "--init",
             "--security-opt", "no-new-privileges:true", "--stop-timeout", "20",

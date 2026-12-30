@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [string]$Stage='D:\MA\Playtests158',
+    [string]$Stage='C:\MA-Work\Playtests158',
     [string]$CheckOnly
 )
 $ErrorActionPreference='Stop'

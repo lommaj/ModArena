@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Check')][switch]$CheckTiles,
     [Parameter(Mandatory,ParameterSetName='Install')][switch]$Install,
     [Parameter(ParameterSetName='Build')][Parameter(ParameterSetName='Install')]
-    [string]$Stage='D:\MA\Art158GripSurfaces'
+    [string]$Stage='C:\MA-Work\Art158GripSurfaces'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'

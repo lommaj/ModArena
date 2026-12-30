@@ -2,7 +2,7 @@
 
 > This page records the earlier Development release. See [the Shipping release](PlayerBuild.md) for the current desktop shortcuts and ZIP.
 
-The Party Linux server was built for UE 5.9.0 from the same project revision as the packaged Windows client `C:\Users\John\ArenaPackages\20261216-090818`. Of 363 project inputs, 362 matched directly by SHA-256. The Windows snapshot adds packaging settings in `Config\DefaultGame.ini`. Both cook configurations include the same six extra directories.
+The Party Linux server was built for UE 5.9.0 from the same project revision as the packaged Windows client `%USERPROFILE%\ArenaPackages\20261216-090818`. Of 363 project inputs, 362 matched directly by SHA-256. The Windows snapshot adds packaging settings in `Config\DefaultGame.ini`. Both cook configurations include the same six extra directories.
 
 ## Observed results
 
@@ -38,7 +38,7 @@ With PowerShell 7.4 or later, the local `ModArenaDocker` WSL distribution and th
 
 ```powershell
 $job = @{ Snapshot='Party'; ArchiveName='ArchiveParty' }
-$package = 'C:\Users\John\ArenaPackages\20261216-090818'
+$package = "$HOME\ArenaPackages\20261216-090818"
 .\Tools\LinuxServer.ps1 @job -Step Verify
 foreach ($scenario in 'Game','RoundProof','Reconnect') {
     .\Tools\DockerArena.ps1 @job -PackageRoot $package -Step Proof -Scenario $scenario

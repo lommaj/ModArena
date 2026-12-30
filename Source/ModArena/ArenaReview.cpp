@@ -160,13 +160,13 @@ void AArenaMode::RunCourse(float Dt)
 void AArenaMode::Survey(float Dt)
 {
     if(FParse::Param(FCommandLine::Get(),TEXT("MapReview"))){
-        const int32 Id=Match->Layout=="Sunlock"?0:Match->Layout=="Cableworks"?1:Match->Layout=="Saltworks"?2:-1;
+        const int32 Id=Match->Layout=="2Fort"?0:Match->Layout=="Well"?1:Match->Layout=="Saltworks"?2:-1;
         if(Id<0){UE_LOG(LogTemp,Error,TEXT("PREVIEW invalid room")); FPlatformMisc::RequestExit(false);return;}
         const int32 Frame=Stage++-80;
         if(Frame==0) UE_LOG(LogTemp,Display,TEXT("PREVIEW room %s"),*Match->Layout);
         const double Alpha=FMath::Clamp(double(Frame)/51.,0.,1.);
         const double Ease=Alpha*Alpha*(3.-2.*Alpha);
-        const FVector At[]={FVector(-870.+790*Alpha,0,452),FVector(-1080.+870*Alpha,820,92),FVector(-1230.,-1060.,452)};
+        const FVector At[]={FVector(-870.+790*Alpha,0,452),FVector(-1880.+300*Alpha,0,312),FVector(-1230.,-1060.,452)};
         const FRotator View[]={FRotator(-7.+Ease*4.,-28.+Ease*41.,0),FRotator(2.+Ease*7.,22.-Ease*40.,0),FRotator(-11.,-14.+Ease*48.,0)};
         Runner->GetCharacterMovement()->DisableMovement();
         Runner->SetActorLocation(At[Id],false,nullptr,ETeleportType::TeleportPhysics);
@@ -179,7 +179,7 @@ void AArenaMode::Survey(float Dt)
                 UE_LOG(LogTemp,Display,TEXT("PREVIEW complete frames=156"));
                 FPlatformMisc::RequestExit(false);
             }else{
-                const FString Options=Id==0?TEXT("game=/Script/ModArena.ArenaMode?Arena=Cableworks"):TEXT("game=/Script/ModArena.SaltRunMode?Arena=Saltworks");
+                const FString Options=Id==0?TEXT("game=/Script/ModArena.ArenaMode?Arena=Well?Mode=CTF"):TEXT("game=/Script/ModArena.SaltRunMode?Arena=Saltworks");
                 UGameplayStatics::OpenLevel(this,TEXT("/Engine/Maps/Entry"),true,Options);
             }
         }
@@ -192,12 +192,14 @@ void AArenaMode::Survey(float Dt)
         {{-1510,120,92},{5,-10,0}},{{-948,-1070,402},{-9,32,0}},{{-1010,1110,92},{-2,-6,0}}};
     // Capsule centers along playable routes. Keep the regular two arena
     // surveys and MapReview's video sequence independent of these stills.
-    const FShot Sunlock[]={
-        {{-860,0,452},{-7,6,0}},{{-720,-1110,92},{-2,-6,0}},{{-1120,1900,92},{3,-10,0}}};
+    const FShot Fort[]={
+        {{-860,0,452},{-7,6,0}},{{-1690,1000,452},{-4,-25,0}},{{-2400,-880,540},{2,170,0}}};
     const FShot Cableworks[]={
         {{-1340,0,512},{-3,9,0}},{{-790,-1690,92},{3,12,0}},{{-1060,820,92},{3,-9,0}}};
     const FShot Saltworks[]={
         {{-1130,-1060,452},{-10,-12,0}},{{2030,-1790,92},{2,157,0}},{{830,1820,92},{-3,-148,0}}};
+    const FShot Morpheus[]={
+        {{-1760,-1580,760},{-16,35,0}},{{420,-1060,460},{-18,42,0}},{{-620,-240,340},{-8,-156,0}}};
     // A measurement pan is driven entirely by PanStudy. Do not teleport it
     // to the still cameras between phases or block rendering on PNG writes.
     static const bool MeasurePan=FParse::Param(FCommandLine::Get(),TEXT("MeasureRaster")) &&
@@ -241,10 +243,28 @@ void AArenaMode::Survey(float Dt)
     }
     if(Stage>=3){FPlatformMisc::RequestExit(false); return;}
     const auto& Shot=Match->Layout==TEXT("PumpHouse")?Pump[Stage]:
-        Match->Layout==TEXT("Sunlock")?Sunlock[Stage]:
+        Match->Layout==TEXT("2Fort")?Fort[Stage]:
         Match->Layout==TEXT("Cableworks")?Cableworks[Stage]:
-        Match->Layout==TEXT("Saltworks")?Saltworks[Stage]:Spill[Stage];
+        Match->Layout==TEXT("Saltworks")?Saltworks[Stage]:
+        Match->Layout==TEXT("Morpheus")?Morpheus[Stage]:Spill[Stage];
     if(CheckTime==0){
+        if(Match->Layout==TEXT("Morpheus")){
+            Runner->GetCharacterMovement()->DisableMovement();
+            if(Stage==0){
+                if(auto* View=GetWorld()?GetWorld()->GetGameViewport():nullptr){
+                    const TCHAR* Cmd=FCommandLine::Get();
+                    if(FParse::Param(Cmd,TEXT("NaniteStudy"))){
+                        View->SetCurrentNaniteVisualizationMode(TEXT("Triangles"));
+                        View->SetViewMode(VMI_VisualizeNanite);
+                        UE_LOG(LogTemp,Display,TEXT("MAPSTUDY Morpheus Nanite triangles"));
+                    }else if(FParse::Param(Cmd,TEXT("LumenStudy"))){
+                        View->SetCurrentLumenVisualizationMode(TEXT("Overview"));
+                        View->SetViewMode(VMI_VisualizeLumen);
+                        UE_LOG(LogTemp,Display,TEXT("MAPSTUDY Morpheus Lumen overview"));
+                    }
+                }
+            }
+        }
         Runner->GetCharacterMovement()->StopMovementImmediately();
         Runner->SetActorLocation(Shot.Eye);
         Runner->GetController()->SetControlRotation(Shot.Look);

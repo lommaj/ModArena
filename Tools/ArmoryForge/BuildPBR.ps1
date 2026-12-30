@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$Blender,
-    [string]$OutDir = 'D:\MA\ArmoryPBR',
+    [string]$OutDir = 'C:\MA-Work\ArmoryPBR',
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [switch]$SkipImport,
     [switch]$SkipRenders,

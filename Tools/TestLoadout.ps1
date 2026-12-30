@@ -3,8 +3,8 @@
 # charge accounting. Also require one matching server event per accepted use.
 [CmdletBinding()]
 param(
-    [Alias('Arena','Case')][ValidateSet('PumpHouse','Foundry','Spillway','Sunlock','Cableworks')]
-    [string[]]$Arenas=@('PumpHouse','Foundry','Spillway','Sunlock','Cableworks'),
+    [Alias('Arena','Case')][ValidateSet('PumpHouse','Foundry','Spillway','2Fort','Well')]
+    [string[]]$Arenas=@('PumpHouse','Foundry','Spillway','2Fort','Well'),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidateSet('Base','Circuit','CircuitAlt')][string]$Pack='Base',
     [ValidateRange(30,600)][int]$WallSeconds=120,
@@ -25,7 +25,7 @@ if($circuit -and !$PSBoundParameters.ContainsKey('Arenas')){$Arenas='PumpHouse',
 $type=if($circuit){'CircuitMode'}else{'ArenaMode'}
 $results=@()
 foreach($requested in ($Arenas|Sort-Object -Unique)){
-    $map=@('PumpHouse','Foundry','Spillway','Sunlock','Cableworks') -eq $requested | Select-Object -First 1
+    $map=@('PumpHouse','Foundry','Spillway','2Fort','Well') -eq $requested | Select-Object -First 1
     $dir=(New-Item -ItemType Directory -Path "$out\$map").FullName
     $log="$dir\Game.log"
     $url="/Engine/Maps/Entry?game=/Script/ModArena.$($type)?Arena=$($map)?Mode=DM?Practice=1?Front=Match"

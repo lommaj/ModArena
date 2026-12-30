@@ -30,7 +30,7 @@ if($ids.Count){
 $modes='SALTRUN','DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','SURGE','RELAY'
 if(Test-Path -LiteralPath "$PackageRoot\Project\Source\ModArena\Conversion\CircuitMode.h"){$modes+='CIRCUIT'}
 foreach($mode in $modes){
-    $maps=switch($mode){SALTRUN{'Saltworks'} SURGE{'Conduit'} RELAY{'Sunlock','Cableworks'} default{'Foundry'}}
+    $maps=switch($mode){SALTRUN{'Saltworks'} SURGE{'Conduit'} RELAY{'2Fort','Well'} default{'Foundry'}}
     foreach($map in $maps){
         if($done.ContainsKey("$mode/$map")){continue}
         $opts=@{Mode=$mode;Arena=$map;Replacement=($mode -in 'DM','TDM');Armor=($mode -eq 'SALTRUN' -and !$LegacySalt)}

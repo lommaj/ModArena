@@ -1,6 +1,10 @@
 #include "CanalPlay.h"
 #include "ArenaMode.h"
 #include "Fortress.h"
+#include "SaltClassicMaps.h"
+#include "Maps/BlockPlan.h"
+#include "GameFramework/Character.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -9,6 +13,8 @@
 namespace
 {
     TArray<FFortressWater> GActiveWaterVolumes;
+    // 2Fort pool steps, matching <team>_pool_up in 2Fort.map.json.
+    constexpr double PoolFoot=1950.,PoolHead=2300.,PoolSill=226.;
 
     double SingleWaterSurface(const FFortressWater& W, const FVector& P)
     {
@@ -84,9 +90,17 @@ double Canal::Surface(FVector P)
 {
     const double X=FMath::Abs(P.X),Y=FMath::Abs(P.Y);
     if(X<=1540 && Y<1612) return 214;
-    if(X<2500 && Y>=600 && Y<=1160)
-        return 214.-211.*FMath::SmoothStep(2300.,2500.,X);
+    // Level all the way in. The steps rise out of it to a landing at 226 cm,
+    // which holds the water back from the lower hall.
+    if(X<PoolFoot+(PoolHead-PoolFoot)*214./PoolSill && Y>=600 && Y<=1160) return 214;
     return 0;
+}
+
+bool Canal::Swims(FVector P)
+{
+    const double X=FMath::Abs(P.X),Y=FMath::Abs(P.Y);
+    const double Bed=X>PoolFoot && Y>=600 && Y<=1160?FMath::Min(PoolSill,(X-PoolFoot)*PoolSill/(PoolHead-PoolFoot)):0.;
+    return P.Z>=0 && P.Z<Surface(P) && Surface(P)-Bed>130.;
 }
 
 void Canal::Grade(FPostProcessSettings& PP)
@@ -99,9 +113,84 @@ void Canal::Grade(FPostProcessSettings& PP)
     PP.VignetteIntensity=.53f;
 }
 
+// Ladders are known shapes, like the canal's water, so client and server agree without overlap volumes.
+// Pushing at the wall climbs. Looking well down, or backing off, climbs down. Jump lets go.
+static constexpr uint8 LadderMode=7;
+
+bool UArenaMovement::OnLadder() const
+{
+    return MovementMode==MOVE_Custom && CustomMovementMode==LadderMode;
+}
+
+void UArenaMovement::CatchLadder(const AArenaState& S)
+{
+    const FVector At=UpdatedComponent->GetComponentLocation();
+    const double Feet=At.Z-CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+    const auto* L=SaltMap::LadderAt(S.Layout,At,Feet);
+    if(OnLadder()){
+        if(!L) SetMovementMode(MOVE_Falling);
+        else if(CharacterOwner->bPressedJump){
+            Velocity=L->Out*330.+FVector(0,0,220);
+            SetMovementMode(MOVE_Falling);
+        }
+        return;
+    }
+    if(!L || (!IsMovingOnGround() && !IsFalling())) return;
+    const double Push=-(Acceleration|L->Out)/FMath::Max(GetMaxAcceleration(),1.f), Away=(At-L->Foot)|L->Out;
+    const bool Take=IsFalling()?Feet<L->Top+10. && FMath::Abs(Push)>.2 && (Velocity|L->Out)<260.:
+        Feet<L->Top-20.?Push>.3 && Away<62.:Push<-.3 && Away>14.;
+    if(!Take) return;
+    bGroundStep=false;
+    SetMovementMode(MOVE_Custom,LadderMode);
+    UE_LOG(LogTemp,Verbose,TEXT("LADDER hold at %s"),*At.ToCompactString());
+    Velocity=FVector::ZeroVector;
+}
+
+void UArenaMovement::PhysCustom(float Dt,int32 Iterations)
+{
+    if(!OnLadder()){ Super::PhysCustom(Dt,Iterations); return; }
+    if(Dt<MIN_TICK_TIME || !HasValidData()) return;
+    const auto* S=GetWorld()->GetGameState<AArenaState>();
+    const FVector Input=(Acceleration/FMath::Max(GetMaxAcceleration(),1.f)).GetClampedToMaxSize(1.);
+    float Remaining=Dt;
+    while(Remaining>=MIN_TICK_TIME && Iterations<MaxSimulationIterations && OnLadder()){
+        const FVector At=UpdatedComponent->GetComponentLocation();
+        const double Feet=At.Z-CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+        const auto* L=S?SaltMap::LadderAt(S->Layout,At,Feet):nullptr;
+        if(!L){
+            SetMovementMode(MOVE_Falling);
+            StartNewPhysics(Remaining,Iterations);
+            return;
+        }
+        const float Step=GetSimulationTimeStep(Remaining,++Iterations);
+        Remaining-=Step;
+        const double Push=-(Input|L->Out), Away=(At-L->Foot)|L->Out;
+        const double Way=(Input.Z<-.42?-1.:Push>.15?1.:Push<-.15?-1.:Input.Z>.3?1.:0.)*Input.Size();
+        const FVector Along(-L->Out.Y,L->Out.X,0);
+        Velocity=FVector(0,0,Way*310.)+Along*(Input|Along)*120.;
+        if(Way>0 && Feet>L->Top-6.) Velocity=L->Out*-280.+FVector(0,0,Feet<L->Top+6.?140.:0.);   // over the top
+        else Velocity+=L->Out*FMath::Clamp((38.-Away)*8.,-220.,220.);
+        const FVector Delta=Velocity*Step;
+        FHitResult Hit;
+        SafeMoveUpdatedComponent(Delta,UpdatedComponent->GetComponentQuat(),true,Hit);
+        if(Hit.IsValidBlockingHit()){
+            HandleImpact(Hit,Step,Delta);
+            if(!HasValidData() || !OnLadder()) return;
+            if(Way<0 && Hit.ImpactNormal.Z>.7 && Away>30.){      // reached the floor
+                SetMovementMode(MOVE_Walking);
+                StartNewPhysics(Remaining,Iterations);
+                return;
+            }
+            SlideAlongSurface(Delta,1.-Hit.Time,Hit.Normal,Hit,true);
+        }
+    }
+}
+
 void UArenaMovement::UpdateCharacterStateBeforeMovement(float Dt)
 {
     Super::UpdateCharacterStateBeforeMovement(Dt);
+    if(HasValidData())
+        if(const auto* Arena=GetWorld()->GetGameState<AArenaState>(); Arena && (SaltMap::Stacked(Arena->Layout) || BlockPlan::Find(Arena->Layout))){ CatchLadder(*Arena); return; }
     if(!HasValidData() || (!IsMovingOnGround() && !IsFalling() && !IsSwimming())) return;
     const auto* S=GetWorld()->GetGameState<AArenaState>();
     if(!S) return;
@@ -109,7 +198,7 @@ void UArenaMovement::UpdateCharacterStateBeforeMovement(float Dt)
     const bool bUseVolumes=FFortressMap::IsFortressLayout(S->Layout) && Canal::HasActiveVolumes();
     if(!bLegacy2Fort && !bUseVolumes) return;
     const FVector At=UpdatedComponent->GetComponentLocation();
-    const bool Wet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):(At.Z>0 && At.Z<Canal::Surface(At));
+    const bool Wet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):(At.Z>0 && Canal::Swims(At));
     if(Wet && !IsSwimming()){
         bGroundStep=false;
         SetMovementMode(MOVE_Swimming);
@@ -119,7 +208,7 @@ void UArenaMovement::UpdateCharacterStateBeforeMovement(float Dt)
     }
 }
 
-// The drain's spill edge slopes down to the floor, so depth is analytic
+// The canal floor and the pool steps are known shapes, so depth is analytic
 // instead of relying on overlapping brush volumes in a generated level.
 // Use the normal character movement prediction, capsule sweeps and slide.
 void UArenaMovement::PhysSwimming(float Dt,int32 Iterations)
@@ -140,7 +229,7 @@ void UArenaMovement::PhysSwimming(float Dt,int32 Iterations)
     while(Remaining>=MIN_TICK_TIME && Iterations<MaxSimulationIterations && IsSwimming()){
         const FVector At=UpdatedComponent->GetComponentLocation();
         const double Level=Canal::ActiveSurface(At,bLegacy2Fort);
-        const bool bStillWet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):(At.Z>=0 && At.Z<Level);
+        const bool bStillWet=bUseVolumes?Canal::UnderwaterIn(At,GActiveWaterVolumes):Canal::Swims(At);
         if(!bStillWet){
             SetMovementMode(MOVE_Falling);
             StartNewPhysics(Remaining,Iterations);

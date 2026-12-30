@@ -41,8 +41,7 @@ Click any weapon render to inspect the full-resolution image (or press **`F8`** 
 | **Pump House** | Industrial indoor turbine hall (`Q3DM6`-style multi-level control) | **Implemented** | DM, TDM, Instagib, Freeze, InstaFreeze | Turbine aisle, covered service lanes, stairs, upper catwalk loop ([Map Guide](../Maps/PumpHouse.md)) |
 | **Spillway** | Outdoor quarry & channel (`Q3DM7`/`Q3Tourney`-style sightlines) | **Implemented** | DM, TDM, Instagib, Freeze, InstaFreeze | Quarry ridge, water channel, covered culvert, overhead crossing ([Map Guide](../Maps/Spillway.md)) |
 | **Orbital** | Space void / jump-pad platforms (`Q3DM17` Longest Yard spirit) | **Implemented** | DM, TDM, Instagib, Freeze, InstaFreeze | Low-gravity / space jump-pad verticality, rail sightlines |
-| **Sunlock** | Symmetrical dual-base CTF fortress | **Implemented** | CTF, InstaFreeze CTF | Two opposing flag yards, central mid bridge, flank corridors |
-| **Cableworks** | Industrial dual-base CTF arena | **Implemented** | CTF, InstaFreeze CTF | Multi-route flag capture layout |
+| **2Fort** | Twin forts across a canal | **Implemented** | CTF, InstaFreeze CTF, Circuit CTF | Covered bridge, battlements, canal tunnels and a flag room under each base |
 | **Conduit** | Ring-control mobility arena (`Surge` mod) | **Implemented** | Surge | Enclosed circuit with violet launch pads and central 3x lime scoring ring |
 | **The Longest Yard (`Q3DM17`)** | Iconic 1:1 open space void bounce-pad duel | **Implemented** | DM, TDM, Duel, Clan Arena, Instagib | Dedicated floating-platform arena + central Rail island + void hazard + BFG bounce-pad (`LongestYard`) |
 | **The Camping Grounds (`Q3DM6`)** | Iconic 1v1 / TDM tournament layout (Mega/Red/Rail pillars) | **Implemented** | DM, TDM, Duel, Clan Arena, Instagib | 3-tier competitive duel map with bridge-to-rail jump, teleporter & powerup loop (`CampingGrounds`) |

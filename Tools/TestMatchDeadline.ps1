@@ -21,7 +21,7 @@ foreach($case in 'Human','Bot','TimedLead','Untimed','Team','Capture'){
     $dir=(New-Item -ItemType Directory -Path "$folder\$case").FullName
     $log="$dir\Game.log"
     $mode=switch($case){ Team {'TDM'}; Capture {'CTF'}; default {'DM'} }
-    $map=if($case -eq 'Capture'){'Sunlock'}else{'PumpHouse'}
+    $map=if($case -eq 'Capture'){'2Fort'}else{'PumpHouse'}
     $limit=[int]($case -ne 'Untimed')
     $url="/Engine/Maps/Entry?game=/Script/ModArena.ArenaMode?Arena=$($map)?Front=Match?Mode=$($mode)?Target=10?TimeLimit=$limit"
     $start=[Diagnostics.ProcessStartInfo]::new($exe)

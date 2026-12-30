@@ -8,13 +8,13 @@ Run from the project root in PowerShell 7.4 or later, with the installed UE 5.9 
 
 The default command builds Development and exits without launching the game. For unattended play checks use the [Shipping workflow](LocalShipping.md). To run the Development diagnostics automatically after building, explicitly add `-RunDevelopmentProbes`. Windows may ask for firewall approval for each new Development executable path.
 
-The default engine location is `$HOME\Epic Games\UE_5.9`. Use `-EngineRoot` to select another installation. Fresh Windows packages, server content cooks and creator rehearsals default to `D:\MA\ArenaPackages`. Pass `-OutputRoot` to select a different local folder outside the project. Resuming or refreshing an existing job uses its original folder. Keep the path short and allow space for intermediate build files and debug symbols. The initial shader cook can occupy most CPU cores for several minutes.
+The default engine location is `$HOME\Epic Games\UE_5.9`. Use `-EngineRoot` to select another installation. Fresh Windows packages, server content cooks and creator rehearsals default to `C:\MA-Work\ArenaPackages`. Pass `-OutputRoot` to select a different local folder outside the project. Resuming or refreshing an existing job uses its original folder. Keep the path short and allow space for intermediate build files and debug symbols. The initial shader cook can occupy most CPU cores for several minutes.
 
 ## Local storage
 
 Development and Shipping builds each keep gigabytes of compiler, shader, cook and staging output in the dated job. Reuse a matching job with `-Refresh` when appropriate. Check space on the output drive before starting a series of new builds. The December 15–16 jobs originally created under `$HOME\ArenaPackages` were archived at `D:\MA\ModArena-LegacyPackages-20261217`. Their generated intermediates require a rebuild. The standalone games in `Archive\Windows` work independently of the compiler cache.
 
-On this workstation `C:\Users\John\ArenaPackages` is now a directory junction to that D drive archive. Both paths refer to the same files. Five older install tests from the project’s Saved folder are under `D:\MA\ModArena-TestCopies-20261217`. The current standalone build stays in `D:\MA\ArenaPackages\Shipping`. Run `Tools/TestPackageStorage.ps1` to check the three default output locations without compiling.
+On this workstation `%USERPROFILE%\ArenaPackages` is now a directory junction to that D drive archive. Both paths refer to the same files. Five older install tests from the project’s Saved folder are under `D:\MA\ModArena-TestCopies-20261217`. The current standalone build stays in `D:\MA\ArenaPackages\Shipping`. Run `Tools/TestPackageStorage.ps1` to check the three default output locations without compiling.
 
 ## What the job contains
 
@@ -25,14 +25,14 @@ On this workstation `C:\Users\John\ArenaPackages` is now a directory junction to
 
 ## Play locally
 
-In `Archive\Windows\`, double-click **Play ModArena.cmd** for PumpHouse with Foundry rules, **Play Spillway.cmd** for Spillway with Orbit rules, **Play Surge.cmd** for Conduit, or **Open Lab.cmd** for the damage lab. Use **Play Sunlock.cmd** or **Play Cableworks.cmd** for Relay CTF, with Courier and Warden roles available at spawn. **Play Salt Run.cmd** opens the Saltworks conversion. The full Salt Run team and economy checks use multiple clients, as described in [Session](Session.md). These shortcuts launch the standalone build in a 1440 × 810 window. No editor or server is started. The desktop shortcut stays unchanged.
+In `Archive\Windows\`, double-click **Play ModArena.cmd** for PumpHouse with Foundry rules, **Play Spillway.cmd** for Spillway with Orbit rules, **Play Surge.cmd** for Conduit, or **Open Lab.cmd** for the damage lab. Use **Play 2Fort.cmd** or **Play Well.cmd** for Relay CTF, with Courier and Warden roles available at spawn. **Play Salt Run.cmd** opens the Saltworks conversion. The full Salt Run team and economy checks use multiple clients, as described in [Session](Session.md). These shortcuts launch the standalone build in a 1440 × 810 window. No editor or server is started. The desktop shortcut stays unchanged.
 
 ## Repeat and diagnose
 
 Set `$job` to your specific dated job. A resume reuses the copied inputs and rebuilds its archive. Use `-Refresh` instead to recopy the current project while retaining the staged build intermediates. It saves the previous inputs and archive under `Prior\` first. If a source or content file has been removed, use a fresh job to avoid stale files.
 
 ```powershell
-$job = 'D:\MA\ArenaPackages\YYYYMMDD-HHMMSS'
+$job = 'C:\MA-Work\ArenaPackages\YYYYMMDD-HHMMSS'
 .\Tools\PackageWindows.ps1 -Resume $job
 .\Tools\PackageWindows.ps1 -Refresh $job
 .\Tools\PackageVerify.ps1 -JobRoot $job

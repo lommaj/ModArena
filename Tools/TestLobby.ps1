@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([ValidateSet('Journey','Aim','ModLaunch','Units','Pursuit','Film','Catalog','ActionAudio','ActionMixer','RoomMixer','ActionJourney','SaltInventory')][string]$Case='Journey',[switch]$SunlockLaunch,[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
+param([ValidateSet('Journey','Aim','ModLaunch','Units','Pursuit','Film','Catalog','ActionAudio','ActionMixer','RoomMixer','ActionJourney','SaltInventory')][string]$Case='Journey',[switch]$FortLaunch,[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $out=(New-Item -ItemType Directory -Path "$root\Saved\LobbyTest\$(Get-Date -Format yyyyMMdd-HHmmss)-$PID-$Case" -Force).FullName
@@ -44,7 +44,7 @@ switch($Case){
     }
     ModLaunch {
         Invoke-GameCheck ModLaunch (@("$($base)PumpHouse?Front=Setup")+$game+$nullFlags+@(
-            '-LobbyProof','-ModLaunchProof','-MULTIHOME=127.0.0.1',$(if($SunlockLaunch){'-SunlockLaunch'}else{'-TwinLaunch'}))) @('MOD_LAUNCH passed bundled=7 local=1 base=1')
+            '-LobbyProof','-ModLaunchProof','-MULTIHOME=127.0.0.1',$(if($FortLaunch){'-FortLaunch'}else{'-TwinLaunch'}))) @('MOD_LAUNCH passed bundled=7 local=1 base=1')
         $log=Get-Content -LiteralPath "$out\ModLaunch.log" -Raw
         $live=[regex]::Matches($log,'MOD_LAUNCH live index=(\d+) pack=(\w+) mode=(\w+) profile=(\w+) input=(\w+)')
         $expected=@('beam/INSTAGIB/enter','freeze/FREEZE/pointer','instafreeze/INSTAFREEZE/enter',

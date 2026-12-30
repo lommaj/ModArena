@@ -34,7 +34,7 @@ foreach($file in $runtime){
     if("$hash Archive\$([IO.Path]::GetRelativePath($base,$file))" -notin $manifest){throw "Archive mismatch at $file"}
 }
 if($FromZip){$exe="$windows\ModArena.exe"}
-foreach($file in 'Foundry.ini','Foundry.mod.json','Orbit.ini','Orbit.mod.json','Surge.ini','Surge.mod.json','Fortress\Sunlock.map.json','Fortress\Cableworks.map.json'){
+foreach($file in 'Foundry.ini','Foundry.mod.json','Orbit.ini','Orbit.mod.json','Surge.ini','Surge.mod.json','Fortress\2Fort.map.json','Fortress\Cableworks.map.json'){
     if((Get-FileHash "$game\Mods\$file").Hash -ne (Get-FileHash "$job\Project\Mods\$file").Hash){
         throw "Bundled data mismatch at $file"
     }

@@ -4,7 +4,7 @@ Choose team deathmatch or capture the flag in a solo match. Once warmup ends the
 
 Each bot possesses an arena character, has a team player state and enters the same player list as a human. The normal character movement component handles acceleration, collision and jumps. Bots send the existing player action through the normal server path. Respawns, friendly fire checks, pickups, flag touches, returns and scoring all use the game mode's ordinary rules. Bots never assign themselves a capture or a score.
 
-In CTF, runners head for the opposing flag and carry it to their side's capture zone. A defender guards the home flag, pursues a carrier and recovers drops. Sunlock and Cableworks use a graph of the fortress map's spawn exits, routes, cross-links and returns. The graph distinguishes points at different heights. Cableworks has a raised capture zone, so touching the home flag at ground level is insufficient. In the original arenas bots steer directly across the interior. They can sidestep and jump when blocked.
+In CTF, runners head for the opposing flag and carry it to their side's capture zone. A defender guards the home flag, pursues a carrier and recovers drops. The fort maps use a graph of the fortress map's spawn exits, routes, cross-links and returns. The graph distinguishes points at different heights. 2Fort has a raised capture zone, so touching the home flag at the lower level is insufficient. In the original arenas bots steer directly across the interior. They can sidestep and jump when blocked.
 
 ## Relay
 
@@ -16,11 +16,11 @@ Run the following from the project root in PowerShell 7.4 or later.
 
 ```powershell
 .\Tools\TestTeamBots.ps1
-.\Tools\TestTeamBots.ps1 -Map Cableworks -Scenario Defense
-.\Tools\TestTeamBots.ps1 -Map Sunlock,Cableworks -Scenario CTF -Profile Orbit
+.\Tools\TestTeamBots.ps1 -Map 2Fort -Scenario Defense
+.\Tools\TestTeamBots.ps1 -Map 2Fort,Well -Scenario CTF -Profile Orbit
 ```
 
-The default matrix runs CTF, defense and TDM on Sunlock, Cableworks and Foundry. The harness starts one hidden game instance at a time with a fixed 60 Hz simulation step and no rendering. Each case keeps its own log and local stats below `Saved/TeamBots`. The process fails on a timeout, a game-side test error or a missing result or event. It starts no public match.
+The default matrix runs CTF, defense and TDM on 2Fort, Well and Foundry. The harness starts one hidden game instance at a time with a fixed 60 Hz simulation step and no rendering. Each case keeps its own log and local stats below `Saved/TeamBots`. The process fails on a timeout, a game-side test error or a missing result or event. It starts no public match.
 
 | Scenario | Setup and required evidence |
 | --- | --- |

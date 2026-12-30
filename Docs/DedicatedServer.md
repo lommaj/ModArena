@@ -15,7 +15,7 @@ $snapshot = .\Tools\BuildSourceServer.ps1 -SnapshotOnly
 .\Tools\StageSourceServer.ps1 -Snapshot $snapshot -CookRoot $cookRoot
 ```
 
-The target command is `D:\UE59\Engine\Build\BatchFiles\Build.bat ModArenaServer Win64 Development -Project=<snapshot>\ModArena.uproject -WaitMutex -NoHotReloadFromIDE`. The cook uses WindowsServer and loose files with SkipZenStore. Do not mix inputs from different game revisions. The development rehearsal binds game traffic to 127.0.0.1.
+The target command is `C:\MA-Work\UE59\Engine\Build\BatchFiles\Build.bat ModArenaServer Win64 Development -Project=<snapshot>\ModArena.uproject -WaitMutex -NoHotReloadFromIDE`. The cook uses WindowsServer and loose files with SkipZenStore. Do not mix inputs from different game revisions. The development rehearsal binds game traffic to 127.0.0.1.
 
 ## Local build record
 
@@ -50,7 +50,7 @@ $server = 'D:\MA\261215-183950\Server-20261215-193648\WindowsServer\ModArena\Bin
 .\Tools\StartLocalRotation.ps1 -ServerBinary $server -RoundSeconds 4 -Cycles 2
 $pair = @{ServerBinary=$server; ClientBinary=$game; SourceRelease59=$true; Stats=$true; Directory=$true}
 .\Tools\TestLocalSession.ps1 @pair -Stress -Port 17880 -Switches 3
-.\Tools\TestLocalSession.ps1 @pair -Mode CTF -Arena Cableworks -Handoff -Port 17881
+.\Tools\TestLocalSession.ps1 @pair -Mode CTF -Arena 2Fort -Handoff -Port 17881
 .\Tools\TestLocalSession.ps1 @pair -Mode SALTRUN -Arena Saltworks -Switches 8 -Port 17882
 ```
 

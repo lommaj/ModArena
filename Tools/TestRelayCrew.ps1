@@ -330,7 +330,7 @@ function Confirm-RelayEvents([string]$Map,[string]$Text,$Events,$Report){
     if(!($roster.Values | Where-Object { $_.bot -and $_.lives -gt 1 })){throw 'No bot respawned in the full crew'}
 }
 
-$results=foreach($map in 'Sunlock','Cableworks'){
+$results=foreach($map in '2Fort','Well'){
     $dir=Join-Path $folder $map
     $report=[ordered]@{map=$map;sha256=$sha;result='fail';problem='';session='';events=0;roster=@();score=@(0,0);
         casts=@(0,0,0,0,0,0);assists=@(0,0,0,0,0,0);counters=@(0,0,0,0,0,0);restored=0;absorbed=0;

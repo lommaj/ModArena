@@ -14,6 +14,8 @@ namespace Canal
 {
     // Water surface in cm. Shared by character prediction, camera and wake effects.
     double Surface(FVector P);
+    // 2Fort: deep enough to float. In the shallows of the pool steps a runner wades.
+    bool Swims(FVector P);
     inline bool Underwater(FVector P) {return P.Z>=0 && P.Z<Surface(P);}
     void Grade(FPostProcessSettings& Settings);
 

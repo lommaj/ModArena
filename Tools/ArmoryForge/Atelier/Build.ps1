@@ -2,7 +2,7 @@
 # Run with a fresh scratch directory. Only -Install writes project content.
 [CmdletBinding()]
 param(
-    [string]$Work="D:\MA\Armory-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID",
+    [string]$Work="C:\MA-Work\Armory-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID",
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$Blender='blender-launcher.exe',
     [switch]$Install,

@@ -38,7 +38,7 @@ In CTF or Attack/Defend, press **C** or middle mouse for the chooser. **1–9** 
 After building ModArenaEditor, run these from the project root in PowerShell 7.4 or newer.
 
 ```powershell
-./Tools/TestRelayRoles.ps1 -Maps Sunlock -Engineer -Jitter -TimeoutSeconds 150
+./Tools/TestRelayRoles.ps1 -Maps 2Fort -Engineer -Jitter -TimeoutSeconds 150
 ./Tools/TestRelayMenu.ps1 -Render
 ./Tools/TestRelayHUD.ps1
 ./Tools/TestTeamBots.ps1 -Map 2Fort -Scenario CanalCrew -TimeoutSeconds 240

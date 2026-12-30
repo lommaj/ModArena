@@ -1,4 +1,5 @@
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Maps/BlockPlan.h"
 #include "ArenaMode.h"
 #include "FacingWorlds.h"
 #include "StreetMarket.h"
@@ -172,7 +173,7 @@ bool FSkylineExchange::RunTest(const FString&)
             TestTrue(S->Layout+TEXT(" decoration has no collision"),Part->GetCollisionEnabled()==ECollisionEnabled::NoCollision);
             if(Part->GetStaticMesh()->GetName()==TEXT("SM_SC_Launch")) ++Launches;
         }
-        TestTrue(S->Layout+TEXT(" has environment geometry"),Art>Launches);
+        TestTrue(S->Layout+TEXT(" has environment geometry"),Art>Launches || BlockPlan::Find(S->Layout));      // block maps are their own shape
         TestEqual(S->Layout+TEXT(" visible launch count"),Launches,S->PadLaunches.Num());
         Count+=Launches;
         for(const auto& Pad:S->PadLaunches){
@@ -218,12 +219,57 @@ bool FSkylineExchange::RunTest(const FString&)
             }
             TestEqual(TEXT("Two fans per vault"),Fans,4);
             TestEqual(TEXT("One continuous water sheet"),Water,1);
+            // Water may only end against something solid. Walk its whole outline, and at
+            // several depths look for a wall, step or sill between the wet and the dry side.
+            // Tilted steps are measured in their own frame, exactly as they are drawn.
+            TArray<UStaticMeshComponent*> Solids;
+            for(auto* Part:Components)
+                if(Part->GetStaticMesh() && Part->GetCollisionEnabled()!=ECollisionEnabled::NoCollision &&
+                   Part->GetCollisionResponseToChannel(ECC_Pawn)==ECR_Block && Part->Bounds.Origin.Z-Part->Bounds.BoxExtent.Z<214) Solids.Add(Part);
+            int32 Edges=0,Open=0;
+            auto Held=[&](FVector A,FVector B){
+                if((Canal::Surface(A)>0)==(Canal::Surface(B)>0)) return;
+                ++Edges;
+                for(double Z:{4.,60.,120.,180.,208.}){
+                    bool Solid=false;
+                    for(int32 I=0;I<=20 && !Solid;++I){
+                        const FVector At=FMath::Lerp(A,B,I/20.)+FVector(0,0,Z);
+                        for(auto* Part:Solids){
+                            const FBox Box=Part->GetStaticMesh()->GetBoundingBox();
+                            if(Box.IsInsideOrOn(Part->GetComponentTransform().InverseTransformPosition(At))){ Solid=true; break; }
+                        }
+                    }
+                    if(!Solid && ++Open<=12) AddError(FString::Printf(TEXT("Water has an open side between %.0f %.0f and %.0f %.0f at height %.0f"),A.X,A.Y,B.X,B.Y,Z));
+                }
+            };
+            for(double X=-3400;X<=3400;X+=20) for(double Y=-1650;Y<=1650;Y+=20){
+                Held({X,Y,0},{X+20,Y,0});
+                Held({X,Y,0},{X,Y+20,0});
+            }
+            TestTrue(TEXT("Water outline was walked"),Edges>400);
+            TestEqual(TEXT("Every side of the water is held by something solid"),Open,0);
             TestEqual(TEXT("One steam assembly"),Steam,1);
             for(double D:{-1.,1.}){
                 TestTrue(TEXT("Bridge deck is dry"),!Canal::Underwater({0,0,360}));
                 TestTrue(TEXT("Dive below deck"),Canal::Underwater({0,0,166}));
-                TestTrue(TEXT("Drain spill slopes to the bed"),Canal::Surface({D*2400,880,0})==108.5 &&
-                    !Canal::Underwater({D*2510,880,30}));
+                for(double K:{-1.,1.}){
+                    TestTrue(TEXT("Water is level up to the pool steps"),Canal::Surface({D*1600,K*880,0})==214 && Canal::Surface({D*2270,K*880,0})==214);
+                    TestTrue(TEXT("Landing and lower hall are dry"),!Canal::Underwater({D*2400,K*880,227}) && Canal::Surface({D*2700,K*880,0})==0 && Canal::Surface({D*3000,K*880,0})==0);
+                    TestTrue(TEXT("Swim in the pool, wade on the steps"),Canal::Swims({D*2000,K*880,161}) && !Canal::Swims({D*2200,K*880,200}));
+                    // The door ramps rise over the tunnel. Neither side may be open under their edge.
+                    for(double Y:{580.,1180.}) for(double X=1850;X<=2115;X+=5) for(double Z=318;Z<=440;Z+=3){
+                        const double In=Y<880?640.:1120.;
+                        if(World->LineTraceTestByChannel({D*X,K*Y,Z},{D*X,K*In,Z},ECC_Visibility) ||
+                           World->LineTraceTestByChannel({D*X,K*In,Z},{D*X,K*Y,Z},ECC_Visibility)) continue;
+                        if(Z<360+(X-1840)*88/280) AddError(FString::Printf(TEXT("Gap under a door ramp at %.0f %.0f %.0f"),D*X,K*Y,Z));
+                    }
+                    auto Splashes=[&](double X,double From=320){
+                        FHitResult Floor;
+                        return World->LineTraceSingleByChannel(Floor,{D*X,K*880,From},{D*X,K*880,-20},ECC_Visibility) && Floor.GetComponent() &&
+                            Floor.GetComponent()->GetMaterial(0) && Floor.GetComponent()->GetMaterial(0)->GetName().Contains(TEXT("Wet"));
+                    };
+                    TestTrue(TEXT("Wading splashes, the landing and the hall do not"),Splashes(2100) && Splashes(2260) && !Splashes(1980,560) && !Splashes(2445) && !Splashes(2750) && !Splashes(3000));
+                }
                 for(double K:{-270.,270.}){
                     const FVector Post(D*2260,K,1006);
                     TestFalse(TEXT("Battlements cover bridge"),World->LineTraceTestByChannel(Post,{0,0,490},ECC_Visibility));
@@ -285,7 +331,7 @@ bool FSkylineExchange::RunTest(const FString&)
 #endif
         if(S->Layout==TEXT("DustII")){
             TestTrue(TEXT("Long Doors cover in artist exchange"),Data.Contains(TEXT("FortKeyCrate,1,")));
-            int32 Streets=0,Districts=0,Volumes=0;
+            int32 Old=0,Areas=0,Volumes=0;
             for(const auto* Part:Components){
                 for(const auto& Tag:Part->ComponentTags){
                     if(Tag.ToString().StartsWith(TEXT("Fort"))){
@@ -295,18 +341,20 @@ bool FSkylineExchange::RunTest(const FString&)
                 }
                 if(!Part->ComponentHasTag(TEXT("SkylineArt"))) continue;
 
-                Streets+=Part->GetStaticMesh()->GetName()==TEXT("SM_SC_Riad");
-                Districts+=Part->GetStaticMesh()->GetName()==TEXT("SM_SC_DustII");
+                const FString Piece=Part->GetStaticMesh()->GetName();
+                Old+=Piece==TEXT("SM_SC_Riad") || Piece==TEXT("SM_SC_DustII");
+                Areas+=Piece.StartsWith(TEXT("SM_SC_Outpost"));
                 if(Part->ComponentHasTag(TEXT("VaultDust"))){
                     ++Volumes;
                     const auto* Medium=Part->GetMaterial(0);
                     TestTrue(TEXT("Dust uses a volume, never an opaque box"),Medium && Medium->GetMaterial()->MaterialDomain==MD_Volume);
                 }
             }
-            TestEqual(TEXT("Street mesh"),Streets,1);
-            TestEqual(TEXT("District mesh"),Districts,1);
+            TestEqual(TEXT("No older street or district mesh"),Old,0);
+            TestEqual(TEXT("Outpost pieces"),Areas,12);
             TestEqual(TEXT("Vault volume"),Volumes,1);
-            TestEqual(TEXT("No duplicate street decorations"),Art,3);
+            // Twelve outpost pieces and the vault dust.
+            TestEqual(TEXT("No duplicate street decorations"),Art,13);
             TestFalse(TEXT("No duplicate proxy cubes for market props"),Data.Contains(TEXT("SM_SC_Loose")));
         }
         TestTrue(S->Layout,Data.Len()>512 && FFileHelper::SaveStringToFile(Data,*(Folder/(S->Layout+TEXT(".csv"))),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
@@ -538,6 +586,20 @@ bool FSkylineCamera::RunTest(const FString&)
         {4,{-3900,132,185},{-3900,-132,185},{-4502,0,420}},
         {4,{-5100,390,168},{-5100,-390,168},{-5640,43,328}}
     };
+    // Five Blade Runner 2027 Morpheus showcase views (index 5 = Morpheus in Layouts[]):
+    // 0: Establishing sweep across all 3 towers, Tyrell pyramid & cosmic sky
+    // 1: Mid-height south ramp & helipad combat approach
+    // 2: Close-up helipad wet puddles, crimson strobes & spinning exhaust fan
+    // 3: Tower 2 lobby holographic billboards & damp concrete reflections
+    // 4: Tower 3 stepped canopy, glowing crimson spire & abyss megacity sweep
+    const FView MorpheusViews[]={
+        {5,{-1965,-1700,877},{-1520,-1680,640},{565,25,180}},
+        {5,{-1480,-1740,578},{-980,-1420,440},{620,-180,240}},
+        {5,{220,-1220,520},{540,-1080,440},{960,-680,275}},
+        {5,{-420,-120,420},{-620,-280,385},{-1280,-440,380}},
+        {5,{-760,460,1180},{-220,340,1080},{240,1020,1080}}
+    };
+    const bool MorpheusTour=FParse::Param(FCommandLine::Get(),TEXT("MorpheusTour"));
     const bool NightProbes=FParse::Param(FCommandLine::Get(),TEXT("NightProbes"));
     const bool Canal=FParse::Param(FCommandLine::Get(),TEXT("CanalTour"));
     const bool Orbit=FParse::Param(FCommandLine::Get(),TEXT("OrbitTour"));
@@ -555,7 +617,7 @@ bool FSkylineCamera::RunTest(const FString&)
     const bool Gardens=MarketTour || FParse::Param(FCommandLine::Get(),TEXT("GardenTour"));
     const bool Cistern=Medina || Gardens || FParse::Param(FCommandLine::Get(),TEXT("CisternTour"));
     const bool SkyOnly=FParse::Param(FCommandLine::Get(),TEXT("SkylineSky"));
-    const int32 W=SkyOnly?1920:(Cistern || Night)?1280:960,H=SkyOnly?1080:(Cistern || Night)?720:540;
+    const int32 W=SkyOnly?1920:(Cistern || Night || MorpheusTour)?1280:960,H=SkyOnly?1080:(Cistern || Night || MorpheusTour)?720:540;
     int32 Count=48;
     FParse::Value(FCommandLine::Get(),TEXT("SkylineFrames="),Count);
     Count=FMath::Clamp(Count,1,120);
@@ -577,7 +639,7 @@ bool FSkylineCamera::RunTest(const FString&)
     };
     int32 Shot=0;
     FString Optics=TEXT("angle,width,height,peak,edge_pixels\n");
-    auto Shots=Workshop?MakeArrayView(WorkshopViews):Orbit?MakeArrayView(OrbitViews):Canal?MakeArrayView(CanalViews):NightProbes?MakeArrayView(NightProbeViews):Night?MakeArrayView(NightViews):Textiles?MakeArrayView(TextileViews):Arcade?MakeArrayView(ArcadeViews):Walls?MakeArrayView(WallViews):Caravan?MakeArrayView(CaravanViews):Relief?MakeArrayView(ReliefViews):Medina?MakeArrayView(MedinaViews):Kiln?MakeArrayView(KilnViews):MarketTour?MakeArrayView(MarketViews):Gardens?MakeArrayView(GardenViews):Cistern?MakeArrayView(CisternViews):SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
+    auto Shots=MorpheusTour?MakeArrayView(MorpheusViews):Workshop?MakeArrayView(WorkshopViews):Orbit?MakeArrayView(OrbitViews):Canal?MakeArrayView(CanalViews):NightProbes?MakeArrayView(NightProbeViews):Night?MakeArrayView(NightViews):Textiles?MakeArrayView(TextileViews):Arcade?MakeArrayView(ArcadeViews):Walls?MakeArrayView(WallViews):Caravan?MakeArrayView(CaravanViews):Relief?MakeArrayView(ReliefViews):Medina?MakeArrayView(MedinaViews):Kiln?MakeArrayView(KilnViews):MarketTour?MakeArrayView(MarketViews):Gardens?MakeArrayView(GardenViews):Cistern?MakeArrayView(CisternViews):SkyOnly?MakeArrayView(SkyViews):MakeArrayView(Views);
     // Render one discarded scene first. Within this synchronous automation
     // call the first scene can still show a placeholder during PSO setup.
     bool Warmup=true;
@@ -628,7 +690,7 @@ bool FSkylineCamera::RunTest(const FString&)
         // This synchronous camera loop never runs the normal per-frame streamer.
         // Spawned actors are outside FPreviewScene's AddComponent residency path.
         UMaterialInstanceDynamic* OrbitSky=nullptr;
-        if(Night || (Warmup && S->Layout==TEXT("DustII"))){
+        if(Night || MorpheusTour || (Warmup && S->Layout==TEXT("DustII"))){
             TSet<UTexture2D*> Surfaces;
             TSet<UMaterialInterface*> Materials;
             TInlineComponentArray<UStaticMeshComponent*> Meshes(S);
@@ -794,6 +856,14 @@ bool FSkylineCamera::RunTest(const FString&)
                     if(Shot==4) Unit->Health=FMath::Max(14,int32(216-255*U));
                     Unit->Present(*S,1.f/24);
                 }
+            }
+            if(MorpheusTour){
+                const float Seconds=(Shot*Count+FMath::Max(Frame,0))/24.f;
+                World->TimeSeconds=World->UnpausedTimeSeconds=World->RealTimeSeconds=Seconds;
+                World->DeltaTimeSeconds=World->DeltaRealTimeSeconds=1.f/24;
+                for(auto* Motion:TInlineComponentArray<URotatingMovementComponent*>(S))
+                    if((Motion->ComponentHasTag(TEXT("MorpheusFan")) || Motion->ComponentHasTag(TEXT("MorpheusTraffic"))) && Motion->UpdatedComponent)
+                        Motion->UpdatedComponent->SetWorldRotation(Motion->RotationRate*Seconds);
             }
             if(Canal){
                 // SceneCapture reads the preview world's time for the water

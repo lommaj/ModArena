@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $project = Join-Path $PSScriptRoot 'ModArena.uproject'
+& "$PSScriptRoot\Tools\LargeArt.ps1"
 $models = Join-Path $PSScriptRoot 'Content\Characters'
 if (!(Test-Path $models)) {
     Copy-Item "$EngineRoot\Templates\TemplateResources\High\Characters\Content" $models -Recurse

@@ -37,7 +37,7 @@ if($EncodeOnly){
     $start.WindowStyle='Hidden'
     $start.RedirectStandardOutput=$true
     $start.Environment['UE_SKIP_UBT_SDK_SETUP']='1'
-    $url='/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Target=2?TimeLimit=600?Front=Match'
+    $url='/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Target=2?TimeLimit=600?Front=Match'
     foreach($a in @("$Root\ModArena.uproject",$url,'-game','-d3d12','-RenderOffscreen','-windowed','-ForceRes',
         '-ResX=1280','-ResY=720','-NoSplash','-NoLiveCoding','-nosound','-unattended','-nop4','-NoMessaging',
         '-DisablePlugins=ModelContextProtocol','-NoTrace','-NoTraceServer','-NoSteam',

@@ -6,7 +6,7 @@ param([string]$EngineRoot="$HOME\Epic Games\UE_5.9",[ValidateRange(1024,65535)][
     [string]$ServerBinary,[string]$ClientProject,[string]$ClientBinary,[switch]$SourceRelease59,
     [switch]$Directory,[switch]$RuleProof,[switch]$JumpProof,[switch]$DmProof,[switch]$Handoff,[switch]$SpectatorGear,[switch]$SaltExitProof,[switch]$SaltStock,[switch]$RelayCrew,[switch]$Relay,[ValidateRange(0,15)][int]$Switches=0,
     [ValidateSet('DM','TDM','CTF','INSTAGIB','FREEZE','INSTAFREEZE','INSTAFREEZECTF','SALTRUN')][string]$Mode='DM',
-    [ValidateSet('Foundry','PumpHouse','Spillway','Sunlock','Cableworks','Saltworks')][string]$Arena='Foundry',
+    [ValidateSet('Foundry','PumpHouse','Spillway','2Fort','Well','Saltworks')][string]$Arena='Foundry',
     [switch]$SaltMolotov)
 $ErrorActionPreference='Stop'
 if($ThrowDelay -and !$SaltThrows){throw 'ThrowDelay requires SaltThrows'}
@@ -37,7 +37,7 @@ if($DmProof -and ($Mode -ne 'DM' -or $Stress -or $Stats)){throw 'Use a plain DM 
 if($JumpProof -and ($Mode -ne 'TDM' -or $Arena -ne 'Foundry')){throw 'Use the Foundry TDM jump lane'}
 if($teams -and $Stress){throw 'Stress scenario requires the Deathmatch profile'}
 if($RelayCrew -and (!$Relay -or $ServerBinary)){throw 'RelayCrew requires editor Relay'}
-if($Relay -and ($Arena -notin 'Sunlock','Cableworks' -or $Mode -ne 'CTF' -or $Handoff)){throw 'Relay requires a standard fortress CTF session'}
+if($Relay -and ($Arena -notin '2Fort','Well' -or $Mode -ne 'CTF' -or $Handoff)){throw 'Relay requires a standard fortress CTF session'}
 $class=if($Relay){'RelayMode'}elseif($Mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
 if(($Mode -eq 'SALTRUN') -ne ($Arena -eq 'Saltworks')){throw 'Use Saltworks and SALTRUN together'}
 $prefix=if($DmProof){"Deathmatch-$Arena"}elseif($Handoff){"Handoff-$Arena-$Mode"}elseif($teams){"Team-$Arena-$Mode"}else{'Loopback'}
@@ -124,7 +124,7 @@ try {
             if($role -eq 'server'){$argsList=$argsList.Replace('?Practice=0','?Practice=0?Front=Match')}
             $argsList+=' -UserDir="'+$root+'\Saved\SaltGear\'+$PID+'-'+$role+'"'
         }
-        if($Arena -in @('Sunlock','Cableworks')){$argsList+=' -FortressCheck'}
+        if($Arena -in @('2Fort','Well')){$argsList+=' -FortressCheck'}
         if($DmProof){$argsList=$argsList.Replace('?Practice=1','?Practice=0')+' -DmProof';if($role -eq 'client1'){$argsList+=' -LowEffects'}}
         if($JumpProof){$argsList+=' -JumpProof -PktLag=60 -PktLagVariance=20 -PktLoss=2'}
         if($Handoff){
@@ -292,7 +292,7 @@ try {
     if($Relay -and !(Select-String 'RELAY roles verified' $logs[0] -Quiet)){throw 'Missing role check'}
     if($Relay -and !$ServerBinary -and !(Select-String 'RELAY support verified both sides' $logs[0] -Quiet)){throw 'Missing support checks'}
     if($teams -and !(Select-String "SESSION team verified $Arena $Mode" $logs[0] -Quiet)){throw 'Missing team agreement'}
-    if($Arena -in @('Sunlock','Cableworks')){
+    if($Arena -in @('2Fort','Well')){
         foreach($log in $logs){
             if(!(Select-String "FORTRESS check $Arena total=\d+ failed=0" $log -Quiet)){throw "Check fortress geometry in $log"}
         }

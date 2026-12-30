@@ -157,7 +157,7 @@ class Transfer(unittest.TestCase):
 
     def test_play_constraints(self):
         args = Namespace(mode="DM", arena=None, lan_address=None, guest_address=None, distro="Ubuntu")
-        for mutation in (dict(mode="UNKNOWN"), dict(mode="DM", arena="Cableworks"),
+        for mutation in (dict(mode="UNKNOWN"), dict(mode="DM", arena="Well"),
                          dict(lan_address="192.168.1.2"), dict(guest_address="10.0.0.1"),
                          dict(lan_address="10.0.0.1", guest_address="123.1.2.3")):
             with self.assertRaises(ValueError):
@@ -190,7 +190,7 @@ class Transfer(unittest.TestCase):
                 self.assertIn("MODE=" + mode, options)
                 self.assertIn("SLOTS=2", options)
                 self.assertIn("NETWORK_VERSION=61469031", options)
-        args = Namespace(mode="RELAY", arena="Sunlock", lan_address="192.168.1.3",
+        args = Namespace(mode="RELAY", arena="2Fort", lan_address="192.168.1.3",
                          guest_address="192.168.1.4", distro="Ubuntu")
         self.docker.side_effect = ["", json.dumps([self.info]), "e" * 64, "running unhealthy", "", ""]
         with self.assertRaisesRegex(ValueError, "health check"):

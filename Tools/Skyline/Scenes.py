@@ -117,9 +117,9 @@ def mesh(name,bev=0,fbx=True,sky=False):
             edges=[e for e in bm.edges if _can_bevel_edge(e,bev)]
             if edges:
                 bmesh.ops.bevel(bm,geom=edges,offset=bev,segments=3 if name.endswith('Launch') else 2,clamp_overlap=True,profile=.5,affect='EDGES')
-        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal','SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl','SM_SC_Launch','SM_SC_LongestYard','SM_SC_CampingGrounds','SM_SC_Deck16','SM_SC_Inferno','SM_SC_Nuke','SM_SC_Office') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
+        if name in ('SM_SC_Riad','SM_SC_FacingWorlds','SM_SC_2Fort','SM_SC_FortCanal','SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl','SM_SC_Launch','SM_SC_LongestYard','SM_SC_CampingGrounds','SM_SC_Deck16','SM_SC_Inferno','SM_SC_Nuke','SM_SC_Office','SM_SC_Morpheus','SM_SC_MorpheusFan') or name.startswith('SM_SC_Loose') or name in ('Step-through scooter','Citrus handcart','Tea tray and poufs'):
             # Smooth rolled and turned surfaces, keeping hard breaks at rims/ledges.
-            _ang_lim=0.55 if name=='SM_SC_Launch' else 0.62 if name in ('SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') else 0.65 if name in ('SM_SC_LongestYard','SM_SC_CampingGrounds','SM_SC_Deck16','SM_SC_Inferno','SM_SC_Nuke','SM_SC_Office') else 0.88
+            _ang_lim=0.55 if name=='SM_SC_Launch' else 0.62 if name in ('SM_SC_Well','SM_SC_Badlands','SM_SC_Dustbowl') else 0.65 if name in ('SM_SC_LongestYard','SM_SC_CampingGrounds','SM_SC_Deck16','SM_SC_Inferno','SM_SC_Nuke','SM_SC_Office','SM_SC_Morpheus','SM_SC_MorpheusFan') else 0.88
             bm.normal_update()
             for f in bm.faces:f.smooth=True
             for edge in bm.edges:
@@ -194,8 +194,8 @@ def mesh(name,bev=0,fbx=True,sky=False):
                     size=weaves.get(key,scan_info.get(key,('',170))[1])
                     a,b=((1,2),(0,2),(0,1))[axis]
                     values.extend([v[a]/size,v[b]/size])
-                elif keys[f.material_index] in ('Keel','Rainstone','Ceramica','Regolith','Talus','Sienna','Crust','Limewash','Packing','BluePine','Flax'):
-                    _pbr_sc={'Keel':220,'Rainstone':260,'Ceramica':220,'Regolith':320,'Talus':460,'Sienna':420,'Crust':360,'Limewash':260,'Packing':180,'BluePine':200,'Flax':180}[keys[f.material_index]]
+                elif keys[f.material_index] in ('Keel','Rainstone','Ceramica','Regolith','Talus','Sienna','Crust','Limewash','Packing','BluePine','Flax','BR_WetDeck','BR_Facade'):
+                    _pbr_sc={'Keel':220,'Rainstone':260,'Ceramica':220,'Regolith':320,'Talus':460,'Sienna':420,'Crust':360,'Limewash':260,'Packing':180,'BluePine':200,'Flax':180,'BR_WetDeck':340,'BR_Facade':380}[keys[f.material_index]]
                     a,b=((1,2),(0,2),(0,1))[axis]
                     values.extend([v[a]/_pbr_sc,v[b]/_pbr_sc])
                 else:values.extend([v[(axis+1)%3]/170,v[(axis+2)%3]/170])

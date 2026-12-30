@@ -1,7 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [ValidateSet('Sunlock','Cableworks','Saltworks')][string[]]$Map=@('Sunlock','Cableworks','Saltworks'),
+    [ValidateSet('2Fort','Well','Saltworks')][string[]]$Map=@('2Fort','Well','Saltworks'),
     [string]$PackageRoot,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
 )

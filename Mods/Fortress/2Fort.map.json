@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "id": "2Fort",
  "sourceId": "q3f_2fort",
  "mode": "CTF",
@@ -1111,27 +1111,13 @@
   {
    "id": "red_entry",
    "center": [
-    -2760.0,
-    0.0,
-    426.0
+    -3035,
+    0,
+    426
    ],
    "size": [
-    1280,
+    730,
     3224,
-    44
-   ],
-   "material": "concrete"
-  },
-  {
-   "id": "red_gallery",
-   "center": [
-    -3240.0,
-    0.0,
-    828.0
-   ],
-   "size": [
-    2240,
-    2320,
     44
    ],
    "material": "concrete"
@@ -1209,27 +1195,13 @@
   {
    "id": "blue_entry",
    "center": [
-    2760.0,
-    0.0,
-    426.0
+    3035,
+    0,
+    426
    ],
    "size": [
-    1280,
+    730,
     3224,
-    44
-   ],
-   "material": "concrete"
-  },
-  {
-   "id": "blue_gallery",
-   "center": [
-    3240.0,
-    0.0,
-    828.0
-   ],
-   "size": [
-    2240,
-    2320,
     44
    ],
    "material": "concrete"
@@ -1287,6 +1259,174 @@
     1240,
     3224,
     44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_entry_front",
+   "center": [
+    -2180,
+    0,
+    426
+   ],
+   "size": [
+    120,
+    3224,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_entry_middle",
+   "center": [
+    -2455,
+    0,
+    426
+   ],
+   "size": [
+    430,
+    1200,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_entry_side-1",
+   "center": [
+    -2455,
+    -1386,
+    426
+   ],
+   "size": [
+    430,
+    452,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_entry_plate-1",
+   "center": [
+    -2455,
+    -880,
+    437
+   ],
+   "size": [
+    430,
+    560,
+    22
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_entry_side1",
+   "center": [
+    -2455,
+    1386,
+    426
+   ],
+   "size": [
+    430,
+    452,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_entry_plate1",
+   "center": [
+    -2455,
+    880,
+    437
+   ],
+   "size": [
+    430,
+    560,
+    22
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_entry_front",
+   "center": [
+    2180,
+    0,
+    426
+   ],
+   "size": [
+    120,
+    3224,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_entry_middle",
+   "center": [
+    2455,
+    0,
+    426
+   ],
+   "size": [
+    430,
+    1200,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_entry_side-1",
+   "center": [
+    2455,
+    -1386,
+    426
+   ],
+   "size": [
+    430,
+    452,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_entry_plate-1",
+   "center": [
+    2455,
+    -880,
+    437
+   ],
+   "size": [
+    430,
+    560,
+    22
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_entry_side1",
+   "center": [
+    2455,
+    1386,
+    426
+   ],
+   "size": [
+    430,
+    452,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_entry_plate1",
+   "center": [
+    2455,
+    880,
+    437
+   ],
+   "size": [
+    430,
+    560,
+    22
    ],
    "material": "concrete"
   }
@@ -1471,6 +1611,126 @@
    ],
    "width": 452,
    "material": "rust"
+  },
+  {
+   "id": "red_pool_up-1",
+   "start": [
+    -1950,
+    -880,
+    0
+   ],
+   "end": [
+    -2300,
+    -880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "red_pool_down-1",
+   "start": [
+    -2950,
+    -880,
+    0
+   ],
+   "end": [
+    -2590,
+    -880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "red_pool_up1",
+   "start": [
+    -1950,
+    880,
+    0
+   ],
+   "end": [
+    -2300,
+    880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "red_pool_down1",
+   "start": [
+    -2950,
+    880,
+    0
+   ],
+   "end": [
+    -2590,
+    880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "blue_pool_up-1",
+   "start": [
+    1950,
+    -880,
+    0
+   ],
+   "end": [
+    2300,
+    -880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "blue_pool_down-1",
+   "start": [
+    2950,
+    -880,
+    0
+   ],
+   "end": [
+    2590,
+    -880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "blue_pool_up1",
+   "start": [
+    1950,
+    880,
+    0
+   ],
+   "end": [
+    2300,
+    880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
+  },
+  {
+   "id": "blue_pool_down1",
+   "start": [
+    2950,
+    880,
+    0
+   ],
+   "end": [
+    2590,
+    880,
+    226
+   ],
+   "width": 560,
+   "material": "concrete"
   }
  ],
  "cover": [
@@ -1641,6 +1901,62 @@
     306
    ],
    "material": "rust"
+  },
+  {
+   "id": "red_gallery_front",
+   "center": [
+    -2380.0,
+    0.0,
+    828.0
+   ],
+   "size": [
+    520,
+    2320,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_span",
+   "center": [
+    -2830.0,
+    0.0,
+    828.0
+   ],
+   "size": [
+    380,
+    760,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_middle",
+   "center": [
+    -3552.5,
+    0.0,
+    828.0
+   ],
+   "size": [
+    1065,
+    2320,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_back",
+   "center": [
+    -4337.5,
+    0.0,
+    828.0
+   ],
+   "size": [
+    45,
+    2320,
+    44
+   ],
+   "material": "concrete"
   },
   {
    "id": "red_vault_lintel",
@@ -1953,14 +2269,70 @@
   {
    "id": "red_baffle-1",
    "center": [
-    -2720.0,
+    -2700.0,
     -590.0,
     202.0
    ],
    "size": [
-    180,
+    220,
     60,
     404
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_edge-1",
+   "center": [
+    -2830.0,
+    -940.0,
+    828.0
+   ],
+   "size": [
+    380,
+    440,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_lift-1",
+   "center": [
+    -4200.0,
+    -637.5,
+    828.0
+   ],
+   "size": [
+    230,
+    1045,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_vault_tanks-1",
+   "center": [
+    -4940.0,
+    -1217.0,
+    199.0
+   ],
+   "size": [
+    1100,
+    86,
+    326
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_deploy_tanks-1",
+   "center": [
+    -5485.0,
+    -1042.0,
+    1084.0
+   ],
+   "size": [
+    70,
+    716,
+    272
    ],
    "material": "concrete"
   },
@@ -2135,14 +2507,70 @@
   {
    "id": "red_baffle1",
    "center": [
-    -2720.0,
+    -2700.0,
     590.0,
     202.0
    ],
    "size": [
-    180,
+    220,
     60,
     404
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_edge1",
+   "center": [
+    -2830.0,
+    940.0,
+    828.0
+   ],
+   "size": [
+    380,
+    440,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_gallery_lift1",
+   "center": [
+    -4200.0,
+    637.5,
+    828.0
+   ],
+   "size": [
+    230,
+    1045,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_vault_tanks1",
+   "center": [
+    -4940.0,
+    1217.0,
+    199.0
+   ],
+   "size": [
+    1100,
+    86,
+    326
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_deploy_tanks1",
+   "center": [
+    -5485.0,
+    1042.0,
+    1084.0
+   ],
+   "size": [
+    70,
+    716,
+    272
    ],
    "material": "concrete"
   },
@@ -2171,6 +2599,62 @@
     110,
     738,
     416
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_front",
+   "center": [
+    2380.0,
+    0.0,
+    828.0
+   ],
+   "size": [
+    520,
+    2320,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_span",
+   "center": [
+    2830.0,
+    0.0,
+    828.0
+   ],
+   "size": [
+    380,
+    760,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_middle",
+   "center": [
+    3552.5,
+    0.0,
+    828.0
+   ],
+   "size": [
+    1065,
+    2320,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_back",
+   "center": [
+    4337.5,
+    0.0,
+    828.0
+   ],
+   "size": [
+    45,
+    2320,
+    44
    ],
    "material": "concrete"
   },
@@ -2485,14 +2969,70 @@
   {
    "id": "blue_baffle-1",
    "center": [
-    2720.0,
+    2700.0,
     -590.0,
     202.0
    ],
    "size": [
-    180,
+    220,
     60,
     404
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_edge-1",
+   "center": [
+    2830.0,
+    -940.0,
+    828.0
+   ],
+   "size": [
+    380,
+    440,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_lift-1",
+   "center": [
+    4200.0,
+    -637.5,
+    828.0
+   ],
+   "size": [
+    230,
+    1045,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_vault_tanks-1",
+   "center": [
+    4940.0,
+    -1217.0,
+    199.0
+   ],
+   "size": [
+    1100,
+    86,
+    326
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_deploy_tanks-1",
+   "center": [
+    5485.0,
+    -1042.0,
+    1084.0
+   ],
+   "size": [
+    70,
+    716,
+    272
    ],
    "material": "concrete"
   },
@@ -2667,14 +3207,70 @@
   {
    "id": "blue_baffle1",
    "center": [
-    2720.0,
+    2700.0,
     590.0,
     202.0
    ],
    "size": [
-    180,
+    220,
     60,
     404
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_edge1",
+   "center": [
+    2830.0,
+    940.0,
+    828.0
+   ],
+   "size": [
+    380,
+    440,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_gallery_lift1",
+   "center": [
+    4200.0,
+    637.5,
+    828.0
+   ],
+   "size": [
+    230,
+    1045,
+    44
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_vault_tanks1",
+   "center": [
+    4940.0,
+    1217.0,
+    199.0
+   ],
+   "size": [
+    1100,
+    86,
+    326
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_deploy_tanks1",
+   "center": [
+    5485.0,
+    1042.0,
+    1084.0
+   ],
+   "size": [
+    70,
+    716,
+    272
    ],
    "material": "concrete"
   },
@@ -2703,6 +3299,258 @@
     110,
     738,
     416
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_undercroft_top",
+   "center": [
+    -2355,
+    0,
+    360
+   ],
+   "size": [
+    470,
+    1200,
+    88
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_pool_landing-1",
+   "center": [
+    -2445,
+    -880,
+    113
+   ],
+   "size": [
+    290,
+    560,
+    226
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_drain_top-1",
+   "center": [
+    -2760,
+    -1386,
+    360
+   ],
+   "size": [
+    1280,
+    452,
+    88
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_pool_landing1",
+   "center": [
+    -2445,
+    880,
+    113
+   ],
+   "size": [
+    290,
+    560,
+    226
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_drain_top1",
+   "center": [
+    -2760,
+    1386,
+    360
+   ],
+   "size": [
+    1280,
+    452,
+    88
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_undercroft_top",
+   "center": [
+    2355,
+    0,
+    360
+   ],
+   "size": [
+    470,
+    1200,
+    88
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_pool_landing-1",
+   "center": [
+    2445,
+    -880,
+    113
+   ],
+   "size": [
+    290,
+    560,
+    226
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_drain_top-1",
+   "center": [
+    2760,
+    -1386,
+    360
+   ],
+   "size": [
+    1280,
+    452,
+    88
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_pool_landing1",
+   "center": [
+    2445,
+    880,
+    113
+   ],
+   "size": [
+    290,
+    560,
+    226
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_drain_top1",
+   "center": [
+    2760,
+    1386,
+    360
+   ],
+   "size": [
+    1280,
+    452,
+    88
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_ramp_edge-11",
+   "center": [
+    -2046,
+    -606,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_ramp_edge-12",
+   "center": [
+    -2046,
+    -1154,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_ramp_edge11",
+   "center": [
+    -2046,
+    606,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "red_ramp_edge12",
+   "center": [
+    -2046,
+    1154,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_ramp_edge-11",
+   "center": [
+    2046,
+    -606,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_ramp_edge-12",
+   "center": [
+    2046,
+    -1154,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_ramp_edge11",
+   "center": [
+    2046,
+    606,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
+   ],
+   "material": "concrete"
+  },
+  {
+   "id": "blue_ramp_edge12",
+   "center": [
+    2046,
+    1154,
+    376
+   ],
+   "size": [
+    148,
+    12,
+    48
    ],
    "material": "concrete"
   }
@@ -2905,7 +3753,22 @@
      0
     ],
     [
-     -2200,
+     -2950,
+     -880,
+     0
+    ],
+    [
+     -2590,
+     -880,
+     226
+    ],
+    [
+     -2300,
+     -880,
+     226
+    ],
+    [
+     -1950,
      -880,
      0
     ],
@@ -2935,7 +3798,22 @@
      0
     ],
     [
-     2200,
+     1950,
+     -880,
+     0
+    ],
+    [
+     2300,
+     -880,
+     226
+    ],
+    [
+     2590,
+     -880,
+     226
+    ],
+    [
+     2950,
      -880,
      0
     ],
@@ -3177,7 +4055,22 @@
      0
     ],
     [
-     -2200,
+     -2950,
+     880,
+     0
+    ],
+    [
+     -2590,
+     880,
+     226
+    ],
+    [
+     -2300,
+     880,
+     226
+    ],
+    [
+     -1950,
      880,
      0
     ],
@@ -3207,7 +4100,22 @@
      0
     ],
     [
-     2200,
+     1950,
+     880,
+     0
+    ],
+    [
+     2300,
+     880,
+     226
+    ],
+    [
+     2590,
+     880,
+     226
+    ],
+    [
+     2950,
      880,
      0
     ],
@@ -3565,6 +4473,40 @@
      0
     ]
    ]
+  }
+ ],
+ "elevators": [
+  {
+   "id": "red_lift",
+   "center": [
+    -4200,
+    0,
+    16
+   ],
+   "size": [
+    220,
+    220,
+    32
+   ],
+   "bottomZ": 0,
+   "topZ": 850,
+   "period": 11
+  },
+  {
+   "id": "blue_lift",
+   "center": [
+    4200,
+    0,
+    16
+   ],
+   "size": [
+    220,
+    220,
+    32
+   ],
+   "bottomZ": 0,
+   "topZ": 850,
+   "period": 11
   }
  ]
 }

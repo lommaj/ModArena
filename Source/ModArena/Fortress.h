@@ -57,6 +57,8 @@ struct FFortressStage
     FName Name=NAME_None;
     int32 AttackerTeam=-1; // -1=inherit map/default, 0=red, 1=blue
     float SetupSeconds=30.f;
+    float CaptureSeconds=0.f;         // 0 = quicker with every attacker on the point
+    float AttackerRespawn=0.f,DefenderRespawn=0.f;   // seconds, 0 = the usual wait
     bool bHasFlagPos=false;
     FVector FlagPos=FVector::ZeroVector;
     bool bHasCapturePos=false;

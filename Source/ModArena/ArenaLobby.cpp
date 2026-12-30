@@ -21,7 +21,8 @@ static FString RuleDigest(const FString& Profile)
 
 constexpr int Scores[]={0,1,3,5,10,20,30};
 constexpr int Minutes[]={1,5,10,15,20,0};
-constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital"),
+// Same positions as the map names in ArenaLobbyUI.cpp; 3 is the retired Sunlock.
+constexpr const TCHAR* Arenas[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("2Fort"),TEXT("2Fort"),TEXT("Orbital"),
     TEXT("LongestYard"),TEXT("CampingGrounds"),TEXT("SpaceCTF"),TEXT("Deck16"),TEXT("FacingWorlds"),TEXT("Morpheus"),
     TEXT("2Fort"),TEXT("Well"),TEXT("Badlands"),TEXT("Dustbowl")};
 constexpr const TCHAR* Modes[]={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),TEXT("INSTAFREEZE"),TEXT("SALTRUN")};

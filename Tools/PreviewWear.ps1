@@ -21,7 +21,7 @@ $passes=[ordered]@{
     salt='SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry'
 }
 if($SaltOnly){$passes.Remove('arena')}
-if($RelayOnly){$passes=[ordered]@{relay='RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Practice=0'}}
+if($RelayOnly){$passes=[ordered]@{relay='RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Practice=0'}}
 if($EncodeOnly){
     $dir=Get-ChildItem -LiteralPath $film -Directory | Where-Object {
         $_.Name -match '^[0-9]+$' -and
@@ -83,7 +83,7 @@ $filters=@('pad=1280:792:0:72:color=0x09131E',
     'drawbox=x=29:y=21:w=6:h=30:color=0x74EFDD:t=fill',
     "drawtext=$($font):text='ROOK':fontsize=30:fontcolor=white:x=51:y=(72-th)/2")
 for($i=0;$i -lt $labels.Count;$i++){
-    $map=if($RelayOnly){'RELAY    /    SUNLOCK'}elseif($i -lt $base.Count){'PUMP HOUSE'}else{'SALTWORKS'}
+    $map=if($RelayOnly){'RELAY    /    2FORT'}elseif($i -lt $base.Count){'PUMP HOUSE'}else{'SALTWORKS'}
     $key=if($RelayOnly -or $i -lt $base.Count){$i+1}else{@(1,2,3,5,6,7,8,9,0)[$i-$base.Count]}
     $name=('{0}    /    KEY {1}    {2}' -f $map,$key,$labels[$i])
     $filters+="drawtext=$($font):text='$name':fontsize=28:fontcolor=0xBCE0EB:x=w-tw-30:y=(72-th)/2:enable='between(n,$($i*$hold),$(($i+1)*$hold-1))'"

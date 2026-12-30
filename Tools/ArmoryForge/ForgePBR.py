@@ -1074,7 +1074,7 @@ def say(msg):
 def main():
     global LOG_FILE
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    out_dir = Path(args[0]) if args else Path(r'D:\MA\ArmoryPBR')
+    out_dir = Path(args[0]) if args else Path(r'C:\MA-Work\ArmoryPBR')
     skip_renders = len(args) > 1 and args[1] == 'skip_renders'
     out_dir.mkdir(parents=True, exist_ok=True)
     LOG_FILE = out_dir / 'ForgePBR.log'

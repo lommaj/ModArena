@@ -7,9 +7,9 @@ $ErrorActionPreference='Stop'
 $work=(Resolve-Path -LiteralPath $Snapshot).Path
 $job=(Resolve-Path -LiteralPath $PackageRoot).Path
 $src="$job\Project"
-if($work -notmatch '^D:\\MA\\\d{6}-\d{6}$' -or !(Test-Path "$work\inputs.txt") -or
+if($work -notmatch '^(D:\\MA|C:\\MA-Work)\\\d{6}-\d{6}$' -or !(Test-Path "$work\inputs.txt") -or
     !(Test-Path "$work\Source\ModArenaServer.Target.cs") -or !(Test-Path "$job\archive-sha256.txt") -or
-    !(Test-Path "$src\Binaries\Win64\UnrealEditor-ModArena.dll")){throw 'Expected a D: server job and a packaged game snapshot'}
+    !(Test-Path "$src\Binaries\Win64\UnrealEditor-ModArena.dll")){throw 'Expected a server job and a packaged game snapshot'}
 $inputs=@('ModArena.uproject','Config','Content','Source','Mods')
 $files=@($inputs | ForEach-Object {Get-ChildItem -LiteralPath "$src\$_" -File -Recurse})
 $original=Get-Content -LiteralPath "$job\arena-snapshot.txt"

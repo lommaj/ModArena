@@ -12,6 +12,8 @@ switches=${SWITCHES:-0}
 port=${PORT:-7777}
 enable_stats=${ENABLE_STATS:-1}
 game=ArenaMode
+# Sunlock and Cableworks are retired. An old setting that still names one runs 2Fort.
+[[ $map != Sunlock && $map != Cableworks ]] || { map=2Fort; ARENA=2Fort; }
 case $mode in
     SALTRUN)
         game=SaltRunMode
@@ -32,8 +34,8 @@ case $mode in
             [[ $map == Dustbowl ]] || fail "RELAY_AD requires Dustbowl"
         else
             mode=CTF
-            map=${ARENA:-Sunlock}
-            [[ $map == Sunlock || $map == Cableworks || $map == 2Fort || $map == Well || $map == Badlands || $map == Dustbowl ]] || fail "RELAY requires a fortress"
+            map=${ARENA:-2Fort}
+            [[ $map == 2Fort || $map == Well || $map == Badlands || $map == Dustbowl ]] || fail "RELAY requires a fortress"
         fi ;;
     CIRCUIT|CIRCUIT_CTF|CIRCUIT_DOM)
         [[ ${MODARENA_CONVERSIONS:-} == SALTRUN,RELAY,SURGE,CIRCUIT ]] || fail "this image does not support CIRCUIT"
@@ -42,7 +44,7 @@ case $mode in
         if [[ $mode == CIRCUIT_CTF ]]; then
             mode=CTF
             map=${ARENA:-FacingWorlds}
-            [[ $map == Sunlock || $map == Cableworks || $map == SpaceCTF || $map == FacingWorlds ]] || fail "unsupported CIRCUIT_CTF arena"
+            [[ $map == 2Fort || $map == SpaceCTF || $map == FacingWorlds ]] || fail "unsupported CIRCUIT_CTF arena"
         elif [[ $mode == CIRCUIT_DOM ]]; then
             mode=DOM
             map=${ARENA:-Deck16}
@@ -58,13 +60,13 @@ case $mode in
         profile=${PROFILE:-Surge}
         [[ $map == Conduit && $profile == Surge ]] || fail "SURGE requires Conduit and the Surge profile" ;;
     INSTAFREEZECTF)
-        map=${ARENA:-Sunlock}
-        [[ $map == Sunlock || $map == Cableworks || $map == SpaceCTF || $map == FacingWorlds ]] || fail "INSTAFREEZECTF requires a CTF arena" ;;
+        map=${ARENA:-2Fort}
+        [[ $map == 2Fort || $map == SpaceCTF || $map == FacingWorlds ]] || fail "INSTAFREEZECTF requires a CTF arena" ;;
     DM|TDM|CTF|INSTAGIB|FREEZE|INSTAFREEZE|DUEL|CLANARENA|DOM)
         case $map in
             PumpHouse|Foundry|Spillway|Orbital|LongestYard|CampingGrounds|Deck16|Morpheus)
-                [[ $mode != CTF ]] || fail "CTF requires Sunlock, Cableworks, SpaceCTF, or FacingWorlds" ;;
-            Cableworks|Sunlock|SpaceCTF|FacingWorlds|2Fort|Well|Badlands)
+                [[ $mode != CTF ]] || fail "CTF requires 2Fort, SpaceCTF, or FacingWorlds" ;;
+            SpaceCTF|FacingWorlds|2Fort|Well|Badlands)
                 [[ $mode == CTF ]] || fail "fortresses require CTF" ;;
             *) fail "unsupported ARENA" ;;
         esac ;;

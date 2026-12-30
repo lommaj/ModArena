@@ -17,7 +17,7 @@ import re
 import unreal as u
 
 
-ROOT = Path('D:/MA/Grip104Stage')
+ROOT = Path('C:/MA-Work/Grip104Stage')
 GRIP = '/Game/Rigs/Grip/'
 DEST = GRIP + 'Roster158'
 NAMES = ('Q3_Ranger', 'Q3_Visor', 'UT_Commando', 'UT_Xan',

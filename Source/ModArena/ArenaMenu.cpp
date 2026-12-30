@@ -13,7 +13,7 @@
 #include "HAL/IConsoleManager.h"
 
 namespace {
-const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks"),TEXT("Orbital"),
+const TCHAR* Maps[]={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("2Fort"),TEXT("2Fort"),TEXT("Orbital"),
     TEXT("LongestYard"),TEXT("CampingGrounds"),TEXT("SpaceCTF"),TEXT("Deck16"),TEXT("FacingWorlds"),TEXT("Morpheus")};
 const TCHAR* Profiles[]={TEXT("Foundry"),TEXT("Orbit"),TEXT("Surge")};
 const TCHAR* ArenaMenuSettings=TEXT("ModArena.View");
@@ -56,7 +56,7 @@ void AArenaRunner::ToggleMenu()
     JumpQueue=0;
     MenuRow=0;
     if(auto* State=GetWorld()->GetGameState<AArenaState>()){
-        ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="Sunlock"?3:State->Layout=="Cableworks"?4:State->Layout=="Orbital"?5:2;
+        ChoiceMap=State->Layout=="PumpHouse"?0:State->Layout=="Spillway"?1:State->Layout=="2Fort"?3:State->Layout=="Orbital"?5:2;
         ChoiceBits=State->Rules.Switches;
         ChoiceMode=0;
         while(ChoiceMode<6 && MenuPlaylist()!=State->Playlist) ++ChoiceMode;

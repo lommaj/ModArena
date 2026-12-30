@@ -50,7 +50,7 @@ struct FTake
         Pack=ArenaCatalog::Profile(&S);
         Salt=Pack==TEXT("salt");
         Relay=Pack==TEXT("relay");
-        const bool CorrectStage=Relay ? S.Layout=="Sunlock" && S.Playlist=="CTF" &&
+        const bool CorrectStage=Relay ? S.Layout=="2Fort" && S.Playlist=="CTF" &&
             FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots")) :
             (Salt?S.Layout=="Saltworks":(Pack=="arena" || Pack=="circuit") && S.Layout=="PumpHouse");
         if(!S.bFromLobby || !S.Alloy || S.GetNetMode()!=NM_Standalone || !FApp::CanEverRender() ||
@@ -61,7 +61,7 @@ struct FTake
         if(!Rig || !Cam) return false;
         Subject=Rig;
         Camera=Cam;
-        // Sunlock's central Sunwalk deck is 360 cm above the apron.
+        // The middle of the 2Fort bridge is 360 cm above the apron.
         Rig->Origin=Relay?FVector(0,0,362):(Salt?Saltworks::Site(0)+FVector(0,0,2):FVector(-1060,0,0));
         Rig->Model=0;
         Rig->Rebuild();

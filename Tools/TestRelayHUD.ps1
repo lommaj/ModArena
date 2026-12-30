@@ -3,7 +3,7 @@
 param(
     [ValidateSet('1024x768','1440x810','1920x1080','2560x1080','3840x2160')]
     [ValidateNotNullOrEmpty()][string[]]$Sizes=@('1024x768','1920x1080','2560x1080','3840x2160'),
-    [ValidateSet('Sunlock','Cableworks')][string]$Arena='Sunlock',
+    [ValidateSet('2Fort','Well')][string]$Arena='2Fort',
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [ValidatePattern('^[0-9]{8}-[0-9]{6}-[0-9]+$')][string]$ReviewRun
 )

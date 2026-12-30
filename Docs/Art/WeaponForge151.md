@@ -1,6 +1,6 @@
 # ModArena 1.5.1 High-Craft Meshy 7.5 Ultra-4K + Blender 5.3.1 PBR Weapon Pipeline
 
-All **35 non-Modern-Strike weapons** in ModArena 1.5.1 (`RAIL-1`, `FORGE-2`, `FORGE-3`, `FORGE-4`, plus 10 expansion weapons) are **100% project-owned, freely redistributable Meshy 7.5 + Blender 5.3.1 multi-material PBR assets**. No Unreal Engine Fab, marketplace, or third-party restricted meshes are used.
+All **35 non-Modern-Strike weapons** in ModArena 1.5.1 (`RAIL-1`, `FORGE-2`, `FORGE-3`, `FORGE-4`, plus 10 expansion weapons) are **Meshy 7.5 + Blender 5.3.1 multi-material PBR assets**, credited to Meshy in the [README](../../README.md#license). No Unreal Engine Fab, marketplace, or third-party restricted meshes are used.
 
 All **9 Modern Strike firearms** (`Wave`, `SaltPrism`, `Chime`, `Skip`, `Reach`, `Fold`, `Spark`, `Veil`, `Knot`) and `Content/Pickups/Armory/Reloads/` split magazine pairs remain untouched with full `T_<Name>_{BaseColor,Metallic,Roughness,Normal}` PBR textures.
 

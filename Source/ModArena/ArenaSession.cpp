@@ -12,6 +12,7 @@
 #include "ArenaOpponent.h"
 #include "ArenaTeamBots.h"
 #include "Fortress.h"
+#include "Maps/BlockPlan.h"
 #include "Conversion/RelayMode.h"
 #include "ArenaInstance.h"
 #include "GoreLab.h"
@@ -260,7 +261,7 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
         Match->Layout=="SpaceCTF"?FVector(1950,340,172):
         Match->Layout=="Deck16"?FVector(1280,960,92):
         Match->Layout=="FacingWorlds"?FacingWorlds::Start(1.,0)+FVector(0,0,92):
-        Match->Layout=="Morpheus"?FVector(1460,340,212):FVector(1060,0,92);
+        Match->Layout=="Morpheus"?FVector(520,900,212):FVector(1060,0,92);
     int32 StartIndex=StartSlot/2;
     if(ArenaTeams::Hosted(*this)){
         // Team preferences and reconnects can put consecutive slots on the
@@ -317,7 +318,15 @@ void AArenaMode::ResetRunner(AArenaRunner* P)
     if(LagComp) LagComp->Clear(P);
     P->SetOutCollision(false);
     ResetModeEffects(P,true);
-    const FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
+    FRotator Facing(-4,(Alternate?Home.X>0:Side!=0)?180.:0.,0);
+    if(Fortress && P->Scorecard() && FMath::IsWithinInclusive(P->Scorecard()->Team,0,1) && BlockPlan::Find(Match->Layout)){
+        // Planned maps: look at the point in play, or along the way out of this start, never at a wall.
+        const int32 Attack=Fortress->AttackerTeam==1?1:0;
+        const auto* Point=Match->AttackDefendGame()?Match->ControlPoints.FindByPredicate([Attack](const auto& CP){ return CP.OwnerTeam!=Attack; }):nullptr;
+        if(Point) Facing.Yaw=(FVector(Point->Position)-Home).Rotation().Yaw;
+        else for(const auto& Way:Fortress->Exits[P->Scorecard()->Team])
+            if(Way.Num()>1 && FVector::Dist2D(Way[0],Home)<100.){ Facing.Yaw=(Way[1]-Way[0]).Rotation().Yaw; break; }
+    }
     if(auto* PC=Cast<APlayerController>(P->GetController())){
         PC->SetControlRotation(Facing);
         PC->ClientSetRotation(Facing,true);
@@ -497,6 +506,14 @@ void AArenaMode::HurtPlayer(AArenaRunner* P,int32 Damage,AArenaRunner* Attacker,
     Record(TEXT("score.deaths"),P,P->Scorecard()->Deaths);
     P->GetCharacterMovement()->DisableMovement();
     P->Respawn=1.2f;
+    if(Match->AttackDefendGame() && Fortress && !Fortress->Stages.IsEmpty()){     // a stage can set its own wait for each side
+        const int32 Attack=Fortress->AttackerTeam==1?1:0;
+        const int32 Now=Match->ControlPoints.IndexOfByPredicate([Attack](const auto& CP){ return CP.OwnerTeam!=Attack; });
+        if(const auto* Rule=Fortress->Stages.FindByPredicate([Now](const FFortressStage& S){ return S.Index==Now; })){
+            const float Wait=P->Scorecard()->Team==Attack?Rule->AttackerRespawn:Rule->DefenderRespawn;
+            if(Wait>0.f) P->Respawn=Wait;
+        }
+    }
     if(Match->bFromLobby){
         P->SetOutCollision(true);
         P->FallExpires=Match->GetServerWorldTimeSeconds()+6.;

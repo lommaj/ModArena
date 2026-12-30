@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [string]$OutputRoot='D:\MA\ArenaPackages',
+    [string]$OutputRoot='C:\MA-Work\ArenaPackages',
     [string]$Resume,
     [string]$Refresh,
     [ValidateRange(1,24)][int]$Parallel=6,
@@ -20,6 +20,7 @@ $live=Split-Path $PSScriptRoot -Parent
 $uat=Join-Path $EngineRoot 'Engine\Build\BatchFiles\RunUAT.bat'
 if(!(Test-Path -LiteralPath $uat)){throw "RunUAT not found at $uat"}
 $inputs=@('ModArena.uproject','Config','Source','Content','Mods')
+if(!$Resume){& "$PSScriptRoot\LargeArt.ps1" -ContentRoot "$live\Content"}
 if($Resume -or $Refresh){
     if($Resume -and $Refresh){throw 'Choose either -Resume or -Refresh.'}
     $job=(Resolve-Path -LiteralPath ($Resume ? $Resume : $Refresh)).Path
@@ -149,8 +150,8 @@ $entries=[ordered]@{
     'Play Private'='ArenaMode?Arena=PumpHouse?Profile=Foundry?Front=Setup'
     'Play Spillway'='ArenaMode?Arena=Spillway?Profile=Orbit'
     'Play Surge'='SurgeMode?Profile=Surge'
-    'Play Sunlock'='RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry'
-    'Play Cableworks'='RelayMode?Arena=Cableworks?Mode=CTF?Profile=Foundry'
+    'Play 2Fort'='RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry'
+    'Play Well'='RelayMode?Arena=Well?Mode=CTF?Profile=Foundry'
     'Play Salt Run'='SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry'
     'Open Lab'='GoreLab'
 }

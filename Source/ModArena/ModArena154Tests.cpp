@@ -113,48 +113,90 @@ bool FCisternTraversal::RunTest(const FString&)
             TestTrue(TEXT("Masonry still blocks"),Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(SaltBallistics::MatBrick));
     };
     auto P=[](double X,double Y,double Z){return FVector((512-Y)*13.5,(X-512)*13.5,Z);};
-    Fire(P(461,380,100),P(461,420,100),35,false,0);
-    Fire(P(442,380,100),P(442,420,100),0,true,0);
-    Fire(P(442,380,100),P(442,420,100),35,false,9);
-    Fire(P(431,380,100),P(451,420,100),35,false,9*FMath::Sqrt(1.25));
-    Fire(P(426,380,100),P(426,420,100),225,true,0);
-    Fire(P(744,544,365),P(744,491,365),35,false,6.3);
-    Fire(P(744,544,365),P(744,484,365),35,true,6.3);
-    Fire(P(687,207,563),P(736,207,563),35,false,12.6);
-    Fire(P(687,207,563),P(736,207,563),10,true,6.3);
+    // Mid doors: open centre, one leaf square on and at a slant, then the jamb.
+    Fire(P(468,350,-28),P(468,400,-28),35,false,0);
+    Fire(P(455,355,-28),P(455,395,-28),0,true,0);
+    Fire(P(455,355,-28),P(455,395,-28),35,false,9);
+    Fire(P(452,355,-28),P(457,395,-28),35,false,9);
+    Fire(P(440,352,-28),P(440,410,-28),225,true,0);
+    // The Long Doors crate stands against the east wall of the passage.
+    Fire(P(705,588,365),P(733.5,588,365),35,false,6.3);
+    Fire(P(705,588,365),P(742,588,365),35,true,6.3);
+    Fire(P(668,400,275),P(668,430.6,275),35,false,12.6);
+    Fire(P(668,400,275),P(668,430.6,275),10,true,6.3);
     // The open space under a cart and above a scooter must stay clear.
     Fire(P(894,434,301),P(914,434,301),0,true,0);
     Fire(P(894,434,301),P(914,434,301),35,false,6.3);
     Fire(P(894,434,254),P(914,434,254),0,false,0);
-    Fire(P(861,78,581),P(861,60,581),35,false,6.3);
-    Fire(P(706,155,648),P(706,137,648),0,false,0);
+    Fire(P(861,67,680),P(861,49,680),35,false,6.3);
+    Fire(P(746,125,663),P(746,107,663),0,false,0);
     FHitResult Body;
-    World->LineTraceSingleByChannel(Body,P(706,155,542),P(706,137,542),ECC_Visibility);
+    World->LineTraceSingleByChannel(Body,P(746,125,557),P(746,107,557),ECC_Visibility);
     TestTrue(TEXT("Scooter engine casing is metal"),Body.GetComponent() &&
         Body.GetComponent()->ComponentHasTag(SaltBallistics::MatMetal));
     FHitResult Front;
-    World->LineTraceSingleByChannel(Front,P(744,550,365),P(744,486,365),ECC_Visibility);
+    World->LineTraceSingleByChannel(Front,P(721,612,365),P(721,569,365),ECC_Visibility);
     TestTrue(TEXT("Slatted cover face"),Front.GetComponent() && Front.GetComponent()->ComponentHasTag(TEXT("FortKeyCrate")) &&
-        Front.ImpactPoint.Equals(P(744,519,365),.5));
-    if(auto* Crate=Front.GetComponent()){
-        // Calibration using the supplied 1280x721 single-crate view. The
-        // original lens is unknown, so use the game's 83 degree review lens.
-        const FVector Eye=P(731.6,548.8,375);
-        const FRotator Aim=(P(762.1,509.2,375)-Eye).Rotation();
-        const auto Bounds=Crate->Bounds.GetBox();
-        const double Lens=640./FMath::Tan(FMath::DegreesToRadians(41.5));
-        auto Project=[&](double Y,double Z){
-            const FVector Local=Aim.UnrotateVector(FVector(Bounds.Min.X,Y,Z)-Eye);
-            return FVector2D(640.+Lens*Local.Y/Local.X,360.5-Lens*Local.Z/Local.X);
-        };
-        TestTrue(TEXT("Near stile top"),Project(Bounds.Min.Y,Bounds.Max.Z).Equals({182,195},14));
-        TestTrue(TEXT("Near stile foot"),Project(Bounds.Min.Y,Bounds.Min.Z).Equals({185,704},14));
-        TestTrue(TEXT("Far stile top"),Project(Bounds.Max.Y,Bounds.Max.Z).Equals({626,247},14));
-        TestTrue(TEXT("Far stile foot"),Project(Bounds.Max.Y,Bounds.Min.Z).Equals({626,594},14));
+        Front.ImpactPoint.Equals(P(721,601,365),.5));
+    TestFalse(TEXT("Inside Long Doors sightline"),World->LineTraceTestByChannel(P(700,650,375),P(700,575,375),ECC_Visibility));
+    TestTrue(TEXT("Upper and lower crossings both walkable"),CheckStanding(P(650,240,510)) && CheckStanding(P(650,240,-178)));
+    // CS:GO floor levels. T spawn overlooks the map; top mid, the catwalk and
+    // the yard outside Long are level with Long itself.
+    for(const FVector& Spot:{P(390,930,608),P(180,700,220),P(475,650,215),P(522,520,215),P(690,700,215),
+            P(880,420,215),P(885,682,-353),P(945,640,387),P(230,480,313),P(400,411,-129),P(595,250,-178),P(880,60,594)})
+        TestTrue(TEXT("Floor level at ")+Spot.ToString(),CheckStanding(Spot));
+    // Solid ground separates the passage from the nook beside the pit, so the
+    // doors are the only way onto Long from the T side.
+    for(double V:{570.,610.,650.,685.})
+        TestTrue(TEXT("No way round Long Doors"),World->LineTraceTestByChannel(P(732,V,330),P(782,V,330),ECC_Visibility));
+    // No line of sight past a hinge or over a door leaf.
+    const FVector Slits[][2]={
+        {P(690,676.3,365),P(682,680.5,365)},{P(725,676.3,365),P(733,680.5,365)},
+        {P(690,552.7,365),P(682,548.5,365)},{P(725,552.7,365),P(733,548.5,365)},
+        {P(455,355,180),P(455,395,180)},{P(695,655,573),P(695,690,573)},
+        {P(695,575,573),P(695,540,573)},{P(245,222,578),P(285,222,578)}};
+    for(const auto& Slit:Slits)
+        TestTrue(TEXT("Door sealed at ")+Slit[0].ToString(),World->LineTraceTestByChannel(Slit[0],Slit[1],ECC_Visibility));
+    // Ramps and the crates standing on them are solid down to the ground, so
+    // neither a shot nor a grenade gets underneath.
+    auto Stops=[&](FVector From,FVector To,FVector At,const TCHAR* Kind){
+        for(double Radius:{0.,5.}){
+            FHitResult Hit;
+            const bool bHit=World->SweepSingleByChannel(Hit,From,To,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(Radius));
+            TestTrue(TEXT("Closed underneath at ")+At.ToString(),bHit && Hit.ImpactPoint.Equals(At,1.));
+            if(Kind) TestTrue(TEXT("Crate reaches the slope at ")+At.ToString(),Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(Kind));
+        }
+    };
+    Stops(P(322,160,280),P(290,160,280),P(312,160,280),nullptr);
+    Stops(P(322,170,240),P(290,170,240),P(312,170,240),nullptr);
+    Stops(P(660,345,320),P(640,345,320),P(651,345,320),nullptr);
+    Stops(P(716,186,0),P(716,210,0),P(716,192,0),TEXT("FortCrate"));
+    Stops(P(315,250,206),P(315,270,206),P(315,256,206),TEXT("FortCrate"));
+    Stops(P(716,198,260),P(716,198,-60),P(716,198,170),TEXT("FortCrate"));
+    Stops(P(315,260,440),P(315,260,150),P(315,260,350),TEXT("FortCrate"));
+    // Every filled ramp has an underside, so nothing can fall out of the map
+    // there, and its walking surface is still the plain slope.
+    struct FRamp{FVector A,B; double Width;};
+    const FRamp Ramps[]={
+        {{440,941.5,608},{570,941.5,215},123},{{186,618,313},{186,636,220},58},
+        {{112.5,335,313},{112.5,319,220},31},{{123.5,176,307},{123.5,193,220},33},
+        {{290,190,220},{290,130,440},44},{{308,207.5,220},{408,207.5,-178},115},
+        {{820.5,112,510},{820.5,98,594},51},{{672,233,-178},{788,233,215},86},
+        {{635,326,510},{635,372,215},32}};
+    for(const auto& Ramp:Ramps){
+        const FVector D=Ramp.B-Ramp.A;
+        const FVector Side=FVector(-D.Y,D.X,0).GetSafeNormal()*Ramp.Width*.4;
+        for(double T:{.3,.45,.6,.75})
+            for(double S:{-1.,0.,1.}){
+                const FVector Q=Ramp.A+D*T+Side*S;
+                Stops(P(Q.X,Q.Y,-600),P(Q.X,Q.Y,Q.Z-60),P(Q.X,Q.Y,-430),nullptr);
+                FHitResult Hit;
+                const bool bHit=World->LineTraceSingleByChannel(Hit,P(Q.X,Q.Y,Q.Z+60),P(Q.X,Q.Y,Q.Z-60),ECC_Pawn);
+                TestTrue(TEXT("Ramp surface at ")+Q.ToString(),bHit && FMath::Abs(Hit.ImpactPoint.Z-Q.Z)<1.);
+            }
     }
-    TestFalse(TEXT("Narrow light gap"),World->LineTraceTestByChannel(P(719,491,360),P(784,491,360),ECC_Visibility));
-    TestFalse(TEXT("Inside Long Doors sightline"),World->LineTraceTestByChannel(P(718,538,375),P(826,526,375),ECC_Visibility));
-    TestTrue(TEXT("Upper and lower crossings both walkable"),CheckStanding(P(641,260,495)) && CheckStanding(P(641,260,-50)));
+    // The low edges sit a few centimetres off the ground beside them.
+    Stops(P(686,186,-185),P(686,200,-185),P(686,190,-185),nullptr);
     return !HasAnyErrors();
 }
 

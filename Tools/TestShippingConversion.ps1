@@ -11,7 +11,7 @@ param(
     [Parameter(ParameterSetName='Release')][string]$Python='python',
     [Parameter(ParameterSetName='Snapshot')][ValidatePattern('^(?-i:qa-[a-z0-9][a-z0-9-]{0,40})\z')][string]$ImageTag='qa-shipping',
     [ValidateSet('SALTRUN','RELAY','SURGE')][string]$Mode='SALTRUN',
-    [ValidateSet('Saltworks','Sunlock','Cableworks','Conduit')][string]$Arena,
+    [ValidateSet('Saltworks','2Fort','Well','Conduit')][string]$Arena,
     [ValidateSet('Foundry','Surge')][string]$Profile,
     [ValidateRange(2,2)][int]$Goal=2,
     [ValidateSet(0,2)][int]$Switches,
@@ -24,7 +24,7 @@ $Mode=$Mode.ToUpperInvariant()
 if($RelaySupport -and $Mode -ne 'RELAY'){throw 'Support checks require RELAY'}
 $spec=switch($Mode){
     SALTRUN {@{maps=@('Saltworks');class='SaltRunMode';playlist='SALTRUN';profile='Foundry';bits=0;pack='salt';kits=@(1,2)}}
-    RELAY   {@{maps=@('Sunlock','Cableworks');class='RelayMode';playlist='CTF';profile='Foundry';bits=0;pack='relay';kits=@(0,1)}}
+    RELAY   {@{maps=@('2Fort','Well');class='RelayMode';playlist='CTF';profile='Foundry';bits=0;pack='relay';kits=@(0,1)}}
     SURGE   {@{maps=@('Conduit');class='SurgeMode';playlist='DM';profile='Surge';bits=2;pack='surge';kits=@(0,0)}}
 }
 if(!$Arena){$Arena=$spec.maps[0]}

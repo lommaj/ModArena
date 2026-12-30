@@ -77,7 +77,7 @@ struct FTake
         if((Role=="Classes" || Role=="Pyro" || Role=="Roster" || Role=="Prime" || Role=="Crew" || Role=="Pipe" || Role=="Ordnance") && !Isolated) return false;
         if(Role=="Crew" && !FParse::Value(FCommandLine::Get(),TEXT("CrewBatch="),CrewBatch)) return false;
         Warden=Role=="Warden";
-        if(!Mode.Fortress || Mode.Match->Layout!=(Role=="Ordnance"?TEXT("Well"):TEXT("Sunlock")) || !Mode.Match->bFromLobby ||
+        if(!Mode.Fortress || Mode.Match->Layout!=(Role=="Ordnance"?TEXT("Well"):TEXT("2Fort")) || !Mode.Match->bFromLobby ||
            Mode.Match->Playlist!="CTF" || Mode.Players.Num()!=1 || Mode.Players[0]!=&Hero ||
            !FParse::Param(FCommandLine::Get(),TEXT("NoTeamBots")) || !FApp::CanEverRender()) return false;
 
@@ -86,7 +86,7 @@ struct FTake
         Mode.ResetRunner(&Hero);
 
         // Use the same bot controller, runner, spawn and role selection as a
-        // Relay match. Stage one partner on the Sunwalk instead of a full squad.
+        // Relay match. Stage one partner on the bridge instead of a full squad.
         auto* World=Mode.GetWorld();
         auto* Bot=World->SpawnActor<AArenaTeamController>();
         if(!Bot || !Bot->Prepare(10002,Team,TEXT("Rook"))) return false;

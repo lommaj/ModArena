@@ -144,7 +144,7 @@ The room test requires free loopback UDP 7777. It starts three clients on isolat
 From the repository root in PowerShell 7.4 or later, select the matching Windows package and frozen Linux source directory. The same pairing check also runs in Windows PowerShell 5.1.
 
 ```powershell
-$package = 'C:\Users\John\ArenaPackages\Shipping\20261216-093257'
+$package = "$HOME\ArenaPackages\Shipping\20261216-093257"
 $server = 'D:\MA\Linux59\ShippingPair'
 .\Tools\TestPartyPair.ps1 -PackageRoot $package -ServerRoot $server -CheckArchive
 .\Tools\TestShippingPair.ps1

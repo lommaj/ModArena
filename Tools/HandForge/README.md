@@ -11,7 +11,7 @@ Use PowerShell 7.4+ with the local Blender 5.3 executable or execution alias. Th
 .\Tools\HandForge\Build.ps1 -AuditOnly
 ```
 
-Artifacts stay under `D:\MA\HandLab\Smooth`. Build regenerates both hands in that directory. AuditOnly reads those exports, recomputes both geometry hashes and writes only audit logs and visibility reports. Neither command starts Unreal or modifies project assets. The FBX scene metadata can change each run. Compare the JSON geometry digest, which covers coordinates, indices, material assignments, vertex weights and UVs.
+Artifacts stay under `C:\MA-Work\HandLab\Smooth`. Build regenerates both hands in that directory. AuditOnly reads those exports, recomputes both geometry hashes and writes only audit logs and visibility reports. Neither command starts Unreal or modifies project assets. The FBX scene metadata can change each run. Compare the JSON geometry digest, which covers coordinates, indices, material assignments, vertex weights and UVs.
 
 | Output for each R or L | Purpose |
 | --- | --- |
@@ -39,9 +39,9 @@ The manifest uses Unreal centimeters, +X forward, +Y right, +Z up. R has a wrist
 Run with PowerShell 7.4+ on Windows from the repository root. The first command operates entirely in memory. The second uses two editor commandlets in a fresh staging project. Review the receipt and reports before running the optional third command with the game closed.
 
 ```powershell
-$stage = 'D:\MA\Art158GripSurfaces'
+$stage = 'C:\MA-Work\Art158GripSurfaces'
 .\Tools\HandForge\StageGripSurfaces.ps1 -CheckTiles
-.\Tools\HandForge\StageGripSurfaces.ps1 -Stage $stage -EngineRoot 'C:\Users\John\Epic Games\UE_5.9'
+.\Tools\HandForge\StageGripSurfaces.ps1 -Stage $stage -EngineRoot "$HOME\Epic Games\UE_5.9"
 .\Tools\HandForge\StageGripSurfaces.ps1 -Stage $stage -Install
 ```
 

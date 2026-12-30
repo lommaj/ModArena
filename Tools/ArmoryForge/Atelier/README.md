@@ -1,6 +1,6 @@
 # ModArena weapon sources
 
-Run `./Tools/ArmoryForge/Atelier/Build.ps1` in PowerShell 7.4 or later with Blender 5.3 and the project's Unreal Editor installed. The command creates an isolated project and leaves the game unchanged. Specify a new workspace with `-Work D:\MA\WeaponReview` and adjust `-EngineRoot` or `-Blender` for other installations.
+Run `./Tools/ArmoryForge/Atelier/Build.ps1` in PowerShell 7.4 or later with Blender 5.3 and the project's Unreal Editor installed. The command creates an isolated project and leaves the game unchanged. Specify a new workspace with `-Work C:\MA-Work\WeaponReview` and adjust `-EngineRoot` or `-Blender` for other installations.
 
 The build writes the following files in the workspace.
 
@@ -9,7 +9,7 @@ The build writes the following files in the workspace.
 * `manifest.json` records assembly names, palettes, pivots, stroke, timing, sections and source triangle counts. `verified.json` is a second-process audit of the saved Unreal assets.
 * `Artboard.py` and `Studio.py` are optional Blender background renders using OptiX. They read the workspace from the `MA_ATELIER` environment variable.
 
-To install a reviewed build into the local project, use `./Tools/ArmoryForge/Atelier/Build.ps1 -Work D:\MA\WeaponReview -UseVerified -Install`. This updates the packages, provenance table and generated C++ profiles. The first overwritten packages are backed up in `Before`. Rebuild ModArenaEditor afterwards.
+To install a reviewed build into the local project, use `./Tools/ArmoryForge/Atelier/Build.ps1 -Work C:\MA-Work\WeaponReview -UseVerified -Install`. This updates the packages, provenance table and generated C++ profiles. The first overwritten packages are backed up in `Before`. Rebuild ModArenaEditor afterwards.
 
 ## Editing
 
@@ -32,7 +32,7 @@ The Unreal receiver uses the existing catalog path. Its action uses `Actions/SM_
 The flamethrower uses its actual muzzle anchor and a translucent flipbook. Its shader and atlas live under `/Game/Effects/Pyro`. To regenerate them, start with a fresh isolated armory build as above. From the project root run
 
 ```powershell
-$env:MA_ATELIER='D:\MA\WeaponReview'
+$env:MA_ATELIER='C:\MA-Work\WeaponReview'
 $tool=Join-Path $PWD 'Tools/ArmoryForge/Atelier'
 & blender-launcher.exe -b --factory-startup --python-exit-code 1 --python "$tool/Combustion.py"
 & "$HOME/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$env:MA_ATELIER/Ready/Armory.uproject" -run=pythonscript "-script=$tool/ImportFire.py" -nullrhi -NoLiveCoding -unattended -nop4 -nosound

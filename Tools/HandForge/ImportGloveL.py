@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import unreal as u
 
-src = Path(r'D:\MA\HandLab\Smooth')
+src = Path(r'C:\MA-Work\HandLab\Smooth')
 dest = '/Game/Rigs/Grip'
 lib = u.EditorAssetLibrary
 tools = u.AssetToolsHelpers.get_asset_tools()

@@ -5,7 +5,7 @@
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$MediaTools="$env:ProgramFiles\Virtual Desktop Streamer",
-    [string]$WorkRoot='D:\MA\Playtests158',
+    [string]$WorkRoot='C:\MA-Work\Playtests158',
     [switch]$RailsOnly,
     [string]$EncodeOnly
 )

@@ -6,7 +6,7 @@
 // -----------------------------------------------------------------------------
 // 1. LongestYard (Q3DM17 — The Longest Yard void space arena) [#363]
 //
-// Reference: D:\MA\ModReference\01_BaseArena_Quake3\maps\q3dm17_longest_yard\
+// Reference: C:\MA-Work\ModReference\01_BaseArena_Quake3\maps\q3dm17_longest_yard\
 //   - Clean brushed non-checkerboard metallic deck/trim surfaces (M_Alloy)
 //   - Warm crimson-amber ringed nebula directional rim lighting
 //   - Lower main deck w/ central beveled 3-pad kiosk + ornate golden teleporter arch

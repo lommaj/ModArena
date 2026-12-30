@@ -107,7 +107,8 @@ function Read-MatchResult([string]$text,[System.IO.FileInfo]$stream){
 $results=@()
 foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
     $maps=switch($mode){
-        {$_ -in 'CTF','RELAY'} {'Sunlock','Cableworks'}
+        'CTF' {'2Fort','SpaceCTF'}
+        'RELAY' {'2Fort','Well'}
         SURGE {'Conduit'}
         SALTRUN {'Saltworks'}
         default {'Foundry','PumpHouse','Spillway'}
@@ -120,6 +121,7 @@ foreach($mode in ($Modes.ToUpperInvariant()|Select-Object -Unique)){
     $team=$playlist -notin 'DM','INSTAGIB'
     $seconds=if($TeamEquipment){150}elseif($mode -eq 'RELAY'){610}elseif($mode -in 'FREEZE','INSTAFREEZE'){180}else{switch($playlist){ CTF {100}; SALTRUN {240}; default {35} }}
     foreach($map in $maps){
+        if($map -eq 'SpaceCTF'){$seconds=400}   # long island crossings
         $dir=Join-Path $folder "$mode-$map"
         if($ReviewRun){
             if(!($history|Where-Object {$_.mode -eq $mode -and $_.map -eq $map})){continue}

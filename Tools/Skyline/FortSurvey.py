@@ -5,10 +5,10 @@ outside the filmed routes are mirrored. Points describe standing surfaces.
 import json
 from pathlib import Path
 
-data=dict(version=1,id='2Fort',sourceId='q3f_2fort',mode='CTF',units='cm',
+data=dict(version=2,id='2Fort',sourceId='q3f_2fort',mode='CTF',units='cm',
           bounds=[5600,1660,1840],
           ground=dict(id='bed',center=[0,0,-45],size=[11200,3320,90],material='concrete'),
-          teams=[],decks=[],ramps=[],cover=[],pads=[],routes=[],links=[])
+          teams=[],decks=[],ramps=[],cover=[],pads=[],routes=[],links=[],elevators=[])
 def block(key,x1,x2,y1,y2,z1,z2,material='concrete',deck=False):
     low,high=zip(*[sorted(pair) for pair in [(x1,x2),(y1,y2),(z1,z2)]])
     data['decks' if deck else 'cover'].append(dict(id=key,center=[(a+b)/2 for a,b in zip(low,high)],
@@ -37,7 +37,13 @@ for s,team in [(-1,'red'),(1,'blue')]:
     def floor(key,x1,x2,y1,y2,z):wall(key,x1,x2,y1,y2,z-44,z,'concrete',True)
     floor('apron',1540,1840,-1612,1612,360)
     floor('entry',2120,3400,-1612,1612,448)
-    floor('gallery',2120,4360,-1160,1160,850)
+    # Upper floor in pieces around the lobby drop openings and the lift shaft.
+    def upper(key,x1,x2,y1,y2):wall('gallery_'+key,x1,x2,y1,y2,806,850)
+    upper('front',2120,2640,-1160,1160)
+    upper('span',2640,3020,-380,380)
+    upper('middle',3020,4085,-1160,1160)
+    upper('back',4315,4360,-1160,1160)
+    data['elevators'].append(dict(id=team+'_lift',center=[s*4200,0,16],size=[220,220,32],bottomZ=0,topZ=850,period=11))
     floor('barracks',4360,5600,-1612,1612,850)
     floor('roof',2930,5600,-1612,1612,1310)
     floor('visor',2120,2930,-678,678,1310)
@@ -70,7 +76,13 @@ for s,team in [(-1,'red'),(1,'blue')]:
         part('divider',3400,4340,1110,1160,0,806,'rust')
         part('loading',3400,4360,1160,1612,0,448)
         part('guard',3400,4360,516,540,0,806)
-        part('baffle',2630,2810,560,620,0,404)
+        # Meets the undercroft: no slit beside the culvert mouth.
+        part('baffle',2590,2810,560,620,0,404)
+        part('gallery_edge',2640,3020,720,1160,806,850)
+        part('gallery_lift',4085,4315,115,1160,806,850)
+        # Solid fronts for the tank banks drawn along these walls.
+        part('vault_tanks',4390,5490,1174,1260,36,362)
+        part('deploy_tanks',5450,5520,684,1400,948,1220)
         part('rear_bay',4360,5520,1260,1612,0,416,'rust')
         part('office',4400,4510,362,1100,850,1266)
         ramp('door',(1840,360),(2120,448),880,560)

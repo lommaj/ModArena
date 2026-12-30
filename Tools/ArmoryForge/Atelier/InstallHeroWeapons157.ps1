@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([string]$Stage='D:/MA/Art157_Armory',[switch]$Install)
+param([string]$Stage='C:/MA-Work/Art157_Armory',[switch]$Install)
 $ErrorActionPreference='Stop'
 $root=(Get-Item "$PSScriptRoot/../../..").FullName
 $env:MA_ATELIER=$Stage

@@ -1,4 +1,5 @@
 #include "Skyline.h"
+#include "Maps/BlockPlan.h"
 #include "StreetMarket.h"
 #include "ArenaMode.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,6 +12,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/PostProcessVolume.h"
 
 namespace Skyline
 {
@@ -77,8 +80,8 @@ static void VaultDust(AArenaState& S)
     Volume->SetCastShadow(false);
     Volume->SetVisibleInRayTracing(false);
     Volume->SetAffectDistanceFieldLighting(false);
-    // Survey (773,524), 9.18 m wide, from the floor to the grille.
-    Volume->SetWorldTransform(FTransform(FRotator::ZeroRotator,FVector(-162.,3523.5,488.),FVector(9.18,16.47,5.46)));
+    // Survey (707.5,614), 7.3 m wide, from the floor to the grille.
+    Volume->SetWorldTransform(FTransform(FRotator::ZeroRotator,FVector(-1377.,2639.25,471.),FVector(12.3,7.3,5.1)));
     Volume->RegisterComponent();
 }
 
@@ -103,7 +106,7 @@ bool CladArena(AArenaState& S)
     for(int32 I=0;I<Shell->GetNumMaterials();++I){
         if(auto* Material=Shell->GetMaterial(I)) Required.Remove(Material->GetFName());
     }
-    if(!Required.IsEmpty()){
+    if(!Required.IsEmpty() || (Fort && !NeonFortReady())){
         Shell->DestroyComponent();
         return false;
     }
@@ -205,6 +208,7 @@ bool CladArena(AArenaState& S)
             Wash(S,{Side*1530,0,-80},FLinearColor(.24f,.56f,1),109,946);
         }
     }
+    if(Fort) DressNeonFort(S);
     if(!Fort){
         // Independent, client-only fragment fields. Both sweep around the
         // causeway axis outside its playable radius. They cast no shadows.
@@ -233,6 +237,15 @@ bool CladArena(AArenaState& S)
     return true;
 }
 
+// SM_SC_DustII, SM_SC_Riad and the market goods were modelled around the old
+// Dust II shape. Show the collision blockout until they are rebuilt from the
+// new survey, then set this to true.
+static constexpr bool bDustIIArtMatches=true;
+// SM_SC_Inferno was modelled round the old streets. The desert city (DesertCity.cpp) replaces it.
+static constexpr bool bInfernoArtMatches=false;
+// SM_SC_Nuke was modelled round the old one-floor Nuke. The two-level plan is shown as it is until its own art exists.
+static constexpr bool bNukeArtMatches=false;
+
 void Dress(AArenaState& S)
 {
     if(S.GetNetMode()==NM_DedicatedServer) return;
@@ -249,15 +262,16 @@ void Dress(AArenaState& S)
     if(!Yaw && !Indoor && !Ground.Contains(Map)) return;
     static const TSet<FString> RebuiltWave2={
         TEXT("Deck16"),TEXT("LongestYard"),TEXT("CampingGrounds"),
-        TEXT("Inferno"),TEXT("Nuke"),TEXT("Office")};
-    if(Map!=TEXT("Orbital") && Map!=TEXT("2Fort") && Map!=TEXT("FacingWorlds") && !RebuiltWave2.Contains(Map))
+        TEXT("Inferno"),TEXT("Nuke"),TEXT("Office"),TEXT("Morpheus")};
+    if(Map!=TEXT("Orbital") && Map!=TEXT("2Fort") && Map!=TEXT("FacingWorlds") && !RebuiltWave2.Contains(Map) && Map!=TEXT("DustII") && !BlockPlan::Find(Map))      // a block map shows its blocks, not the mesh of the old shape
         Place(S,Map,FVector::ZeroVector,0);
-    if(RebuiltWave2.Contains(Map)){
+    if(RebuiltWave2.Contains(Map) && (bInfernoArtMatches || Map!=TEXT("Inferno")) && (bNukeArtMatches || Map!=TEXT("Nuke")) && !BlockPlan::Find(Map)){
         if(auto* Shell=Place(S,Map,FVector::ZeroVector,0)){
             static const TSet<FName> Wave3Markers={
                 TEXT("M_SC_Keel"),TEXT("M_SC_Rainstone"),TEXT("M_SC_Limewash"),
                 TEXT("M_SC_Packing"),TEXT("M_SC_BluePine"),TEXT("M_SC_Sienna"),
-                TEXT("M_SC_Talus"),TEXT("M_SC_Ceramica"),TEXT("M_SC_Regolith")};
+                TEXT("M_SC_Talus"),TEXT("M_SC_Ceramica"),TEXT("M_SC_Regolith"),
+                TEXT("M_SC_BR_WetDeck"),TEXT("M_SC_BR_Facade")};
             bool bHasWave3PBR=false;
             for(int32 I=0;I<Shell->GetNumMaterials();++I){
                 if(auto* Mat=Shell->GetMaterial(I)){
@@ -266,28 +280,130 @@ void Dress(AArenaState& S)
             }
             if(bHasWave3PBR){
                 Shell->ComponentTags.Add(TEXT("Wave3Shell"));
+                const bool bMorpheusBR=(Map==TEXT("Morpheus"));
                 TInlineComponentArray<UStaticMeshComponent*> Parts(&S);
                 for(auto* C:Parts){
                     if(!C->GetStaticMesh() || C==Shell || C->ComponentHasTag(TEXT("Wave3Shell"))) continue;
                     if(S.HealthItem && (C==S.HealthItem || C->GetAttachParent()==S.HealthItem)) continue;
+                    const FString MName=C->GetStaticMesh()->GetName();
                     const bool bPlaceholder=C->ComponentHasTag(TEXT("W2Placeholder"));
                     const bool bRawBlock=!C->ComponentHasTag(TEXT("SkylineArt")) &&
-                        C->GetStaticMesh()->GetName()==TEXT("SM_Panel");
+                        (MName==TEXT("SM_Panel") || (bMorpheusBR && MName==TEXT("Sphere")));
                     if(!bPlaceholder && !bRawBlock) continue;
                     C->SetHiddenInGame(true);
                     C->SetVisibility(false);
                     C->SetCastShadow(false);
                     C->SetAffectDistanceFieldLighting(false);
                 }
+                if(bMorpheusBR){
+                    // Separate distant Nanite megacity skyline so playable SM_SC_Morpheus keeps full Lumen Surface Cache coverage!
+                    if(auto* City=Place(S,TEXT("MorpheusSkyline"),FVector::ZeroVector,0)){
+                        City->SetCastShadow(false);
+                        City->SetAffectDistanceFieldLighting(false);
+                        City->ComponentTags.Add(TEXT("MorpheusSkyline"));
+                    }
+                    // Animated holographic billboards & skyline banners (M_SC_BR_Holo scanline/flicker shader)
+                    if(auto* Holo=Place(S,TEXT("MorpheusHolo"),FVector::ZeroVector,0)){
+                        Holo->SetCastShadow(false);
+                        Holo->SetVisibleInRayTracing(false);
+                        Holo->SetAffectDistanceFieldLighting(false);
+                        Holo->ComponentTags.Add(TEXT("MorpheusHolo"));
+                    }
+                    // Rising atmospheric exhaust & canyon steam plumes (M_SC_Vapour)
+                    if(auto* Steam=Place(S,TEXT("MorpheusSteam"),FVector::ZeroVector,0)){
+                        Steam->SetCastShadow(false);
+                        Steam->SetVisibleInRayTracing(false);
+                        Steam->SetAffectDistanceFieldLighting(false);
+                        Steam->ComponentTags.Add(TEXT("MorpheusSteam"));
+                    }
+                    // 3 spinning rooftop exhaust turbine fans
+                    struct FFanSpec { FVector Pos; double Scale; float Rate; };
+                    static const FFanSpec Fans[]={
+                        {{1278.,-1030.,310.},0.96,165.f},
+                        {{-1180.,-240.,693.},0.90,-145.f},
+                        {{-15.,1155.,1248.},0.86,180.f}
+                    };
+                    for(const auto& F:Fans){
+                        if(auto* Fan=Place(S,TEXT("MorpheusFan"),F.Pos,0,F.Scale,true)){
+                            Fan->ComponentTags.Add(TEXT("MorpheusFan"));
+                            auto* Motion=NewObject<URotatingMovementComponent>(&S);
+                            Motion->ComponentTags.Add(TEXT("MorpheusFan"));
+                            Motion->bAutoRegisterUpdatedComponent=false;
+                            Motion->RotationRate=FRotator(0,F.Rate,0);
+                            Motion->SetUpdatedComponent(Fan);
+                            Motion->RegisterComponent();
+                        }
+                    }
+                    // Distant slow-orbiting aerial Blade Runner spinner traffic lanes deep in the canyon
+                    if(auto* Traffic=Place(S,TEXT("MorpheusTraffic"),FVector::ZeroVector,0,1.,true)){
+                        Traffic->ComponentTags.Add(TEXT("MorpheusTraffic"));
+                        auto* Motion=NewObject<URotatingMovementComponent>(&S);
+                        Motion->ComponentTags.Add(TEXT("MorpheusTraffic"));
+                        Motion->bAutoRegisterUpdatedComponent=false;
+                        Motion->RotationRate=FRotator(0,1.4f,0);
+                        Motion->SetUpdatedComponent(Traffic);
+                        Motion->RegisterComponent();
+                    }
+                    // Blade Runner abyssal urban mist — starts cleanly beyond playable towers (2400 cm)
+                    // and softly dissolves the lower megacity canyon into steel-blue haze without touching the cosmic sky!
+                    auto* Fog=NewObject<UExponentialHeightFogComponent>(&S);
+                    Fog->SetMobility(EComponentMobility::Movable);
+                    Fog->SetWorldLocation(FVector(0.,0.,-180.));
+                    Fog->SetFogDensity(0.011f);
+                    Fog->SetFogHeightFalloff(0.038f);
+                    Fog->SetStartDistance(2450.f);
+                    Fog->SetFogMaxOpacity(0.88f);
+                    Fog->SetFogInscatteringColor(FLinearColor(0.075f,0.125f,0.185f));
+                    Fog->SetVolumetricFog(true);
+                    Fog->SetVolumetricFogScatteringDistribution(0.35f);
+                    Fog->SetVolumetricFogExtinctionScale(0.65f);
+                    Fog->RegisterComponent();
+                    // Dial back legacy MapMorpheus NebulaFill lamps so Lumen practicals & cosmic sky drive mood
+                    TInlineComponentArray<UPointLightComponent*> OldLamps(&S);
+                    for(auto* L:OldLamps){
+                        L->SetIntensity(L->Intensity*0.32f);
+                    }
+                    // Physically motivated Blade Runner practical Lumen lights
+                    const FLinearColor Crimson(1.f,0.045f,0.02f);
+                    for(const FVector& B:{
+                        FVector(492.,-948.,338.),FVector(492.,-332.,338.),
+                        FVector(1108.,-332.,338.),FVector(1090.,-930.,338.)
+                    }) Wash(S,B,Crimson,68.f,490.f);
+                    Wash(S,{170.,1130.,1932.},Crimson,125.f,980.f);
+                    // Tower 2 lobby holographic billboard cyan + amber bounce (controlled so ceiling never blows out)
+                    Wash(S,{-1230.,-480.,362.},FLinearColor(0.10f,0.78f,1.f),64.f,720.f);
+                    Wash(S,{-1185.,-215.,354.},FLinearColor(1.f,0.52f,0.10f),42.f,480.f);
+                    Wash(S,{-980.,-480.,432.},FLinearColor(0.84f,0.93f,1.f),38.f,820.f);
+                    // Tower 3 canopy work-light bounce
+                    Wash(S,{80.,1080.,942.},FLinearColor(0.86f,0.94f,1.f),78.f,920.f);
+                    // Subtle cinema Blade Runner exposure & bloom lock for live gameplay
+                    if(UWorld* W=S.GetWorld()){
+                        if(auto* PPV=W->SpawnActor<APostProcessVolume>()){
+                            PPV->bUnbound=true;
+                            PPV->Settings.bOverride_AutoExposureBias=true;
+                            PPV->Settings.AutoExposureBias=-0.45f;
+                            PPV->Settings.bOverride_BloomIntensity=true;
+                            PPV->Settings.BloomIntensity=0.42f;
+                            PPV->Settings.bOverride_DynamicGlobalIlluminationMethod=true;
+                            PPV->Settings.DynamicGlobalIlluminationMethod=EDynamicGlobalIlluminationMethod::Lumen;
+                            PPV->Settings.bOverride_ReflectionMethod=true;
+                            PPV->Settings.ReflectionMethod=EReflectionMethod::Lumen;
+                            PPV->Settings.bOverride_LumenReflectionQuality=true;
+                            PPV->Settings.LumenReflectionQuality=2.0f;
+                        }
+                    }
+                }
             }else{
                 Shell->DestroyComponent();
             }
         }
     }
-    if(Map==TEXT("DustII")){
+    if(Map==TEXT("Inferno")) DressDesert(S);
+    if(Map==TEXT("Nuke")) DressNukeNight(S);
+    if(bDustIIArtMatches && Map==TEXT("DustII")){
         // Keep the load-bearing shapes registered for shots and traversal.
         // A missing architectural mesh falls back to the visible blockout.
-        if(Place(S,TEXT("Riad"),FVector::ZeroVector,0)){
+        if(DressOutpost(S)){
             VaultDust(S);
             if(!S.FindComponentByClass<UStreetMarket>()){
                 auto* Goods=NewObject<UStreetMarket>(&S);
@@ -325,7 +441,7 @@ void Dress(AArenaState& S)
         Rim->SetWorldRotation(FRotator(-17,*Yaw+180,0));
         Rim->SetCastShadows(false);
         Rim->SetLightColor(FLinearColor(1.f,.61f,.36f));
-        Rim->SetIntensity(3.6f);
+        Rim->SetIntensity(Map==TEXT("Morpheus")?2.15f:3.6f);
         Rim->RegisterComponent();
     }
     // Keep the routes legible when the competitive renderer disables indirect lighting.
@@ -336,8 +452,8 @@ void Dress(AArenaState& S)
     Fill->SetWorldRotation(FRotator(-57,FillYaw,0));
     Fill->SetCastShadows(false);
     Fill->SetLightColor(FLinearColor(.65f,.81f,1.f));
-    Fill->SetIntensity(Map==TEXT("2Fort")?6.5f:Indoor?3.8f:Yaw?3.1f:2.35f);
-    if(Map==TEXT("DustII") || Map==TEXT("2Fort")){
+    Fill->SetIntensity(Map==TEXT("2Fort")?NeonFortFill(S,6.5f):Map==TEXT("Morpheus")?1.35f:Indoor?3.8f:Yaw?3.1f:OutpostFill(S,2.35f));
+    if(Map==TEXT("DustII") || Map==TEXT("2Fort") || Map==TEXT("Inferno") || HasNukeNight(S)){
         Fill->SetAtmosphereSunLight(false);
         Fill->SetVolumetricScatteringIntensity(0.f);
     }
@@ -350,8 +466,8 @@ void Dress(AArenaState& S)
         Bounce->SetCastShadows(false);
         Bounce->SetLightColor(Church || Map==TEXT("Inferno") || Map==TEXT("DustII")?
             FLinearColor(1.f,.76f,.54f):FLinearColor(.72f,.87f,1.f));
-        Bounce->SetIntensity(Map==TEXT("2Fort")?4.8f:Indoor?3.4f:2.8f);
-        if(Map==TEXT("DustII") || Map==TEXT("2Fort")){
+        Bounce->SetIntensity(Map==TEXT("2Fort")?NeonFortFill(S,4.8f):Indoor?3.4f:OutpostFill(S,2.8f));
+        if(Map==TEXT("DustII") || Map==TEXT("2Fort") || Map==TEXT("Inferno") || HasNukeNight(S)){
             Bounce->SetAtmosphereSunLight(false);
             Bounce->SetVolumetricScatteringIntensity(0.f);
         }

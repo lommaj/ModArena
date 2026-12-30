@@ -4,7 +4,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PhoneDirectory,
-    [string]$StageDirectory='D:\MA\Review150',
+    [string]$StageDirectory='C:\MA-Work\Review150',
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='ffmpeg.exe',
     [switch]$Aftermath,

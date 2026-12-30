@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Use a scratch copy of a pre-armory project. A repeat run verifies loaded assets.
-param([Parameter(Mandatory)][string]$ScratchProject,[string]$InputFolder='D:\MA\ArmoryLab',
+param([Parameter(Mandatory)][string]$ScratchProject,[string]$InputFolder='C:\MA-Work\ArmoryLab',
     [ValidatePattern('^[A-Za-z]+$')][string[]]$Weapons=@('Pulse','Tide','Prism','Vortex'),[string]$EngineRoot="$HOME\Epic Games\UE_5.9")
 $ErrorActionPreference='Stop'
 $live=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent

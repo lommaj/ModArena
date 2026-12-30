@@ -2,7 +2,7 @@
 # Stage by default. After review, run with -UseVerified -Install to promote the eight hardware and surface packages.
 [CmdletBinding()]
 param(
-    [string]$Stage='D:/MA/Art158',
+    [string]$Stage='C:/MA-Work/Art158',
     [string]$EngineRoot="$HOME/Epic Games/UE_5.9",
     [switch]$UseVerified,
     [switch]$Install

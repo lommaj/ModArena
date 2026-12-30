@@ -24,17 +24,16 @@ After finishing implementation, perform a **separate quality-assurance pass** (o
 
 ## 1. Project Environment & Pre-Flight
 
-- **Project**: `C:\Users\John\Documents\Unreal Projects\ModArena`
+- **Project**: `<project folder>`
 - **Blender**: `5.3.1`
-- **Unreal Engine**: `C:\Users\John\Epic Games\UE_5.9`
-- **Weapon source assets**: `D:\MA\MeshyWeapons`
-- **Processed weapon assets**: `D:\MA\ArmoryMeshy151`
+- **Unreal Engine**: `%USERPROFILE%\Epic Games\UE_5.9`
+- **Weapon source assets**: `C:\MA-Work\MeshyWeapons`
+- **Processed weapon assets**: `C:\MA-Work\ArmoryMeshy151`
 - **Asset pipeline**: `Tools/ArmoryForge`
-- **Previous independent Blender audit scripts**: `C:\Users\John\Documents\Codex\2026-12-21\ok-s\work\Review03Meshes`
 
 Before starting any QA pass:
 
-1. Read `AGENTS.md`, `Planning/ISSUES.md` (and relevant GitHub issues), asset manifests (e.g., `D:\MA\ArmoryMeshy151\manifest.json`), and the existing test scripts you plan to run.
+1. Read `AGENTS.md`, `Planning/ISSUES.md` (and relevant GitHub issues), asset manifests (e.g., `C:\MA-Work\ArmoryMeshy151\manifest.json`), and the existing test scripts you plan to run.
 2. Determine the **current version** (e.g., `ProjectVersion` in `Config/DefaultGame.ini`) and **playtest number** from project configuration.
 3. Reference the current version and playtest number in every review, visual preview, and test report.
 
@@ -67,7 +66,7 @@ For weapons, additionally verify directly against geometry and Unreal code (e.g.
 
 ## 3. Blender Visual Inspection
 
-Generate temporary Blender studio renders (store bulky temp output on `D:\MA` when available) using consistent lighting and camera settings, and inspect every rendered image directly.
+Generate temporary Blender studio renders (store bulky temp output in `C:\MA-Work\<task>`) using consistent lighting and camera settings, and inspect every rendered image directly.
 
 Inspect each weapon from:
 
@@ -90,6 +89,18 @@ Actively screen for common AI-generated model defects:
 - Incorrect proportions
 
 Confirm each weapon has a distinct silhouette, recognizable purpose, and believable mechanical construction.
+
+### Outline check against the design sheet (weapons and characters)
+
+When a weapon or character has a design sheet with straight side, front or rear views, compare outlines **before** texturing and again before sign-off:
+
+1. Work on copies in `C:\MA-Work\VisualCheck\<asset>`. Render the exported FBX in Blender with an orthographic camera and a transparent background, same side as the sheet (`outline_render.py`).
+2. Cut the sheet's outline from its background and overlay both (`outline.py`): one scale and one shift per view, never stretch a view to fit. Red = only in the design, blue = only in the model.
+3. Read the **map, not just the number**. Look at every red or blue area, find the part, and decide: fault, or deliberate change with a written reason. A low overlap can come from one moved part.
+4. Keep one view (usually three-quarter) out of the measuring and use it only for the final look, so nobody works towards the number.
+5. No sheet with straight views: say so and skip this check. Never measure against a different asset or a perspective picture.
+
+This finds wrong proportions and misplaced parts. It says nothing about material, detail or beauty, and never replaces looking at the renders. Maps only need a quick visual check.
 
 ## 4. Character Models & Animations
 
@@ -130,7 +141,7 @@ Test across **`4:3`, `16:9`, `21:9`, and `32:9`** aspect ratios where applicable
 
 ## 6. Automated Tests
 
-Inspect scripts and their parameters before executing. Run the relevant project scripts from `C:\Users\John\Documents\Unreal Projects\ModArena`:
+Inspect scripts and their parameters before executing. Run the relevant project scripts from `<project folder>`:
 
 ```powershell
 .\Tools\TestArtInventory.ps1
@@ -205,12 +216,12 @@ Follow `AGENTS.md` and the ModArena preview workflow (`$modarena-preview`):
 - Keep phone previews and showcase highlight reels **under 3 MB** (H.264 `yuv420p`, `+faststart`).
 - Display the **version and playtest number** prominently.
 - Prefer actual game speed; use slow motion when diagnosing physical interactions.
-- Keep bulky temporary work on `D:\MA` when available.
-- Stage temporary 3D approval assets outside Git at `D:\MA\Approval\<version>\`:
+- Keep bulky temporary work in `C:\MA-Work\<task>`. D: is a hard disk and is for archives only.
+- Stage temporary 3D approval assets outside Git at `C:\MA-Work\Approval\<version>\`:
   - `highlights\` — curated showcase sheets/composites + one `<3 MB` H.264 MP4 reel eligible to post to the GitHub Release page once approved and shipped.
   - `review\` — per-asset verification renders organized by domain (`Armory\`, `Crew\`, `Workshop\`, `Maps\`, etc.).
   - `APPROVAL.md` and `manifest.json` — version/commit/playtest metadata, QA verdict, honest milestone separation, carried-forward notes, and exact release/cleanup commands.
-- Clean up temporary studio renders, raw frames, superseded rejected-round PNGs (keeping `.log` receipts until sign-off), full-size previews, temporary audio, and duplicate video files once the verified compact preview/pack is ready (preserve builds, test evidence, source assets, `D:\MA\ModReference\`, and user files).
+- Clean up temporary studio renders, raw frames, superseded rejected-round PNGs (keeping `.log` receipts until sign-off), full-size previews, temporary audio, and duplicate video files once the verified compact preview/pack is ready (preserve builds, test evidence, source assets, `C:\MA-Work\ModReference\`, and user files).
 - **Post-ship lifecycle:** Never upload review media publicly before approval. When the version ships, post only `highlights\` to that version's GitHub Release page, then run a dry-run preview and execute cleanup:
 
 ```powershell

@@ -1,6 +1,6 @@
 """Join dressed actor forearms to the articulated grip. Run in offline background Blender.
 
-BuildRosterGrip.py -- --out D:/MA/Grip104Build --sleeves D:/MA/Grip104Sleeve --tiles <Field tiles folder>
+BuildRosterGrip.py -- --out C:/MA-Work/Grip104Build --sleeves C:/MA-Work/Grip104Sleeve --tiles <Field tiles folder>
 Each .blend retains its editable rig, independent finger flex action and original
 garment UVs. The FBX exports the bind only. Unreal animates it from live input.
 """
@@ -283,7 +283,7 @@ def build(args, name, side):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--sleeves', type=Path, default=Path('D:/MA/Grip104Sleeve'))
+    parser.add_argument('--sleeves', type=Path, default=Path('C:/MA-Work/Grip104Sleeve'))
     parser.add_argument('--tiles', type=Path, required=True)
     parser.add_argument('--only', choices=NAMES)
     parser.add_argument('--native', type=Path, help='Root containing the dressed character workfiles')

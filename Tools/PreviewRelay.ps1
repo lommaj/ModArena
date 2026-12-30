@@ -30,7 +30,7 @@ if($EncodeOnly){
         $start.WindowStyle='Hidden'
         $start.CreateNoWindow=$true
         $start.RedirectStandardOutput=$true
-        $url='/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Target=2?Front=Match'
+        $url='/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Target=2?Front=Match'
         foreach($arg in @("$root\ModArena.uproject",$url,'-game','-RenderOffscreen','-windowed','-ResX=1280','-ResY=720',
             '-NoSplash','-NoLiveCoding','-nosound','-unattended','-nop4','-NoMessaging','-DisablePlugins=ModelContextProtocol',
             '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
@@ -70,7 +70,7 @@ foreach($i in 0,1){
     $show="enable='between(n,$first,$($first+149))'"
     $filters+="drawbox=x=29:y=21:w=6:h=30:color=$($color):t=fill:$show"
     $filters+="drawtext=$($font):text='$role':fontsize=30:fontcolor=$($color):x=51:y=(72-th)/2:$show"
-    $captions='RELAY    /    SUNLOCK',$ability,$result
+    $captions='RELAY    /    2FORT',$ability,$result
     $cuts=0,60,85,150
     foreach($j in 0..2){
         $from=$first+$cuts[$j]

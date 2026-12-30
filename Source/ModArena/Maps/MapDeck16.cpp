@@ -5,7 +5,7 @@
 // -----------------------------------------------------------------------------
 // 4. Deck16 (UT99 DM-Deck16][ — vaulted acid-vat industrial temple) [#368]
 //
-// Reference: D:\MA\ModReference\02_UnrealShooter_UT99\maps\dm_deck16\
+// Reference: C:\MA-Work\ModReference\02_UnrealShooter_UT99\maps\dm_deck16\
 //   - 45° vaulted industrial ceiling with chamfered steel ribs & strip lights
 //   - Deep sunken glowing emerald acid vat with narrow central T-beam + pillar
 //   - Twin parallel diagonal steel ramps soaring above the acid chasm

@@ -1,5 +1,5 @@
 # Fetch licensed CC0 texture inputs for the optional DustII scene.
-# Usage: ./Tools/Skyline/FetchRiad.ps1 -Atelier D:/MA/Skyline/MyStage
+# Usage: ./Tools/Skyline/FetchRiad.ps1 -Atelier C:/MA-Work/Skyline/MyStage
 [CmdletBinding()]
 param([string]$Atelier=$env:MA_ATELIER)
 $ErrorActionPreference='Stop'

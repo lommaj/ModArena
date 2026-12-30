@@ -15,7 +15,7 @@ function Get-ShippingRules([string]$Mode,[string]$Arena){
         }
         RELAY {
             $rules.playlist='CTF';$rules.class='RelayMode';$rules.special=$true
-            $rules.arena=if($Arena -eq 'Cableworks'){'Cableworks'}else{'Sunlock'}
+            $rules.arena=if($Arena -eq 'Well'){'Well'}else{'2Fort'}
         }
         CTF {$rules.special=$true}
         {$_ -in 'FREEZE','INSTAFREEZE'} {$rules.goal=3}

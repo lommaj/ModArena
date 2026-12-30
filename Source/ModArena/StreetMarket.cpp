@@ -260,6 +260,7 @@ void UStreetMarket::Populate()
     auto* State=Cast<ASaltRunState>(GetOwner());
     if(!State || State->GetNetMode()==NM_DedicatedServer || Goods) return;
     Goods=MakeShared<FStreetGoods>();
+    auto* Glaze=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Foundry/Skyline/M_SC_OP_Olive.M_SC_OP_Olive"));
     for(int I=0;I<int(E::Count);++I){
         FString Path=FString(TEXT("/Game/Foundry/Skyline/SM_SC_Loose"))+Specs[I].Mesh;
         auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path);
@@ -270,6 +271,13 @@ void UStreetMarket::Populate()
         C->SetGenerateOverlapEvents(false);
         C->SetCanEverAffectNavigation(false);
         C->SetStaticMesh(Mesh);
+        // Glazed clay belongs to the old bazaar: pots and jugs become rusty cans, their plants stay.
+        if(Glaze){
+            for(int32 Slot=0;Slot<C->GetNumMaterials();++Slot){
+                const auto* Now=C->GetMaterial(Slot);
+                if(Now && Now->GetFName()==TEXT("M_SC_Faience")) C->SetMaterial(Slot,Glaze);
+            }
+        }
         C->SetAffectDistanceFieldLighting(false);
         C->SetVisibleInRayTracing(false);
         C->SetCullDistances(0,I<=int(E::LemonHalf)?3100:5900);
@@ -306,7 +314,7 @@ bool UStreetMarket::Strike(FVector Start,FVector Stop)
     // ending short of a wall cannot reach anything on its opposite side.
     if(Best==INDEX_NONE){
         const FVector Long=(Stop-FVector(1053,5319,301)).GetAbs();
-        const FVector Terrace=(Stop-FVector(6007.5,4711.5,581)).GetAbs();
+        const FVector Terrace=(Stop-FVector(6156,4711.5,680)).GetAbs();
         if(!(Long.X<93 && Long.Y<47 && Long.Z<17) &&
            !(Terrace.X<47 && Terrace.Y<93 && Terrace.Z<17)) return false;
         double Near=FMath::Square(60.);
@@ -445,15 +453,46 @@ bool FStreetMarketProof::RunTest(const FString&)
                 Mat && Mat->GetMaterial() && Mat->GetMaterial()->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes));
         }
     }
-    const FVector Fruit(5986.5,4647,623), Eye=Fruit+FVector(-235,0,48);
+    // Aim at goods taken from the generated layout, so moving a stand cannot
+    // leave these shots pointing at an empty street.
+    struct FAim { FVector From=FVector::ZeroVector,To=FVector::ZeroVector; };
+    const auto Aim=[&G](TFunctionRef<bool(E)> Wanted){
+        for(int I=0;I<G.Pieces.Num();++I){
+            const auto& P=G.Pieces[I];
+            if(P.Gone || P.Loose || !Wanted(P.Kind)) continue;
+            for(int K=0;K<8;++K){
+                const FVector Dir=FRotator(0,K*45.,0).Vector(), From=P.At-Dir*150;
+                bool First=true;
+                const double Own=Entry(P,From,Dir,150);
+                for(int J=0;J<G.Pieces.Num() && First;++J){
+                    const auto& O=G.Pieces[J];
+                    if(J==I || O.Gone) continue;
+                    double T=Entry(O,From,Dir,150);
+                    if(IsPlant(O.Kind)){
+                        FPiece Crown=O;
+                        Crown.At+=O.Rotation.GetUpVector()*(O.Kind==E::Tree?171.:O.Kind==E::Cactus?65.:43.);
+                        T=FMath::Min(T,Entry(Crown,From,Dir,150));
+                    }
+                    First=T>Own;
+                }
+                if(First && Own<150) return FAim{From,P.At};
+            }
+        }
+        return FAim{};
+    };
+    const FVector Fruit(6135,4647,722), Eye=Fruit+FVector(-235,0,48);
     TestFalse(TEXT("A blocked ray ends before the fruit"),MarketFX->Strike(Eye,Eye+FVector(100,0,-21)));
     TestFalse(TEXT("Entry chips are ignored"),MarketFX->Strike(Fruit,Fruit));
     auto* Gun=NewObject<UArenaGearPool>(State);
-    auto* Shooter=World->SpawnActor<ASaltRunner>();
+    // The world origin lies inside a building on this map.
+    FActorSpawnParameters Anywhere;
+    Anywhere.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    auto* Shooter=World->SpawnActor<ASaltRunner>(FVector::ZeroVector,FRotator::ZeroRotator,Anywhere);
+    if(!TestNotNull(TEXT("Shooter ready"),Shooter)) return false;
     Gun->PresentPulse(Shooter,Eye,Fruit,FVector::UpVector,false);
     TestEqual(TEXT("A firearm pulse splits one fruit"),G.Spray.Num(),22);
     TestEqual(TEXT("A clean hit leaves the basket intact"),G.Flying.Num(),0);
-    const FVector Basket(5986.5,4647,596);
+    const FVector Basket(6135,4647,695);
     TestTrue(TEXT("Direct basket strike"),MarketFX->Strike(Basket-FVector(140,0,0),Basket));
     TestEqual(TEXT("Basket and twelve remaining fruit released"),G.Flying.Num(),13);
     if(G.Flying.IsEmpty()) return false;
@@ -461,9 +500,11 @@ bool FStreetMarketProof::RunTest(const FString&)
     const FQuat Rest=G.Pieces[Id].Rotation;
     for(int K=0;K<14;K++) MarketFX->Simulate(1.f/60);
     TestTrue(TEXT("Basket lifts and tumbles"),G.Pieces[Id].At.Z>Basket.Z+45 && !Rest.Equals(G.Pieces[Id].Rotation,.03));
-    TestTrue(TEXT("Table strike"),MarketFX->Strike({4870,3078,521},{5009,3078,521}));
+    const FAim Table=Aim([](E K){return K==E::Table;});
+    TestTrue(TEXT("Table strike"),MarketFX->Strike(Table.From,Table.To));
     TestEqual(TEXT("Kettle and six cups spill with table"),G.Flying.Num(),21);
-    TestTrue(TEXT("Produce box hit"),MarketFX->Strike({4810,2432,510},{5036,2432,510}));
+    const FAim Box=Aim([](E K){return K==E::Produce;});
+    TestTrue(TEXT("Produce box hit"),MarketFX->Strike(Box.From,Box.To));
     TestEqual(TEXT("Box spills all nineteen pieces"),G.Flying.Num(),41);
     for(int I=0;I<G.Pieces.Num();++I){
         if(!IsFruit(G.Pieces[I].Kind) || G.Pieces[I].Gone) continue;
@@ -480,14 +521,16 @@ bool FStreetMarketProof::RunTest(const FString&)
     TestTrue(TEXT("Restocked fruit can burst again"),MarketFX->Strike(Eye,Fruit) && G.Spray.Num()==22);
     ++State->Round;
     MarketFX->Simulate(1.f/60);
-    const FVector Jug(5054.5,3213.,524.),From=Jug-FVector(150,0,0);
+    const FAim Vessel=Aim([](E K){return K==E::Jug;});
+    const FVector Jug=Vessel.To,From=Vessel.From;
     Gun->PresentPulse(Shooter,From,Jug,FVector::UpVector,false);
     TestEqual(TEXT("A jug splits into eighteen ceramic shards"),G.ActiveDrops,18);
     TestTrue(TEXT("No intact pot in flight"),G.Flying.IsEmpty());
     TestFalse(TEXT("A broken vessel cannot break twice"),MarketFX->Strike(From,Jug));
     for(const auto Type:{E::JugFoot,E::JugBody,E::JugLip})
         TestEqual(TEXT("Six fragments per profile"),G.Batches[int(Type)]->GetInstanceCount(),6);
-    TestTrue(TEXT("Cobalt planter breaks"),MarketFX->Strike({4835,2254.5,530},{5047.5,2254.5,530}));
+    const FAim Planter=Aim([](E K){return K==E::Cactus;});
+    TestTrue(TEXT("Planter breaks"),MarketFX->Strike(Planter.From,Planter.To));
     TestEqual(TEXT("Planter releases ceramic, root ball and soil"),G.ActiveDrops,18+18+1+16);
     if(G.Spray.IsEmpty()) return false;
     const FDrop First=G.Spray[0];

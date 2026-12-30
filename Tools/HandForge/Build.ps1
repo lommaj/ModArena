@@ -3,7 +3,7 @@
 param([string]$Blender,[switch]$AuditOnly,[switch]$MotionOnly)
 $ErrorActionPreference='Stop'
 if($MotionOnly -and $AuditOnly){throw 'Select -MotionOnly or -AuditOnly'}
-$out='D:\MA\HandLab\Smooth'
+$out='C:\MA-Work\HandLab\Smooth'
 $root=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if(!$Blender){$Blender=(Get-Command blender.exe,blender-launcher.exe -ErrorAction SilentlyContinue|Select-Object -First 1).Source}
 if(!$Blender){throw 'Blender 5.3 required'}

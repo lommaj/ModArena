@@ -22,7 +22,7 @@ param(
     [switch]$SaltOvertime,
     [switch]$RelayRoster,
     [ValidateSet('DM','TDM','INSTAGIB','FREEZE','INSTAFREEZE','SURGE','CTF','RELAY','SALTRUN','CIRCUIT')][string]$Mode='DM',
-    [ValidateSet('Foundry','Conduit','Saltworks','Sunlock','Cableworks')][string]$Arena
+    [ValidateSet('Foundry','Conduit','Saltworks','2Fort','Well')][string]$Arena
 )
 $ErrorActionPreference='Stop'
 $Mode=$Mode.ToUpperInvariant()

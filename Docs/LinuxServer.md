@@ -1,6 +1,6 @@
 # Linux dedicated server from Windows
 
-Build a Linux x86-64 Development server in PowerShell 7.4 or newer. Work from the ModArena project root. This workflow keeps a frozen project copy, a separate cook editor and the Linux archive on D:. The default server engine is the UE 5.9.0 source checkout at `D:\UE59`. The matching Windows cook uses `$HOME\Epic Games\UE_5.9`. Keep source, editor, clients and server on compatible revisions. The workflow assumes Visual Studio x64 C++ tools, 7-Zip and the UE High Characters template are present.
+Build a Linux x86-64 Development server in PowerShell 7.4 or newer. Work from the ModArena project root. This workflow keeps a frozen project copy, a separate cook editor and the Linux archive under `C:\MA-Work`. The default server engine is the UE 5.9.0 source checkout at `C:\MA-Work\UE59`. The matching Windows cook uses `$HOME\Epic Games\UE_5.9`. Keep source, editor, clients and server on compatible revisions. The workflow assumes Visual Studio x64 C++ tools, 7-Zip and the UE High Characters template are present.
 
 The project uses Unreal Engine under the [Epic license](https://www.unrealengine.com/eula/unreal). Engine prerequisites, third-party SDKs and intermediate exports are private build inputs. The Docker build receives the staged game directory only.
 
@@ -11,7 +11,7 @@ Epic's [Linux development requirements](https://dev.epicgames.com/documentation/
 Choose a new job directory for an independent run. Do this after the client editor builds successfully. Use the same snapshot name for all steps.
 
 ```powershell
-$job = @{Job='D:\MA\Linux59New'; Snapshot='Match'; Parallel=5}
+$job = @{Job='C:\MA-Work\Linux59New'; Snapshot='Match'; Parallel=5}
 .\Tools\LinuxServer.ps1 @job -Step Install
 .\Tools\LinuxServer.ps1 @job -Step Snapshot
 .\Tools\LinuxServer.ps1 @job -Step Build
@@ -27,7 +27,7 @@ Snapshot includes Content, Config, Source, Mods and ModArena.uproject. SHA-256 c
 The first local job warmed the Linux engine objects under `D:\MA\Linux59\Project\Intermediate`. The initial Project and Release copies were taken before the lobby changes were complete. Use Match for a fresh compatible pair. Start the snapshot and cook once. Wait for the initial Linux build process to exit before refreshing its inputs.
 
 ```powershell
-$job = @{Job='D:\MA\Linux59'; Snapshot='Match'; Parallel=5}
+$job = @{Job='C:\MA-Work\Linux59'; Snapshot='Match'; Parallel=5}
 .\Tools\LinuxServer.ps1 @job -Step Snapshot
 .\Tools\LinuxServer.ps1 @job -Step Cook
 .\Tools\LinuxServer.ps1 @job -Step RefreshWarmup
@@ -43,7 +43,7 @@ RefreshWarmup first checks the old and new inputs and rejects stale extra files.
 For a subsequent incremental build in the same job, give the new snapshot and archive distinct unused names. Finish the previous build and staging steps first. The prior `Match` and `Cook-Match` copies and `Archive` directory remain available for rollback. Only the `Project` working inputs are refreshed. The second container context is `D:\MA\Linux59\ArchiveNext\LinuxServer`.
 
 ```powershell
-$job = @{Job='D:\MA\Linux59'; Snapshot='Next'; ArchiveName='ArchiveNext'; Parallel=13}
+$job = @{Job='C:\MA-Work\Linux59'; Snapshot='Next'; ArchiveName='ArchiveNext'; Parallel=13}
 .\Tools\LinuxServer.ps1 @job -Step Snapshot
 .\Tools\LinuxServer.ps1 @job -Step Cook
 .\Tools\LinuxServer.ps1 @job -Step RefreshWarmup
@@ -52,7 +52,7 @@ $job = @{Job='D:\MA\Linux59'; Snapshot='Next'; ArchiveName='ArchiveNext'; Parall
 .\Tools\LinuxServer.ps1 @job -Step Verify
 ```
 
-The staged data includes the built-in Foundry, Orbit and Surge profiles, Sunlock and Cableworks layouts, and any JSON catalogs supplied under `Mods/Equipment`. Keep test fixtures, user-installed data, local host plans and credentials outside these content paths. Verification compares each staged runtime data file against the frozen snapshot.
+The staged data includes the built-in Foundry, Orbit and Surge profiles, the fort map layouts, and any JSON catalogs supplied under `Mods/Equipment`. Keep test fixtures, user-installed data, local host plans and credentials outside these content paths. Verification compares each staged runtime data file against the frozen snapshot.
 
 ## Verified Match build, 2026-12-16
 

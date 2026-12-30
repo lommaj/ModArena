@@ -30,7 +30,7 @@ function Wait-ConversionMarker($Pattern){
 $stream="$room`nSTATS session=$id"
 if((Wait-ConversionSession $stage SaltRunMode Saltworks) -cne $id){throw 'Delayed ID was lost'}
 Assert-Rejected {Wait-ConversionSession $stage RelayMode Saltworks} 'game class'
-Assert-Rejected {Wait-ConversionSession $stage SaltRunMode Sunlock} 'Expected arena'
+Assert-Rejected {Wait-ConversionSession $stage SaltRunMode 2Fort} 'Expected arena'
 foreach($stream in $room,"$room`nSTATS session=bogus"){
     Assert-Rejected {Wait-ConversionSession $stage SaltRunMode Saltworks} 'Timeout waiting for STATS'
 }

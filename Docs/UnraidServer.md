@@ -1,6 +1,6 @@
 # Hosting ModArena on Unraid (Docker) for Remote Friends
 
-ModArena's dedicated Linux server runs on a **single UDP port (`7777/udp`)**, runs non-root (`UID 19001`), includes built-in healthchecks, and automatically matches the official Windows Shipping client (`v1.5.7`, UE 5.9 CL `61469031`).
+ModArena's dedicated Linux server runs on a **single UDP port (`7777/udp`)**, runs non-root (`UID 19001`), includes built-in healthchecks, and automatically matches the official Windows Shipping client (`v1.5.9`, UE 5.9 CL `61469031`).
 
 ---
 
@@ -14,7 +14,7 @@ chown -R 19001:19001 /mnt/user/appdata/modarena-server
 curl -fL https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz | docker load
 ```
 
-Use the `modarena-server:1.5.7` image from this release with the matching v1.5.7 Windows client. When upgrading, recreate the container with the new image and keep the existing appdata mount.
+Use the `modarena-server:1.5.9` image from this release with the matching v1.5.9 Windows client. When upgrading, recreate the container with the new image and keep the existing appdata mount.
 
 ---
 
@@ -28,7 +28,7 @@ Use the `modarena-server:1.5.7` image from this release with the matching v1.5.7
 ### Option B — Unraid Native Docker Template
 1. Copy [`Deploy/Unraid/modarena-server.xml`](../Deploy/Unraid/modarena-server.xml) to `/boot/config/plugins/dockerMan/templates-user/my-modarena-server.xml`.
 2. In Unraid **Docker → Add Container**, pick **modarena-server** from the Template dropdown.
-3. Set Repository to `modarena-server:1.5.7` (if loaded via tarball) and click **Apply**.
+3. Set Repository to `modarena-server:1.5.9` (if loaded via tarball) and click **Apply**.
 
 ### Option C — One-Liner `docker run`
 ```bash
@@ -42,7 +42,7 @@ docker run -d \
   -e SWITCHES=16 \
   -e BOT_SLOTS=4 \
   -e GOAL=15 \
-  modarena-server:1.5.7
+  modarena-server:1.5.9
 ```
 
 ---
@@ -65,7 +65,7 @@ docker run -d \
 | Variable | Default | Options |
 | :--- | :--- | :--- |
 | `MODE` | `DM` | `DM`, `TDM`, `CTF`, `INSTAGIB`, `FREEZE`, `INSTAFREEZE`, `INSTAFREEZECTF`, `SALTRUN`, `SURGE`, `RELAY`, `CIRCUIT` |
-| `ARENA` | `Orbital` | `Orbital`, `PumpHouse`, `Spillway`, `Foundry` (DM/TDM/Instagib/Freeze/Circuit); `Sunlock`, `Cableworks` (CTF/Relay/InstaFreezeCTF); `Saltworks` (SALTRUN); `Conduit` (SURGE) |
+| `ARENA` | `Orbital` | `Orbital`, `PumpHouse`, `Spillway`, `Foundry` (DM/TDM/Instagib/Freeze/Circuit); `2Fort`, `Well` (CTF/Relay/InstaFreezeCTF; the old names `Sunlock` and `Cableworks` start 2Fort); `Saltworks` (SALTRUN); `Conduit` (SURGE) |
 | `PROFILE` | `Foundry` | `Foundry` (standard), `Orbit` (low gravity), `Surge` (for `SURGE` mode) |
 | `SWITCHES` | `16` | Bitmask `0..31`: `1`=Low Gravity, `2`=Double Jump, `4`=Rocket Jump, `8`=Penetration, `16`=Offhand Grapple (add together, e.g. `18` = Double Jump + Offhand Grapple) |
 | `BOT_SLOTS` | `4` | `0` = pure humans-only PvP (2+ ready humans required); `1..4` = AI bot backfill (1 human can ready up right away) |
@@ -74,7 +74,7 @@ docker run -d \
 | `TIME_LIMIT` | `600` | Match time limit in seconds (`0` = untimed) |
 | `PORT` | `7777` | UDP listen port (`1024..65535`) |
 | `ENABLE_STATS` | `1` | `1` emits structured JSONL match telemetry to `Saved/Stats/*.jsonl` |
-| `NETWORK_VERSION` | `61469031` | Matches official `v1.5.7` Windows Shipping client (UE 5.9 CL `61469031`) |
+| `NETWORK_VERSION` | `61469031` | Matches official `v1.5.9` Windows Shipping client (UE 5.9 CL `61469031`) |
 
 ---
 

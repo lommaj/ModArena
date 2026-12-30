@@ -15,7 +15,7 @@ try{
     $map='PumpHouse'
     if($Switchback){
         $id='Switchback'
-        $map='Sunlock'
+        $map='2Fort'
         $inbox=(New-Item -ItemType Directory -Path "$($player.Dir)\Saved\ModInbox").FullName
         & "$PSScriptRoot\ContentPlan\ExportExample.ps1" -Work "$($proof.Dir)\Example" -Inbox $inbox
         $src="$inbox\Switchback.json"

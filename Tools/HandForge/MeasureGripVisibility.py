@@ -1,6 +1,6 @@
 """Depth-test OwnerGrip-*.json at 1280x720. Requires Python 3 and NumPy.
 
-python MeasureGripVisibility.py "D:/MA/Playtests158/PT103/Study/*/OwnerGrip-045.json"
+python MeasureGripVisibility.py "C:/MA-Work/Playtests158/PT103/Study/*/OwnerGrip-045.json"
 Prints JSON lines. Projected counts include self-occlusion. Visible counts also
 include the other opaque meshes. Pixel-center geometry only, two-sided,
 no HUD, alpha, temporal filtering or post FX. Not a contact or fidelity test.

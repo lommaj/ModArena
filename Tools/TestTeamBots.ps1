@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [ValidateSet('Sunlock','Cableworks','2Fort','FacingWorlds','Foundry','PumpHouse','Spillway')][string[]]$Map=@('Sunlock','Cableworks','Foundry'),
+    [ValidateSet('2Fort','Well','FacingWorlds','Foundry','PumpHouse','Spillway')][string[]]$Map=@('2Fort','Well','Foundry'),
     [ValidateSet('CTF','Defense','TDM','Routes','FaceCircuit','FaceBase','FaceRecovery','Knockoff','CanalCrew')][string[]]$Scenario=@('CTF','Defense','TDM'),
     [ValidateSet('Foundry','Orbit')][string]$Profile='Foundry',
     [ValidateRange(30,600)][int]$TimeoutSeconds=120
@@ -56,7 +56,7 @@ foreach($layout in $Map){
             $start.ArgumentList.Add('-SECONDS=186')
         }
         if($test -eq 'Routes') {
-            if($layout -notin 'Sunlock','Cableworks','2Fort'){throw 'Routes requires a fortress layout'}
+            if($layout -notin '2Fort','Well'){throw 'Routes requires a fortress layout'}
             $start.ArgumentList.Add('-FortressRoutes')
         }
         try {

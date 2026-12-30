@@ -52,7 +52,7 @@ void ARelayRunner::CheckRelayMenu(APlayerController* PC,const AArenaState& State
     if(Frames<6) return;
     if(!Step){
         Accepted=LastAccepted;
-        ProofViewport=Render?FIntPoint(1440,810):State.Layout=="Sunlock"?FIntPoint(1024,768):FIntPoint(3440,1440);
+        ProofViewport=Render?FIntPoint(1440,810):State.Layout=="2Fort"?FIntPoint(1024,768):FIntPoint(3440,1440);
     }
     struct FStep { const TCHAR* Name; int32 Role; bool Open; FKey Next; int32 Click=INDEX_NONE; };
     static const FStep Steps[]={

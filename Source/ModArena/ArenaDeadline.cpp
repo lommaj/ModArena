@@ -1,4 +1,5 @@
 #include "ArenaMode.h"
+#include "Fortress.h"
 
 // Evaluate the deadline once. After a tie, only a new scoring event may end
 // overtime. Resolve here so a second event in this frame sees a final score.
@@ -7,6 +8,14 @@ void AArenaMode::ResolveDeadline(int32 Scorer)
     if(Match->Winner>=0 || Match->FreeRun || Match->TimeLimit<=0 ||
        Match->Elapsed<Match->TimeLimit || Match->Warmup>0 || Match->bLobbyOpen) return;
     if(!Match->bFromLobby && Match->Flags.IsEmpty()) return;
+    if(Match->AttackDefendGame() && Fortress && !Match->ControlPoints.IsEmpty()){
+        // The defenders win when the clock runs out before the last point falls.
+        Match->Winner=Fortress->AttackerTeam==1?0:1;
+        Match->ForceNetUpdate();
+        Record(TEXT("round.win"),nullptr,Match->Winner?Match->TeamScores.Y:Match->TeamScores.X,Match->Winner);
+        OnRoundComplete();
+        return;
+    }
     if(Match->Overtime && Scorer<0) return;
     int32 Best=MIN_int32,Top=-1,Count=0;
     auto Include=[&](int32 Id,int32 Score){

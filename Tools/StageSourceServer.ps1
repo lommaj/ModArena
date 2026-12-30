@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Snapshot,[Parameter(Mandatory)][string]$CookRoot,[string]$EngineRoot='D:\UE59',[switch]$PrepareOnly)
+param([Parameter(Mandatory)][string]$Snapshot,[Parameter(Mandatory)][string]$CookRoot,[string]$EngineRoot='C:\MA-Work\UE59',[switch]$PrepareOnly)
 $ErrorActionPreference='Stop'
 $work=(Resolve-Path -LiteralPath $Snapshot).Path
 $job=(Resolve-Path -LiteralPath $CookRoot).Path

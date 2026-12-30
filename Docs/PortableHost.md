@@ -48,10 +48,10 @@ This starts a two-human DM room in Pump House. Leave this console open. When the
 To invite exactly one private LAN address, supply both addresses explicitly. Replace both example addresses with your own. Both PCs must use the matching ZIP. The guest connects to the host's private address. Use only a trusted private network. Source-address filtering does not authenticate a person. The launcher never changes firewall rules or configures router forwarding.
 
 ```powershell
-py -3 -I -B .\PortableHost.py play --manifest-sha256 $pin --client $zip --distro Ubuntu --mode RELAY --arena Cableworks --lan-address 192.168.1.12 --guest-address 192.168.1.44
+py -3 -I -B .\PortableHost.py play --manifest-sha256 $pin --client $zip --distro Ubuntu --mode RELAY --arena 2Fort --lan-address 192.168.1.12 --guest-address 192.168.1.44
 ```
 
-DM, TDM, CTF, INSTAGIB, FREEZE, INSTAFREEZE and CIRCUIT use PumpHouse, Foundry or Spillway. CTF also accepts Sunlock and Cableworks. RELAY uses those two fortresses. SALTRUN uses Saltworks and SURGE uses Conduit. Omit the arena for the playlist default. This launcher uses stock rules without community installs or QA modes.
+DM, TDM, CTF, INSTAGIB, FREEZE, INSTAFREEZE and CIRCUIT use PumpHouse, Foundry or Spillway. CTF also accepts 2Fort and Well. RELAY uses those two fortresses. The retired names Sunlock and Cableworks still work and start 2Fort. SALTRUN uses Saltworks and SURGE uses Conduit. Omit the arena for the playlist default. This launcher uses stock rules without community installs or QA modes.
 
 Press Ctrl+C once and wait for shutdown. The foreground launcher removes only the container it created. Room state is temporary. The imported image remains installed. On interrupted startup or shutdown, inspect the local Docker engine for `modarena-portable-7777` and compare the exact container ID before any manual cleanup. Existing containers are never replaced by this launcher. A port conflict or bridge failure requires fixing the conflict and retrying locally. Avoid exposing a public port.
 

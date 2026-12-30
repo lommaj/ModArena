@@ -4,7 +4,7 @@
   "maxPlayers": 8,
   "required": { "Foundry": "1.0.0" },
   "rotation": [
-    { "arena": "Sunlock", "profile": "Foundry" },
-    { "arena": "Cableworks", "profile": "Foundry" }
+    { "arena": "2Fort", "profile": "Foundry" },
+    { "arena": "Well", "profile": "Foundry" }
   ]
 }

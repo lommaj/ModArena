@@ -35,14 +35,15 @@ done
 for mode in FREEZE INSTAFREEZE; do
     expect "ArenaMode?Arena=PumpHouse?Mode=$mode?Profile=Foundry?Switches=0?Target=3?TimeLimit=0" MODE="$mode"
 done
-expect "ArenaMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Switches=0?Target=0?TimeLimit=600" MODE=CTF ARENA=Sunlock
-expect "ArenaMode?Arena=Sunlock?Mode=INSTAFREEZECTF?Profile=Foundry?Switches=16?Target=0?TimeLimit=600" MODE=INSTAFREEZECTF SWITCHES=16
+expect "ArenaMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Switches=0?Target=0?TimeLimit=600" MODE=CTF ARENA=2Fort
+expect "ArenaMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Switches=0?Target=0?TimeLimit=600" MODE=CTF ARENA=Sunlock
+expect "ArenaMode?Arena=2Fort?Mode=INSTAFREEZECTF?Profile=Foundry?Switches=16?Target=0?TimeLimit=600" MODE=INSTAFREEZECTF SWITCHES=16
 expect "ArenaMode?Arena=Orbital?Mode=DM?Profile=Foundry?Switches=16?Target=15?TimeLimit=600" MODE=DM ARENA=Orbital SWITCHES=16 GOAL=15
 expect_bots "ArenaMode?Arena=Orbital?Mode=DM?Profile=Foundry?Switches=16?Target=15?TimeLimit=600?Front=Room?BotSlots=4" MODE=DM ARENA=Orbital SWITCHES=16 GOAL=15 BOT_SLOTS=4
 expect 'SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Foundry?Switches=0?Target=2?TimeLimit=0' MODE=SALTRUN
 expect 'SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Profile=Orbit?Switches=8?Target=2?TimeLimit=0' MODE=SALTRUN PROFILE=Orbit SWITCHES=8 ARENA=Saltworks GOAL=2
-expect 'RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Switches=0?Target=0?TimeLimit=600' MODE=RELAY
-expect 'RelayMode?Arena=Cableworks?Mode=CTF?Profile=Orbit?Switches=3?Target=4?TimeLimit=0' MODE=RELAY ARENA=Cableworks PROFILE=Orbit GOAL=4 SWITCHES=3 TIME_LIMIT=0
+expect 'RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Switches=0?Target=0?TimeLimit=600' MODE=RELAY
+expect 'RelayMode?Arena=2Fort?Mode=CTF?Profile=Orbit?Switches=3?Target=4?TimeLimit=0' MODE=RELAY ARENA=Cableworks PROFILE=Orbit GOAL=4 SWITCHES=3 TIME_LIMIT=0
 expect 'SurgeMode?Arena=Conduit?Mode=DM?Profile=Surge?Switches=2?Target=0?TimeLimit=600' MODE=SURGE
 expect 'SurgeMode?Arena=Conduit?Mode=DM?Profile=Surge?Switches=11?Target=2?TimeLimit=90' MODE=SURGE ARENA=Conduit PROFILE=Surge SWITCHES=9 GOAL=2 TIME_LIMIT=90
 circuit='MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE,CIRCUIT'
@@ -55,10 +56,10 @@ reject MODE=CIRCUIT MODARENA_CONVERSIONS=SALTRUN,RELAY,SURGE
 reject MODE=CIRCUIT MODARENA_CONVERSIONS=CIRCUIT
 reject MODE=CIRCUIT "$circuit" PROFILE=Orbit
 reject MODE=CIRCUIT "$circuit" PROFILE=Surge
-reject MODE=CIRCUIT "$circuit" ARENA=Sunlock
+reject MODE=CIRCUIT "$circuit" ARENA=2Fort
 reject MODE=CIRCUIT "$circuit" ARENA=Saltworks
 reject MODE=CIRCUIT "$circuit" SCENARIO=RoundProof
-reject MODE=SALTRUN ARENA=Sunlock
+reject MODE=SALTRUN ARENA=2Fort
 reject MODE=SALTRUN GOAL=3
 reject MODE=SALTRUN GOAL=3 MODARENA_SERIES=unknown
 reject MODE=SALTRUN GOAL=03 MODARENA_SERIES=overtime-v1

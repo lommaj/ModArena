@@ -4,7 +4,7 @@
 # Omit -Only to validate and reload all sixteen hands.
 [CmdletBinding()]
 param(
-    [string]$InputFolder='D:\MA\Grip104Build',
+    [string]$InputFolder='C:\MA-Work\Grip104Build',
     [ValidateSet('Q3_Ranger','Q3_Visor','UT_Commando','UT_Xan','CS_CT','CS_T','Q3F_Trooper','Variant_Cryo')]
     [string]$Only,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
@@ -30,7 +30,7 @@ if($Only){$names=@($names | Where-Object {$_ -eq $Only})}
 $game=[IO.Path]::GetFullPath("$PSScriptRoot/../..")
 $live="$game/Content"
 $inputRoot=(Get-Item -LiteralPath $InputFolder).FullName
-$stage='D:\MA\Grip104Stage'
+$stage='C:\MA-Work\Grip104Stage'
 $ready="$stage\Ready-$([guid]::NewGuid().ToString('N'))"
 $editor="$EngineRoot/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
 $script="$PSScriptRoot/StageRosterGrip.py"

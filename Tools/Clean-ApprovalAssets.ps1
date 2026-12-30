@@ -5,8 +5,8 @@
 .DESCRIPTION
     Defaults to DRY-RUN (prints exact targets and byte totals without deleting anything).
     Only deletes when -Execute is explicitly specified.
-    Strictly scoped to <Root>\<Version> (under D:\MA\Approval) and explicit D:\MA\Verify_* folders.
-    Never touches D:\MA\ModReference, source .blend/FBX directories, builds, or the Git repository.
+    Strictly scoped to <Root>\<Version> (under C:\MA-Work\Approval) and explicit C:\MA-Work\Verify_* folders.
+    Never touches C:\MA-Work\ModReference, source .blend/FBX directories, builds, or the Git repository.
 .EXAMPLE
     pwsh -NoProfile -ExecutionPolicy Bypass -File .\Tools\Clean-ApprovalAssets.ps1 -Version v1.5.7 -PurgeAll -VerifyDirs Verify_Wave1_UE5
 .EXAMPLE
@@ -20,7 +20,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9._-]+$')]
     [string]$Version,
 
-    [string]$Root = 'D:\MA\Approval',
+    [string]$Root = 'C:\MA-Work\Approval',
 
     [switch]$KeepHighlights,
 
@@ -68,13 +68,13 @@ function Assert-SafeChild([string]$ParentFull, [string]$ChildFull, [string]$Labe
     }
 }
 
-$allowedApprovalRoot = [System.IO.Path]::GetFullPath('D:\MA\Approval').TrimEnd('\', '/')
+$allowedApprovalRoot = [System.IO.Path]::GetFullPath('C:\MA-Work\Approval').TrimEnd('\', '/')
 $resolvedRoot = [System.IO.Path]::GetFullPath($Root).TrimEnd('\', '/')
 if (-not $resolvedRoot.Equals($allowedApprovalRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
     throw "Refusing -Root outside $allowedApprovalRoot (got: $resolvedRoot). This guard prevents accidental deletion outside ModArena approval staging."
 }
 
-$maRoot = [System.IO.Path]::GetFullPath('D:\MA').TrimEnd('\', '/')
+$maRoot = [System.IO.Path]::GetFullPath('C:\MA-Work').TrimEnd('\', '/')
 $versionDir = Join-Path $resolvedRoot $Version
 Assert-SafeChild -ParentFull $resolvedRoot -ChildFull $versionDir -Label 'Approval version directory'
 
@@ -92,13 +92,13 @@ elseif ($KeepHighlights) {
 foreach ($rawVerify in $VerifyDirs) {
     if ([string]::IsNullOrWhiteSpace($rawVerify)) { continue }
     $leaf = $rawVerify.Trim()
-    # Allow either a bare folder name like Verify_Wave1_UE5 or an explicit D:\MA\Verify_* path
+    # Allow either a bare folder name like Verify_Wave1_UE5 or an explicit C:\MA-Work\Verify_* path
     if ([System.IO.Path]::IsPathRooted($leaf)) {
         $candidate = [System.IO.Path]::GetFullPath($leaf).TrimEnd('\', '/')
     }
     else {
         if ($leaf -match '[\\/]' -or $leaf -eq '.' -or $leaf -eq '..') {
-            throw "Invalid -VerifyDirs entry (expected folder name 'Verify_*' or 'D:\MA\Verify_*'): $rawVerify"
+            throw "Invalid -VerifyDirs entry (expected folder name 'Verify_*' or 'C:\MA-Work\Verify_*'): $rawVerify"
         }
         $candidate = [System.IO.Path]::GetFullPath((Join-Path $maRoot $leaf)).TrimEnd('\', '/')
     }

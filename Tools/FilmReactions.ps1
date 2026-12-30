@@ -6,7 +6,7 @@
 param(
     [string[]]$Modes=@('ArenaDM','ArenaCTF','Circuit','Relay','Salt','Instagib','InstaFreeze'),
     [int]$Seconds=40,
-    [string]$Stage='D:\MA\Reels',
+    [string]$Stage='C:\MA-Work\Reels',
     [string]$Tag='before',
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
@@ -26,7 +26,7 @@ param(
     [switch]$Knife,
     # Matched five-second Relay exercises, one actual class tool or pistol per take.
     [ValidateSet('Wrench','Injector','RailPistol')][string]$Service,
-    [ValidateSet('Spillway','PumpHouse','Sunlock','Cableworks')][string]$SurfaceArena,
+    [ValidateSet('Spillway','PumpHouse','2Fort','Well')][string]$SurfaceArena,
     # 100 frames at 60 Hz. Single uninterrupted discharge and recharge before a round reset.
     [switch]$RailCycle
 )
@@ -46,12 +46,12 @@ $chorusSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 4 
 $hammerSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 10 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $miniSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 11 -and ($AlternateHold.IsPresent -xor $Sustain.IsPresent)
 $discSurface=$SurfaceArena -and $Modes[0] -eq 'Circuit' -and $WeaponKey -eq 12 -and !$Sustain -and !$AlternateHold
-$relaySurface=$SurfaceArena -in 'Sunlock','Cableworks' -and $Modes[0] -eq 'Relay' -and !$Sustain -and !$AlternateHold
+$relaySurface=$SurfaceArena -in '2Fort','Well' -and $Modes[0] -eq 'Relay' -and !$Sustain -and !$AlternateHold
 $anchorSurface=$relaySurface -and $WeaponKey -eq 4
 $swiftSurface=$relaySurface -and $WeaponKey -eq 1
 if($Service){
     if(!$relaySurface -or $WeaponKey -or $RailCycle -or $Knife -or $Modes.Count -ne 1 -or $Seconds -ne 5){
-        throw 'Service requires -Modes Relay -Seconds 5 -SurfaceArena Sunlock or Cableworks without other weapon options'
+        throw 'Service requires -Modes Relay -Seconds 5 -SurfaceArena 2Fort or Well without other weapon options'
     }
     $Service=@{Wrench='Wrench';Injector='Injector';RailPistol='RailPistol'}[$Service]
 }
@@ -63,8 +63,8 @@ if($SurfaceArena){
     $arenaSurface=$Modes[0] -eq 'ArenaDM' -and $WeaponKey -in 1..9
     if($anchorSurface -or $swiftSurface -or $Service){
         if($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife){throw 'Swift and Anchor require one five-second Relay capture'}
-        $SurfaceArena=if($SurfaceArena -eq 'Sunlock'){'Sunlock'}else{'Cableworks'}
-    }elseif($SurfaceArena -in 'Sunlock','Cableworks'){throw 'Use Relay key 1 or 4, or Service, on Sunlock and Cableworks'}
+        $SurfaceArena=if($SurfaceArena -eq '2Fort'){'2Fort'}else{'Well'}
+    }elseif($SurfaceArena -in '2Fort','Well'){throw 'Use Relay key 1 or 4, or Service, on 2Fort and Well'}
     elseif($Modes.Count -ne 1 -or $Seconds -ne 5 -or $Knife -or
        (!$duetSurface -and !$chorusSurface -and !$hammerSurface -and !$miniSurface -and !$discSurface -and !$loadSurface -and ((!$arenaSurface -and !$railSurface) -or !$Sustain -or $AlternateHold))){
         throw 'SurfaceArena requires five seconds. Use Sustain for ArenaDM keys 1..9 or rail key 1, AlternateHold for Circuit 3 or 8, Sustain or AlternateHold for Circuit 1, 4, 10 or 11. Circuit 12 uses neither switch.'
@@ -86,7 +86,7 @@ $urls=@{
     Instagib='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=INSTAGIB?Front=Match?Profile=Foundry?TimeLimit=0'
     InstaFreeze='/Script/ModArena.ArenaMode?Arena=Foundry?Mode=INSTAFREEZE?Front=Match?Profile=Foundry?TimeLimit=0'
     Circuit ='/Script/ModArena.CircuitMode?Arena=PumpHouse?Mode=DM?Front=Match?Profile=Foundry?TimeLimit=0'
-    Relay   ='/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Front=Match?TimeLimit=0'
+    Relay   ='/Script/ModArena.RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Front=Match?TimeLimit=0'
     Salt    ='/Script/ModArena.SaltRunMode?Arena=Saltworks?Mode=SALTRUN?Front=Match?Profile=Foundry'
 }
 # Zero on the keyboard selects BFG10K only in arenas with its pickup.
@@ -2763,7 +2763,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
     if($swift){$mesh='SM_Swift158'; $swiftEyes=@{}}
     $hands=if($Playlist -eq 'Instagib'){0}else{2}
     if($ServiceItem){
-        if($Key -or $Cycle -or $Playlist -ne 'Relay' -or $Arena -notin 'Sunlock','Cableworks' -or
+        if($Key -or $Cycle -or $Playlist -ne 'Relay' -or $Arena -notin '2Fort','Well' -or
            $ServiceItem -cnotin 'Wrench','Injector','RailPistol'){throw 'Invalid Relay service context'}
         $mesh="SM_${ServiceItem}158"
         $hands=if($ServiceItem -eq 'Injector'){2}else{1}
@@ -2864,7 +2864,7 @@ function Measure-ReelSurface([string]$Log,[string]$Arena,[int]$Key,[string]$Play
         ++$next
     }
     if($next -ne $frames -or $first -lt 0){throw "Incomplete surface evidence for $mesh through f=$($next-1) in $Log"}
-    if($direct -ne ($samples*[int]($Arena -in 'Spillway','Sunlock'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
+    if($direct -ne ($samples*[int]($Arena -in 'Spillway','2Fort'))){throw "Unexpected direct light at $direct of $samples samples on $Arena in $Log"}
     if($vault -or $wisp){
         # The hold verifier credits each input, ammo debit and pre-tick display.
         # Pair its next-tick read with the actual rendered meter and collar.

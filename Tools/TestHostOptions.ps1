@@ -49,12 +49,12 @@ function Test-HostConfiguration([string[]]$Responses,[hashtable]$Expected,[strin
     }
 }
 Test-HostConfiguration @('','','','','') @{Mode='DM';Profile='Foundry';Arena='PumpHouse';Goal=0;TimeLimit=600;Switches=0}
-Test-HostConfiguration @('','ctf','cableworks','3','y','orbit','0','Y','N','','Y') @{Mode='CTF';Profile='Orbit';Arena='Cableworks';Goal=3;TimeLimit=0;Switches=9}
-Test-HostConfiguration @('','CTF','','5','') @{Arena='Sunlock';Goal=5}
+Test-HostConfiguration @('','ctf','well','3','y','orbit','0','Y','N','','Y') @{Mode='CTF';Profile='Orbit';Arena='Well';Goal=3;TimeLimit=0;Switches=9}
+Test-HostConfiguration @('','CTF','','5','') @{Arena='2Fort';Goal=5}
 Test-HostConfiguration @('','TDM','Spillway','30','Y','','60','Y','Y','Y','Y') @{Arena='Spillway';Goal=30;TimeLimit=3600;Switches=15}
 Test-HostConfiguration @('','FREEZE','Foundry','Y','','','Y','Y','') @{Mode='FREEZE';Goal=0;Switches=6}
 Test-HostConfiguration @('','INSTAFREEZE','','') @{Mode='INSTAFREEZE';Goal=0;Switches=0}
-Test-HostConfiguration @('','DM','Sunlock') @{} 'Unknown arena'
+Test-HostConfiguration @('','DM','2Fort') @{} 'Unknown arena'
 Test-HostConfiguration @('','','','31') @{} 'Choose a score'
 Test-HostConfiguration @('','','','','Y','','61') @{} 'Choose 0'
 Test-HostConfiguration @('','','','','Y','custom') @{} 'Unknown profile'
@@ -62,8 +62,8 @@ Test-HostConfiguration @('','Unknown') @{} 'Unknown mode'
 Test-HostConfiguration @('WAN') @{} 'Expected Enter'
 Test-HostConfiguration @('','SALTRUN','') @{Mode='SALTRUN';Profile='Foundry';Arena='Saltworks';Goal=2;TimeLimit=0;Switches=0} -Conversions
 Test-HostConfiguration @('','SALTRUN','Y','Orbit','Y','','Y','Y') @{Profile='Orbit';Goal=2;TimeLimit=0;Switches=13} -Conversions
-Test-HostConfiguration @('','RELAY','','3','') @{Mode='RELAY';Arena='Sunlock';Goal=3} -Conversions
-Test-HostConfiguration @('','RELAY','Cableworks','2','Y','','0','','Y','','') @{Arena='Cableworks';Goal=2;TimeLimit=0;Switches=2} -Conversions
+Test-HostConfiguration @('','RELAY','','3','') @{Mode='RELAY';Arena='2Fort';Goal=3} -Conversions
+Test-HostConfiguration @('','RELAY','Well','2','Y','','0','','Y','','') @{Arena='Well';Goal=2;TimeLimit=0;Switches=2} -Conversions
 Test-HostConfiguration @('','RELAY','Foundry') @{} 'Unknown arena' -Conversions
 Test-HostConfiguration @('','SURGE','','') @{Mode='SURGE';Arena='Conduit';Profile='Surge';Goal=0;Switches=2} -Conversions
 Test-HostConfiguration @('','SURGE','5','Y','2','Y','','Y') @{Arena='Conduit';Goal=5;TimeLimit=120;Switches=11} -Conversions
@@ -71,12 +71,12 @@ Test-HostConfiguration @('','CIRCUIT') @{} 'Unknown mode'
 Test-HostConfiguration @('','CIRCUIT') @{} 'Unknown mode' -Release Echo
 Test-HostConfiguration @('','CIRCUIT') @{} 'Unknown mode' -Release MissingHeader
 Test-HostConfiguration @('','CIRCUIT') @{} 'Unknown mode' -Release MissingLabel
-Test-HostConfiguration @('','RELAY','','3','') @{Mode='RELAY';Arena='Sunlock'} -Release Echo
+Test-HostConfiguration @('','RELAY','','3','') @{Mode='RELAY';Arena='2Fort'} -Release Echo
 Test-HostConfiguration @('','SURGE','','') @{Mode='SURGE';Arena='Conduit';Switches=2} -Release Circuit
 Test-HostConfiguration @('','circuit','','','') @{Mode='CIRCUIT';Profile='Foundry';Arena='PumpHouse';Switches=0;Goal=0;TimeLimit=600} -Release Circuit
 Test-HostConfiguration @('','Circuit','foundry','1','') @{Mode='CIRCUIT';Arena='Foundry';Goal=1} -Release Circuit
 Test-HostConfiguration @('','CIRCUIT','Spillway','30','Y','0','Y','Y','Y','Y') @{Arena='Spillway';Profile='Foundry';Goal=30;TimeLimit=0;Switches=15} -Release Circuit
-Test-HostConfiguration @('','CIRCUIT','Sunlock') @{} 'Unknown arena' -Release Circuit
+Test-HostConfiguration @('','CIRCUIT','2Fort') @{} 'Unknown arena' -Release Circuit
 Test-HostConfiguration @('','CIRCUIT','Conduit') @{} 'Unknown arena' -Release Circuit
 # Older conversions may lack the source entirely or predate extended series.
 # Both must still accept the old movement responses immediately after Profile.
@@ -96,6 +96,6 @@ Test-HostConfiguration @('','INSTAFREEZE','','5','') @{Goal=5;TimeLimit=0} -Rele
 Test-HostConfiguration @('','FREEZE','','2') @{} 'Choose 3 to 30' -Release Extended
 Test-HostConfiguration @('','INSTAFREEZE','','31') @{} 'Choose 3 to 30' -Release Extended
 Test-HostConfiguration @('','Modern Strike','') @{Mode='SALTRUN';Arena='Saltworks'} -Release Extended
-Test-HostConfiguration @('','Squad Fortress','','','') @{Mode='RELAY';Arena='Sunlock'} -Release Extended
+Test-HostConfiguration @('','Squad Fortress','','','') @{Mode='RELAY';Arena='2Fort'} -Release Extended
 Test-HostConfiguration @('','Unreal Shooter','','','') @{Mode='CIRCUIT';Arena='PumpHouse'} -Release Extended
 "PASS 48 desktop server configurations and refusal cases"

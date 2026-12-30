@@ -1,11 +1,13 @@
 # Fortress arenas
 
+> **Retired December 28, 2026.** Sunlock and Cableworks are no longer in any menu, map list or rotation. [2Fort](../../Mods/Fortress/2Fort.map.json) is the main fort map, and an old setting, server plan or address that names either map starts 2Fort. Their two data files still ship so that a new game can join an older server. Everything below is history.
+
 The Godot project at revision `eecdc4ba3756df306bc8920bc73aa2d559185012` defines two procedural selectors in `mods/fortress/maps`. Both descriptors have an empty geometry field. Their actual layouts are created by scripts. The UE maps retain the IDs as provenance and the distinction between ground and elevated capture. They are independent layouts.
 
 - `src/arena/twofort_builder.gd` builds a canyon with stone fortresses, a moat, a covered timber bridge, upper rooms and skylights. Sunlock uses a dry industrial basin. Its inspection walk does not reproduce the original moat, bridge or fort interiors.
 - `src/arena/arena_builder.gd` builds Twin Forts in `_build_twinforts_layout`. It includes a bridge roof route, gated approaches, upper battlements, ramps, four jump pads and resupply. Cableworks has a playable raised return. Compare each route and resupply location separately before declaring the Godot map complete.
 
-Open **Mods → Squad Fortress → Play Two Forts** for Sunlock or **Play Twin Forts** for Cableworks. The dimensions, floor plans, scenery and names here are original. The Unreal maps use the project's existing [surface library](../Art/SurfaceSources.md).
+The dimensions, floor plans, scenery and names here are original. The Unreal maps use the project's existing [surface library](../Art/SurfaceSources.md).
 
 | UE layout | Legacy source selector | Size | Objective |
 | --- | --- | --- | --- |
@@ -73,7 +75,7 @@ Each map passed eight captures and two recoveries per profile at 60 simulation s
 
 ## Relay class mode
 
-Launch `./Tools/StartLocalRotation.ps1 -Config Mods/relay-host.json` for a local eight-slot host. Join using the printed address. The first match runs on Sunlock and the next on Cableworks. Rejoin on the same address after the next host starts. The default rotation length is 900 seconds per map. Use the game class `/Script/ModArena.RelayMode` for this CTF variant. The class inherits flag handling from the base game. Players can still launch ordinary CTF on either layout.
+Launch `./Tools/StartLocalRotation.ps1 -Config Mods/relay-host.json` for a local eight-slot host. Join using the printed address. The first match runs on 2Fort and the next on Well. Rejoin on the same address after the next host starts. The default rotation length is 900 seconds per map. Use the game class `/Script/ModArena.RelayMode` for this CTF variant. The class inherits flag handling from the base game. Players can still launch ordinary CTF on either layout.
 
 At a friendly spawn with full health, press **1** to play Courier or **2** to play Warden. Couriers move at 110% of profile speed. Wardens move at 90%. A living Warden within 600 cm of the home flag stand restores 5 health per second to living teammates in that area, including the Warden. Extra Wardens do not multiply the bonus. Carriers cannot switch classes. Class choice persists through respawns.
 

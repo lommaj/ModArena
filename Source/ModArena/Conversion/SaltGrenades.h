@@ -28,6 +28,9 @@ public:
 private:
     friend class ASaltRunner;
     friend class FSaltGrenadeTest;
+    friend class FInfernoThrowTest;
+    friend class FNukeThrowTest;
+    friend class FBlockThrowTest;
     UPROPERTY(Replicated) uint8 Payload=0;
     UPROPERTY(Replicated) double BurstAt=-1;
     UPROPERTY(Replicated) int32 ReleasePlayer=INDEX_NONE;

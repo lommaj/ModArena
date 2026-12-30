@@ -1,8 +1,8 @@
 """ModArena 1.5.1 High-Craft Meshy PBR Weapon Finishing Pipeline (Blender 5.3.1).
 
 Upgrades all 35 non-Modern-Strike weapons (19 brand-new Ultra-4K Meshy 7.5 downloads
-in D:\\MA\\MeshyWeapons\\Batch151\\<Name>\\ plus 16 existing Q3A/UT99 Meshy 7.5 weapons
-from D:\\MA\\MeshyWeapons\\Ready\\SM_<Name>.fbx) from plain single-texture meshes into
+in C:\\MA-Work\\MeshyWeapons\\Batch151\\<Name>\\ plus 16 existing Q3A/UT99 Meshy 7.5 weapons
+from C:\\MA-Work\\MeshyWeapons\\Ready\\SM_<Name>.fbx) from plain single-texture meshes into
 multi-material AAA FPS firearms with BVH-surface-snapped hard-surface Blender details:
   - Rear-angled 5-bar glowing charge / ammo LED gauge in a beveled bezel
   - Micro diagnostic LED cluster (LEDGreen + LEDAmber in BrassCopper bezels + ribs)
@@ -23,9 +23,9 @@ CLI Usage:
   blender --background --factory-startup --python PolishMeshyPBR.py -- <out_dir> [names_csv_or_all] [skip_renders]
 
 Examples:
-  blender --background --factory-startup --python PolishMeshyPBR.py -- D:\\MA\\ArmoryMeshy151
-  blender --background --factory-startup --python PolishMeshyPBR.py -- D:\\MA\\ArmoryMeshy151 Prism,Lance,Bloom
-  blender --background --factory-startup --python PolishMeshyPBR.py -- D:\\MA\\ArmoryMeshy151 all skip_renders
+  blender --background --factory-startup --python PolishMeshyPBR.py -- C:\\MA-Work\\ArmoryMeshy151
+  blender --background --factory-startup --python PolishMeshyPBR.py -- C:\\MA-Work\\ArmoryMeshy151 Prism,Lance,Bloom
+  blender --background --factory-startup --python PolishMeshyPBR.py -- C:\\MA-Work\\ArmoryMeshy151 all skip_renders
 """
 import sys
 sys.dont_write_bytecode = True
@@ -46,11 +46,11 @@ from mathutils.bvhtree import BVHTree
 # ---------------------------------------------------------------------------
 # Directories & Strict Exclusions
 # ---------------------------------------------------------------------------
-MESHY_ROOT = Path(r'D:\MA\MeshyWeapons')
+MESHY_ROOT = Path(r'C:\MA-Work\MeshyWeapons')
 BATCH151_DIR = MESHY_ROOT / 'Batch151'
 READY_DIR = MESHY_ROOT / 'Ready'
 READY_MANIFEST_PATH = READY_DIR / 'manifest.json'
-DEFAULT_OUT_DIR = Path(r'D:\MA\ArmoryMeshy151')
+DEFAULT_OUT_DIR = Path(r'C:\MA-Work\ArmoryMeshy151')
 
 MODERN_STRIKE = frozenset({
     'Wave', 'SaltPrism', 'Chime', 'Skip', 'Reach', 'Fold', 'Spark', 'Veil', 'Knot',
@@ -318,8 +318,8 @@ def find_weapon_source(name, out_dir):
     """Locate FBX + PBR texture maps for a weapon.
 
     Priority:
-      (a) D:\\MA\\MeshyWeapons\\Batch151\\<Name>\\*.fbx (brand-new Ultra-4K Meshy 7.5)
-      (b) D:\\MA\\MeshyWeapons\\Ready\\SM_<Name>.fbx (16 existing Q3A/UT99 weapons)
+      (a) C:\\MA-Work\\MeshyWeapons\\Batch151\\<Name>\\*.fbx (brand-new Ultra-4K Meshy 7.5)
+      (b) C:\\MA-Work\\MeshyWeapons\\Ready\\SM_<Name>.fbx (16 existing Q3A/UT99 weapons)
     Returns dict or None if no FBX is available yet.
     """
     if name in MODERN_STRIKE:
@@ -354,7 +354,7 @@ def find_weapon_source(name, out_dir):
     if ready_fbx.is_file():
         tex_dirs = [MESHY_ROOT / name, READY_DIR]
         imgs = []
-        # Gather extracted images inside D:\MA\MeshyWeapons\<Name>\ first
+        # Gather extracted images inside C:\MA-Work\MeshyWeapons\<Name>\ first
         wdir = MESHY_ROOT / name
         if wdir.is_dir():
             imgs.extend(p for p in wdir.rglob('*') if p.is_file() and p.suffix.lower() in IMAGE_EXTS)

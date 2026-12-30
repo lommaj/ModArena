@@ -48,7 +48,7 @@ bool FArenaRoomReadability::RunTest(const FString&)
             Values.Add(Value);
         };
         ArenaRoomLayout::Draw(*Metrics,{},Seats,C.Bots,15,C.Teams?TEXT("TDM"):TEXT("DM"),
-            TEXT("FOUNDRY    /    30 frags    /    10:00"),TEXT("CABLEWORKS"),Box,Text);
+            TEXT("FOUNDRY    /    30 frags    /    10:00"),TEXT("LONGESTYARD"),Box,Text);
         const int32 Visible=FMath::Min(C.Count,8);
         TestEqual(Id+TEXT("roster count"),Rows.Num(),Visible);
         TestTrue(Id+TEXT("active rules"),Values.Contains(TEXT("Low gravity / Double jump / Rocket jump / Penetration")));

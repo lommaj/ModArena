@@ -26,7 +26,7 @@ import shutil
 import sys
 import uuid
 
-STAGE = Path('D:/MA/PlayerArms99').resolve()
+STAGE = Path('C:/MA-Work/PlayerArms99').resolve()
 SCRIPT = Path(__file__).resolve()
 CONTENT = SCRIPT.parents[3] / 'Content'
 NAMES = ('Q3_Ranger', 'Q3_Visor', 'UT_Commando', 'UT_Xan',

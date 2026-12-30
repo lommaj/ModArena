@@ -153,7 +153,12 @@ void AArenaMode::BeginPlay()
         Match->Notice=TEXT("Profile unavailable. Using Foundry rules.");
         Match->Rules.Load(TEXT("Foundry"));
     }
-    const FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
+    FString Layout=UGameplayStatics::ParseOption(OptionsString,TEXT("Arena"));
+    // Sunlock and Cableworks are retired. An old shortcut, server setting or rotation gets 2Fort.
+    if(Layout==TEXT("Sunlock") || Layout==TEXT("Cableworks")){
+        UE_LOG(LogTemp,Display,TEXT("ARENA %s is retired. Using 2Fort."),*Layout);
+        Layout=TEXT("2Fort");
+    }
     const bool bClassicArena=Layout==TEXT("LongestYard") || Layout==TEXT("CampingGrounds") || Layout==TEXT("SpaceCTF") ||
         Layout==TEXT("Deck16") || Layout==TEXT("FacingWorlds") || Layout==TEXT("Morpheus");
     const bool bSaltMap=GetClass()->GetName()=="SaltRunMode" &&

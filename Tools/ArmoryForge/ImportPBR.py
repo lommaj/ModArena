@@ -2,7 +2,7 @@
 
 Creates /Game/Pickups/Armory/Materials/M_Forge_<Name> shaders wired with
 /Game/Pickups/Aegis/T_MA_Brushed_N & T_MA_Grip_N micro-detail normals,
-imports all 25 FBX meshes from D:\\MA\\ArmoryPBR\\ into /Game/Pickups/Armory/,
+imports all 25 FBX meshes from C:\\MA-Work\\ArmoryPBR\\ into /Game/Pickups/Armory/,
 binds every material slot (verifying mandatory 'Ion' slot on all 36!),
 and enhances Modern Strike (FORGE-5) M_<Name>_Signal shaders while leaving
 Modern Strike meshes and Reloads/ split pairs untouched.
@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import unreal as u
 
-SRC = Path(os.environ.get('MODARENA_FORGE_PBR_DIR', r'D:\MA\ArmoryPBR'))
+SRC = Path(os.environ.get('MODARENA_FORGE_PBR_DIR', r'C:\MA-Work\ArmoryPBR'))
 DEST = '/Game/Pickups/Armory'
 MAT_DIR = DEST + '/Materials'
 AEGIS = '/Game/Pickups/Aegis'

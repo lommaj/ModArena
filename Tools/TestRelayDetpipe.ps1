@@ -23,7 +23,7 @@ $start.CreateNoWindow=$true
 $start.WindowStyle='Hidden'
 $start.RedirectStandardOutput=$true
 $start.Environment['UE_SKIP_UBT_SDK_SETUP']='1'
-$url='/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=Sunlock?Mode=CTF?Profile=Foundry?Target=2?TimeLimit=600?Front=Match'
+$url='/Engine/Maps/Entry?game=/Script/ModArena.RelayMode?Arena=2Fort?Mode=CTF?Profile=Foundry?Target=2?TimeLimit=600?Front=Match'
 foreach($a in @("$Root\ModArena.uproject",$url,'-game','-d3d12','-RenderOffscreen','-windowed','-ForceRes',
     '-ResX=1280','-ResY=720','-NoSplash','-NoLiveCoding','-nosound','-unattended','-nop4','-NoMessaging',
     '-DisablePlugins=ModelContextProtocol','-NoTrace','-NoTraceServer','-NoSteam',
@@ -75,7 +75,7 @@ try{
         if($lit -lt 24){throw "Blank $name"}
     }
     # Look for the casing's cyan inlays next to the amber bands. Either color
-    # alone is also present in Sunlock, the HUD and the hit decals.
+    # alone is also present in 2Fort, the HUD and the hit decals.
     # Seated and Empty use the same camera, so compare the actual inlay pixels.
     $cleared=0
     foreach($name in 'Flight','Seated','Empty'){

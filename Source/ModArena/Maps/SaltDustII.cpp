@@ -9,8 +9,15 @@ void AArenaState::BuildDustII()
     bHasHealthItem=false;
     Spawn=SaltMap::Start(Layout,0,0);
     const FLinearColor Sand(.78f,.61f,.41f),Lime(.82f,.72f,.53f),Ochre(.63f,.36f,.19f),Oak(.34f,.19f,.08f);
+    // The shared block has rounded edges that stretch with its scale. They leave
+    // grooves between floors and see-through slits between walls, roofs and doors.
+    // Only loose cover and the round buttresses keep them.
+    auto* Square=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
     auto Solid=[&](FVector At,FVector Size,FRotator Angle,const TCHAR* Kind,FLinearColor Paint,bool Timber=false){
         if(auto* C=Surface(At,Size,Paint,Timber?0:2,true)){
+            const FStringView Part(Kind);
+            const bool Rounded=Part==TEXT("FortCrate") || Part==TEXT("FortKeyCrate") || Part==TEXT("FortCart") || Part==TEXT("FortSupport");
+            if(Square && !Rounded) C->SetStaticMesh(Square);
             C->SetWorldRotation(Angle);
             TagSaltSurface(C,Timber?ESaltMat::Wood:ESaltMat::Brick);
             C->ComponentTags.Add(FName(Kind));
@@ -23,10 +30,10 @@ void AArenaState::BuildDustII()
               FRotator::ZeroRotator,Kind,Paint);
     };
     auto Floor=[&](double U,double V,double X,double Y,double H){
-        Rect(U,V,X,Y,-200,H,TEXT("FortFloor"),Sand);
+        Rect(U,V,X,Y,-420,H,TEXT("FortFloor"),Sand);
     };
     auto Wall=[&](double U,double V,double X,double Y,double H=1100.){
-        Rect(U,V,X,Y,-210,H,TEXT("FortWall"),Lime);
+        Rect(U,V,X,Y,-430,H,TEXT("FortWall"),Lime);
     };
     auto Rail=[&](double U,double V,double X,double Y,double Z,double H=87.){
         Rect(U,V,X,Y,Z,Z+H,TEXT("FortRail"),Ochre);
@@ -41,169 +48,192 @@ void AArenaState::BuildDustII()
         Solid(P+D*.5-Tilt.RotateVector({0,0,20}),{D.Size()+5.,Width*FortScale,40},Tilt,
             Steps?TEXT("FortSteps"):TEXT("FortBank"),Sand);
     };
-    auto Crate=[&](double U,double V,double Z,double Size=18.,double H=176.,double Yaw=0.){
-        Solid(FortPoint(U,V,Z+H*.5),{Size*FortScale,Size*FortScale,H},{0,Yaw,0},TEXT("FortCrate"),Oak,true);
+    // Close the space beneath a ramp. Each step stays inside the slab above it
+    // and overlaps its neighbours by 1 cm, so no trace slips between them.
+    auto Fill=[&](FVector A,FVector B,double Width){
+        const FVector Low=A.Z<B.Z?A:B,D=(A.Z<B.Z?B:A)-Low;
+        const int32 Steps=FMath::CeilToInt(D.Z/28.);
+        const double Along=FVector2D(D.X,D.Y).Size()/Steps*FortScale+1.;
+        for(int32 I=0;I<Steps;++I){
+            const FVector P=Low+D*((I+.5)/Steps);
+            const double Top=Low.Z+D.Z*I/Steps-4.;
+            const bool East=FMath::Abs(D.X)>FMath::Abs(D.Y);
+            Solid(FortPoint(P.X,P.Y,(Top-430.)*.5),{East?Width*FortScale:Along,East?Along:Width*FortScale,Top+430.},
+                FRotator::ZeroRotator,TEXT("FortFill"),Lime);
+        }
+    };
+    // Sink carries a crate down into sloping ground without moving its top.
+    auto Crate=[&](double U,double V,double Z,double Size=18.,double H=176.,double Yaw=0.,double Sink=0.){
+        Solid(FortPoint(U,V,Z+(H-Sink)*.5),{Size*FortScale,Size*FortScale,H+Sink},{0,Yaw,0},TEXT("FortCrate"),Oak,true);
+    };
+    // Free-standing wall running from A to B at any angle. Positive thickness
+    // extends to the left of travel on the overhead, negative to the right.
+    auto Slant=[&](double U,double V,double X,double Y,double Thick,double H){
+        const FVector A=FortPoint(U,V,0),D=FortPoint(X,Y,0)-A;
+        const FVector Side=FVector(D.Y,-D.X,0).GetSafeNormal()*Thick*FortScale*.5;
+        Solid(A+D*.5+Side+FVector(0,0,(H-430.)*.5),{D.Size(),FMath::Abs(Thick)*FortScale,H+430.},
+              {0,D.Rotation().Yaw,0},TEXT("FortWall"),Lime);
     };
     // Paired leaves with a walkable gap and a load-bearing stone header.
-    auto Gate=[&](double U,double V,double Z,bool Vertical=false){
+    // Vertical openings are crossed east-west, the others north-south.
+    auto Gate=[&](double U,double V,double Z,bool Vertical,double Width,double Angle){
+        const double Half=Width*.25,Grip=4./FortScale;
+        const double Rad=FMath::DegreesToRadians(Angle);
         for(double Sign:{-1.,1.}){
-            const double Angle=U==706?39.:U==840?-37.:0.;
-            const double Half=Angle!=0.?17.:10.;
-            const double Off=Sign*(32.-Half*FMath::Cos(FMath::DegreesToRadians(Angle)));
-            const double Swing=Half*FMath::Sin(FMath::DegreesToRadians(Angle));
-            Solid(FortPoint(U+(Vertical?Swing:Off),V+(Vertical?Off:0),Z+175),
-                {20,2.*Half*FortScale,350},{0,Vertical?90.+Sign*Angle:0.,0},TEXT("FortGate"),Oak,true);
+            // Seat the hinge edge 8 cm inside the jamb.
+            const double Off=Sign*(Width*.5-(Half-Grip)*FMath::Cos(Rad));
+            const double Swing=(Half+Grip)*FMath::Sin(Rad);
+            Solid(FortPoint(U+(Vertical?Swing:Off),V+(Vertical?Off:Swing),Z+175),
+                {20,2.*Half*FortScale+8.,350},{0,(Vertical?90.:0.)+Sign*Angle,0},TEXT("FortGate"),Oak,true);
         }
-        Solid(FortPoint(U,V,Z+547),{10*FortScale,64*FortScale,362},{0,Vertical?90.:0.,0},
+        // The lintel spans the swing of the leaves and closes the slot above them.
+        const double Swept=2.*Half*FMath::Sin(Rad);
+        Solid(FortPoint(U+(Vertical?Swept*.5:0),V+(Vertical?0:Swept*.5),Z+370),
+            {(FMath::Abs(Swept)+4.)*FortScale,Width*FortScale+8.,50},{0,Vertical?90.:0.,0},TEXT("FortVault"),Lime);
+        Solid(FortPoint(U,V,Z+547),{10*FortScale,Width*FortScale+8.,362},{0,Vertical?90.:0.,0},
             TEXT("FortArch"),Lime);
     };
 
-    // Attackers stand on the south ridge. Both forks descend away from it.
-    Floor(420,713,648,988,435);
-    Bank({338,948,220},{420,948,435},80);
-    Wall(337,805,420,908,1340); Wall(335,780,389,810,1170);
-    Wall(41,987,338,1014,987); Wall(338,984,663,1016,1110);
-    Wall(646,860,668,1000); Wall(640,713,752,863);
-    Wall(387,727,420,909,1240); Wall(378,642,387,730);
-    Wall(382,720,437,745,1170);
-    Wall(482,731,579,817,1410);
-    Wall(469,749,591,800,1380);
-    Wall(478,852,546,866,521);
-    Crate(432,838,435,17,125); Crate(609,818,435,17,169);
+    // Shapes and floor heights follow the CS:GO layout: overhead pixels in plan
+    // and 3.068 cm per source unit in height, with Long at 215 cm.
 
-    // Outside B, upper and lower tunnels. A two-flight stair drops 270 cm.
-    Floor(53,802,338,987,220); Floor(68,597,268,802,220);
-    Wall(42,801,68,991,954); Wall(54,590,68,805,1050);
-    Wall(65,586,161,607); Wall(195,586,272,607);
-    Wall(258,601,381,800,1235); Wall(258,795,338,815,1120);
-    Wall(320,799,338,908,1015);
-    Floor(161,530,195,607,220);
-    Wall(119,530,161,599,942); Wall(195,530,263,599,942);
-    Beam(161,533,195,602,590,890);
-    Floor(49,473,286,532,220); Floor(104,360,148,473,220);
-    Wall(33,458,53,548,974); Wall(47,436,104,473,958);
-    Wall(47,530,161,552,932); Wall(193,530,302,551,932);
-    Wall(88,359,104,473,921); Wall(148,406,272,473,994);
-    Beam(48,473,149,530,700,774); Beam(166,473,247,530,700,774);
-    Beam(263,473,287,530,700,774); Beam(104,408,148,473,635,765);
-    Floor(286,510,324,532,220);
-    Bank({305,510,220},{305,452,-50},38,true);
-    Floor(286,411,437,452,-50); Floor(324,452,437,466,-50);
-    Wall(257,315,412,411,1020); Wall(264,398,286,473,900);
-    Wall(324,466,419,630,1190); Wall(303,531,333,649,1175);
-    Beam(286,411,419,466,365,492); Beam(286,466,324,531,703,765);
-    Wall(148,357,185,376,823); Wall(145,402,257,416,950);
-    Wall(245,305,260,410,916);
-    Floor(148,360,250,408,220);
-    Crate(94,894,220,21,212); Crate(118,894,220,21,144); Crate(225,779,220);
-    Crate(79,498,220,21,240); Crate(213,484,220,18,141); Crate(347,421,-50,17,173);
+    // T spawn is the high ground. It falls east to top mid and north to the tunnels.
+    Floor(57,880,440,985,608); Floor(155,765,345,880,608); Floor(40,845,90,880,608);
+    Bank({440,941.5,608},{570,941.5,215},123); Fill({440,941.5,608},{570,941.5,215},123);
+    Bank({122.5,880,608},{122.5,765,220},65);
+    Wall(40,868,57,985,1240); Slant(57,880,92,847,20,1240); Wall(76,757,90,852,1240);
+    Wall(40,973,155,990,1240); Wall(140,980,340,998,1240); Wall(328,976,490,994,1240);
+    Wall(474,976,490,1020,1240); Wall(490,1003,620,1020,1240); Wall(605,965,680,1020,1240);
+    Wall(665,828,682,980,1200); Wall(648,828,756,846,1200); Wall(648,828,682,880,1200);
+    Wall(155,765,162,878,706); Wall(155,763,243,769,706);
+    Wall(243,727,300,770,1240); Wall(262,769,300,792,1240); Slant(243,769,264,792,14,1240);
+    Wall(300,690,446,770,1240); Wall(345,769,446,880,1240);
+    Wall(440,874,500,880,706); Wall(500,874,565,880,500);
+    // Low blocks stand where the parked vehicles give cover.
+    Wall(100,931,141,946,740); Wall(326,828,343,875,740); Wall(429,156,488,178,-45);
+    Crate(311,776,608,12,141); Crate(172,778,608,14,150); Crate(172,797,608,14,150);
+    Crate(354,887,608,13,141); Crate(238,751,220,12,135); Crate(249,722,220,13,160);
 
-    // Western site, rear platform and window looking out over the climb from CT.
-    Floor(42,214,252,360,220); Floor(144,95,252,214,220);
-    Floor(57,24,144,182,302); Bank({100.5,214,220},{100.5,182,302},87);
-    Wall(44,10,155,24,915); Wall(44,20,57,216,1030);
-    Wall(144,22,161,95,900); Wall(146,84,255,96,1000);
-    Wall(30,210,48,368,1050); Wall(44,353,91,371,970);
-    Wall(246,93,264,137,1060); Wall(246,178,264,228,960);
-    Wall(246,292,264,354,1050);
-    Wall(246,137,264,178,303); Beam(246,137,264,178,565,960);
-    Gate(253,260,220,true);
-    Crate(143,228,220,19,152); Crate(108,61,302,22,213);
-    Crate(108,61,515,18,135); Crate(228,183,220,17,160);
-    Crate(81,172,302,16,164); Crate(229,321,220,18,128,-14);
-    Rail(53,28,60,174,302); Rail(149,108,155,206,220,58);
-    // The cut through the rock drops to the defender arcade.
-    Floor(252,105,267,310,220);
-    Bank({267,209,220},{407,209,-50},202);
-    Wall(254,85,322,108,1150); Wall(322,95,368,129,970);
-    Wall(366,104,459,149,859); Wall(445,108,621,135,840);
-    Wall(255,303,410,331,860);
-    Floor(407,129,613,307,-50); Floor(613,199,677,303,-50); Floor(410,307,500,440,-50);
-    Wall(403,300,423,409,936); Wall(497,295,613,398,1115);
-    Wall(500,126,613,199,1150);
-    Beam(502,199,613,295,389,1125);
-    Wall(407,394,429,406,805); Wall(493,394,506,406,807);
-    Gate(461,400,-50); Wall(493,404,500,440,342);
-    Crate(485,435,-50,20,208); Crate(275,198,206,16,151);
-    Crate(522,214,-50,19,167); Crate(568,285,-50,17,143);
-    // Lower mid falls away immediately beside the raised catwalk.
-    Wall(416,466,437,590,1040);
-    Bank({468.5,440,-50},{468.5,596,345},63);
-    Floor(437,596,500,632,345);
-    Bank({468.5,632,345},{468.5,713,435},63);
-    Wall(408,466,437,598,1135); Wall(382,590,437,639,1120);
-    Wall(375,632,437,675,1090); Wall(375,670,387,735,1170); Wall(376,648,435,675,1158);
-    Floor(385,675,437,723,435);
-    Wall(415,404,437,411,823);
-    Floor(500,398,548,640,345); Floor(548,398,677,470,345);
-    Rail(500,410,504,565,345,42); Rail(505,395,610,401,345,58);
-    Wall(548,470,661,641,1245); Wall(670,307,689,481,1200);
-    Floor(500,640,520,713,345);
-    Bank({520,676.5,345},{616,676.5,435},73);
-    Floor(616,640,640,713,435);
-    Crate(570,700,392,15,126); Crate(535,487,345,14,150);
-    // Short bridge. There are two traversable floors over the same crossing.
-    Floor(613,132,677,199,495);
-    Beam(613,199,677,303,397,495);
-    Floor(613,303,677,340,495);
-    Bank({641.5,402,345},{641.5,340,495},57,true);
-    Wall(607,304,614,398,1010);
-    Rail(613,199,617,301,495,69); Rail(672,231,677,303,495,65);
-    Wall(613,116,777,135,1110); Wall(676,301,836,320,1070);
-    Crate(662,326,495,14,181);
-    // Raised A, low cross under short, sloping road and a separate uphill
-    // entry. Thin perimeter stones leave the full lower street playable.
-    Floor(677,135,846,225,495); Floor(776,57,846,135,495);
-    Floor(677,225,700,301,-50);
-    Bank({700,263,-50},{846,263,215},76);
-    Rail(678,219,794,225,495,61); Rail(840,147,846,225,495,55);
-    Wall(761,47,776,135,1120); Wall(771,45,948,57,1166);
-    Wall(932,55,946,248,1193);
-    Floor(846,57,932,136,495);
-    Bank({889,136,495},{889,232,215},86);
-    Floor(846,232,936,370,215); Wall(917,361,942,498,1000);
-    Wall(928,235,982,249,995); Wall(967,246,984,376,978);
-    Floor(936,246,968,371,215);
-    Wall(923,360,978,377,1089);
-    Crate(703,207,495,20,159); Crate(703,207,654,19,142);
-    Crate(724,207,495,20,138); Crate(746,207,495,16,158);
-    Crate(772,236,81,16,164,-5); Crate(792,104,495,17,112);
-    Crate(921,338,215,18,140);
-    // Long street terminates in a recessed pit. Its inner face can be held
-    // from the raised lip of the door court.
-    Wall(825,301,846,494,1120); Wall(919,365,934,530,1040);
-    Floor(846,370,919,492,215); Floor(846,492,949,566,215);
-    Wall(929,472,966,492,970); Wall(949,484,968,701,1010);
-    Wall(918,469,932,492,1063); Wall(834,490,846,494,1100);
-    Bank({902,566,215},{902,640,-32},94);
-    Floor(855,640,949,700,-32);
-    Wall(847,694,965,713,920);
-    Floor(709,558,855,719,215);
-    Rail(847,578,855,696,215,48);
-    Wall(744,714,861,747,974); Wall(844,698,865,724,1018);
-    Crate(810,690,215,19,135); Crate(939,515,215,17,203);
-    // Long Doors. The north wall sets the back of the slatted crate.
-    // Keep a clear southern lane and offset the two thresholds.
-    Bank({640,676.5,435},{708,676.5,215},73);
-    Floor(708,640,709,713,215); Floor(658,489,709,640,215);
-    Floor(709,490,846,558,215);
-    Wall(651,461,843,490,1084); Wall(636,471,661,639,1080); Wall(646,477,661,640,1080);
-    Wall(700,486,712,506,1060); Wall(700,570,712,597,1000);
-    Wall(710,558,834,600,1000);
-    Wall(834,461,846,494,1081); Wall(834,558,846,585,1030);
-    Gate(706,538,215,true); Gate(840,526,215,true);
-    Beam(712,490,834,505,727,820); Beam(712,548,834,558,727,820);
-    for(int I=0;I<4;++I) Beam(712+I*34,505,728+I*34,548,727,820);
-    Solid(FortPoint(744,506,335),{26*FortScale,260,240},
+    // Outside B: a sunken yard, then a porch one step above it at the tunnel mouth.
+    Floor(90,618,300,765,220);
+    Floor(94,595,275,618,313); Floor(126,575,245,595,313);
+    Bank({186,618,313},{186,636,220},58,true); Fill({186,618,313},{186,636,220},58);
+    Rail(94,612,157,618,313,98); Rail(215,612,275,618,313,98);
+    Wall(76,590,94,765,1150); Wall(60,560,126,595,1150); Wall(245,560,300,595,1150);
+    Slant(267,590,280,730,18,1150); Wall(280,590,400,727,1240);
+    Crate(145,605,313,8,90);
+
+    // Upper tunnels, with the stair turning north into the lower tunnel.
+    Floor(170,516,200,575,313); Floor(141,503,212,516,313); Floor(65,413,268,503,313);
+    Floor(268,443,290,470,313);
+    Wall(60,516,170,575,1050); Wall(200,516,345,575,1050); Wall(45,503,141,520,1050); Wall(212,503,345,520,1050);
+    Wall(45,400,65,520,1050); Wall(45,328,97,413,1050); Wall(128,328,170,413,1050); Wall(128,384,284,413,1050);
+    Wall(186,412,284,443,1050); Wall(270,437,301,443,1050); Wall(290,437,301,470,1050);
+    Bank({268,486.5,313},{301,486.5,102},33,true); Floor(301,470,331,503,102);
+    Bank({316,470,102},{316,434,-129},30,true);
+    Wall(331,437,446,577,1190); Slant(331,478,306,503,16,1050);
+    Beam(170,516,200,575,690,890); Beam(65,413,186,443,690,780);
+    Beam(65,443,150,503,690,780); Beam(166,443,250,503,690,780); Beam(266,437,331,503,690,780);
+    Beam(97,331,128,413,690,780);
+    Floor(97,335,128,413,313); Bank({112.5,335,313},{112.5,319,220},31,true); Fill({112.5,335,313},{112.5,319,220},31);
+    Crate(80,428,313,28,250); Crate(278,452,313,14,150); Crate(153,444,313,12,100);
+
+    // Lower tunnel meets mid just on the T side of the doors.
+    Floor(284,386,437,437,-129); Bank({437,411,-129},{449,411,-178},26);
+    Wall(268,384,284,440,1050); Beam(284,386,437,437,260,420); Beam(301,437,331,443,260,420);
+    Wall(430,360,446,398,1120); Wall(437,424,446,440,1120); Beam(437,398,446,424,260,1120);
+    Crate(300,394,-129,14,150); Crate(314,394,-129,14,150); Crate(375,427,-129,15,150);
+
+    // B site with the raised back platform, the window and the CT doors.
+    Floor(62,176,256,330,220); Floor(167,80,256,176,220); Floor(170,328,252,370,220);
+    Floor(78,18,135,80,307); Floor(78,80,167,176,307); Bank({123.5,176,307},{123.5,193,220},33); Fill({123.5,176,307},{123.5,193,220},33);
+    Wall(60,2,150,18,1050); Wall(60,2,78,190,1050); Wall(45,176,62,345,1050); Wall(135,18,152,80,1050);
+    Wall(135,64,270,80,1000); Slant(220,80,256,105,14,1000); Wall(256,64,268,117,1000);
+    Wall(165,80,171,176,415); Wall(78,176,107,182,415); Wall(140,176,167,182,415);
+    Slant(252,300,200,370,16,1050); Wall(170,370,206,386,1050); Wall(252,258,268,330,1050);
+    Wall(256,146,268,213,1050); Floor(256,210,268,262,220); Gate(261,235.5,220,true,45,35);
+    Floor(256,117,268,146,540); Beam(256,117,268,146,790,1050); Floor(242,117,256,150,432);
+    Crate(235,133,220,13,106);
+    Crate(150,196,220,23,213); Crate(148,320,220,16,150); Crate(200,347,220,15,150,40);
+    Crate(203,110,220,14,150,25); Crate(192,157,220,14,150); Crate(94,87,307,13,150); Crate(123,31,307,17,213);
+    Crate(190,315,220,19,170,-28); Crate(207,306,220,19,170,-28);
+
+    // CT side of B: up to the window on the north, down to mid on the east.
+    Floor(268,190,308,265,220); Bank({290,190,220},{290,130,440},44); Fill({290,190,220},{290,130,440},44);
+    Floor(268,117,312,130,440); Wall(268,100,330,117,1050); Wall(312,117,330,150,1050);
+    Bank({308,207.5,220},{408,207.5,-178},115); Fill({308,207.5,220},{408,207.5,-178},115);
+    Floor(408,150,490,265,-178); Floor(430,265,490,362,-178); Floor(490,210,619,285,-178);
+    Floor(574,155,615,210,-178);
+    Wall(328,134,580,150,1050); Wall(490,150,574,210,1050); Wall(568,138,621,155,1050);
+    Wall(252,265,430,386,1000); Wall(490,285,619,386,1115);
+    Crate(301,261,220,8,130); Crate(315,260,220,8,130,0,52);
+    Crate(525,222,-178,15,190); Crate(562,221,-178,16,170,45); Crate(540,276,-178,14,150);
+
+    // Mid. The slope starts beyond the doors; the catwalk stays level with top mid.
+    Gate(468,368,-178,false,44,35); Floor(446,362,505,438,-178);
+    Bank({475.5,438,-178},{475.5,560,215},59);
+    Floor(505,386,619,431,215); Floor(505,431,533,560,215);
+    Wall(505,392,511,562,313); Wall(490,362,511,390,1115);
+    Crate(493,408,-178,18,307);
+    Wall(533,431,671,625,1240); Wall(671,554,680,680,1240);
+    Floor(446,560,533,880,215); Floor(533,625,738,828,215); Floor(533,828,648,880,215);
+    Floor(570,880,665,1003,215);
+    Floor(398,570,446,691,240); Wall(380,560,418,618,1190); Wall(380,618,398,700,1190); Slant(394,618,405,691,-10,1190);
+    Wall(398,691,446,770,1190); Wall(418,552,446,570,1190);
+    Wall(476,676,590,838,1410);
+    Crate(432,578,215,14,150); Crate(454,760,215,15,150,10); Crate(451,776,215,8,110);
+    Crate(599,740,215,14,160,-15); Crate(598,757,215,14,160);
+    Crate(732,820,215,11,130); Crate(706,735,215,18,190,-12); Crate(712,754,215,18,190,-12);
+
+    // Outside Long and the doors. The passage runs north, then the yard turns east.
+    Wall(738,675,756,846,1200);
+    Floor(680,554,735,680,215);
+    Wall(671,660,687.5,676,1080); Wall(727.5,660,756,676,1080);
+    Wall(671,554,687.5,568,1080); Wall(727.5,554,780,568,1080);
+    Wall(735,554,775,712,1080); Wall(756,691,850,712,1000);
+    Wall(680,674,687.5,683,1080); Wall(727.5,674,735,683,1080);
+    Wall(680,546,687.5,556,1080); Wall(727.5,546,735,556,1080);
+    Gate(707.5,668,215,false,40,38); Gate(707.5,561,215,false,40,-38);
+    Beam(680,568,686,660,727,820); Beam(729,568,735,660,727,820);
+    for(int I=0;I<4;++I) Beam(686,570+I*23,729,582+I*23,727,820);
+    Solid(FortPoint(721,588,335),{26*FortScale,260,240},
           FRotator::ZeroRotator,TEXT("FortKeyCrate"),Oak,true);
-    Crate(670,568,215,16,138);
-    Crate(763,611,215,18,174); Crate(763,629,215,18,120);
-    Crate(763,611,389,18,117);
+    Floor(673,460,845,554,215); Floor(775,554,849,691,215);
+    Wall(655,440,673,560,1084); Wall(673,440,845,460,1084); Wall(677,277,845,440,1200);
+    Wall(724,459,766,487,475); Crate(775,469,215,13,123);
+
+    // Long, the pit and the ledge on its far side.
+    Floor(845,222,923,560,215); Floor(923,215,968,330,215); Floor(921,498,966,560,215);
+    Bank({885,560,215},{885,664,-353},72); Floor(849,664,921,697,-353);
+    Wall(843,560,849,662,313); Wall(836,662,849,712,1000); Wall(836,697,985,715,1000);
+    Bank({946.5,560,215},{946.5,584,387},39,true); Floor(921,584,966,668,387);
+    Wall(921,560,927,662,460); Wall(921,662,927,697,1000); Wall(921,668,985,697,1000); Wall(966,482,985,700,1010);
+    Wall(923,330,985,498,1040); Wall(968,196,985,345,995); Wall(932,196,985,215,995);
+    Crate(957,504,215,12,125); Crate(934,262,215,18,190,-14); Crate(940,282,215,18,190,-14);
+
+    // A ramp climbs the whole way to the raised ground behind the site.
+    Bank({889.5,222,215},{889.5,100,594},85); Floor(795,37,846,98,594); Floor(846,37,932,100,594);
+    Wall(932,88,950,215,1193); Wall(921,20,950,100,1193); Wall(777,20,940,37,1166); Wall(777,20,795,103,1120);
+    Floor(687,103,847,190,510); Floor(795,190,847,212,510); Floor(619,103,687,155,510);
+    Bank({820.5,112,510},{820.5,98,594},51,true); Fill({820.5,112,510},{820.5,98,594},51);
+    Wall(610,85,795,103,1110); Wall(601,85,619,155,1110);
+    Wall(846,100,853,213,605); Rail(681,184,795,190,510,95); Wall(795,208,847,213,571);
+    Crate(801,163,510,15,159,12); Crate(838,162,510,13,154); Crate(703,111,510,14,160); Crate(717,111,510,10,120);
+
+    // CT passes below the bridge to short, then climbs to Long.
+    Floor(613,155,690,272,-178); Bank({672,233,-178},{788,233,215},86); Fill({672,233,-178},{788,233,215},86); Floor(788,190,847,277,215);
+    Beam(619,155,687,272,412,510);
+    Rail(619,155,625,285,510,95); Rail(681,190,687,272,510,95);
+    Wall(687,272,847,280,1200);
+    Floor(619,270,677,326,510); Bank({635,326,510},{635,372,215},32,true); Fill({635,326,510},{635,372,215},32); Floor(619,326,651,338,380); Floor(619,338,651,350,300); Floor(651,326,677,361,215);
+    Floor(619,361,677,431,215); Wall(677,270,690,440,1200); Wall(652,431,677,460,1200);
+    Crate(668,281,510,13,110); Crate(668,412,215,12,120); Crate(668,424,215,12,120);
+    Crate(690,197,-178,12,150); Crate(716,198,20,12,150,0,76);
 
     // Facade props sit off the routes. Only the cart bed and scooter body
     // need collision. Keep the spoke gaps, handlebars and awning open.
     Solid(FortPoint(906,434,301),{184,93,32},{0,180,0},TEXT("FortCart"),Oak,true);
-    Solid(FortPoint(861,67,581),{184,93,32},{0,90,0},TEXT("FortCart"),Oak,true);
+    Solid(FortPoint(861,56,680),{184,93,32},{0,90,0},TEXT("FortCart"),Oak,true);
     auto Scooter=[&](FVector At,double Yaw){
         const FRotator Rotation(0,Yaw,0);
         auto Panel=[&](FVector Offset,FVector Size,const TCHAR* Name){
@@ -216,8 +246,8 @@ void AArenaState::BuildDustII()
         Panel({-48,0,48},{68,38,48},TEXT("FortScooter"));
         Panel({40,0,59},{10,34,58},TEXT("FortShield"));
     };
-    Scooter(FortPoint(710,141,495),83);
-    Scooter(FortPoint(54,307,220),5);
+    Scooter(FortPoint(750,111,510),83);
+    Scooter(FortPoint(70,300,220),5);
 
     // Rounded buttresses share the same radius and positions as the Blender cladding.
     auto Turret=[&](double U,double V,double Low,double High,double R){
@@ -226,13 +256,11 @@ void AArenaState::BuildDustII()
             Solid(FortPoint(U,V,(High+Low)*.5),{1.848*R,.766*R,High-Low},
                   {0,45.*I,0},TEXT("FortSupport"),Lime);
     };
-    Turret(613,397,345,1230,132); Turret(502,394,-50,1084,119);
-    Turret(676,303,-50,1044,103); Turret(418,304,-50,895,128);
-    Turret(844,311,215,1124,116); Turret(847,471,215,1160,104);
-    Turret(144,588,220,1094,133); Turret(257,315,220,974,123);
-    Turret(670,471,345,1230,113); Turret(490,753,435,1470,141);
-    Turret(570,752,435,1470,141); Turret(476,805,435,1448,95);
-    Turret(920,369,215,1216,105); Turret(614,148,495,1260,117);
+    Turret(476,676,215,1470,104); Turret(590,676,215,1470,104);
+    Turret(476,838,215,1470,104); Turret(590,838,215,1470,104);
+    Turret(845,460,215,1160,104); Turret(845,280,215,1160,104);
+    Turret(671,625,215,1230,104);
+    Turret(490,285,-178,1084,104); Turret(490,210,-178,1050,104);
 
     // Broken painted perimeter follows the actual plant radius. Read the
     // letters from the two approaches, even with the tactical display off.
@@ -261,28 +289,26 @@ void AArenaState::BuildDustII()
     auto Glow=[&](double U,double V,double Z,float Cd){
         SaltLamp(this,FortPoint(U,V,Z),{1.f,.79f,.57f},Cd,1100.f);
     };
-    Glow(740,528,593,163); Glow(812,526,600,141);
+    Glow(707,640,593,92); Glow(707,585,600,80);
     // Sunlit paving reflects onto the gate leaves and the lower stonework.
     // Keep the falloff local so it cannot flatten the vault or the upper skyline.
     auto ReflectedSun=[&](double U,double V,double Z,float Cd,float Radius){
         SaltLamp(this,FortPoint(U,V,Z),{1.f,.82f,.63f},Cd,Radius);
     };
-    ReflectedSun(870,525,396,85,770);
-    ReflectedSun(684,538,384,56,655);
-    ReflectedSun(733,535,467,41,530);
+    ReflectedSun(707,535,396,85,770);
+    ReflectedSun(707,690,384,56,655);
     ReflectedSun(879,450,420,62,825);
-    Glow(128,489,564,215); Glow(217,501,555,172); Glow(172,562,479,125);
-    Glow(304,475,411,177); Glow(366,440,234,147);
-    Glow(552,251,279,215); Glow(638,245,260,162);
-    // Local bounce beneath the garden awnings and beside the tiled fountain.
-    // Limit the radius to the facade so the lanes retain their daylight contrast.
+    Glow(110,470,640,72); Glow(220,473,640,60); Glow(185,548,570,34);
+    Glow(316,486,460,66); Glow(360,411,140,70); Glow(112,372,560,36);
+    Glow(590,240,250,95); Glow(650,220,250,80);
+    // Local bounce beside the facades. Limit the radius so the lanes retain
+    // their daylight contrast.
     auto CourtyardLight=[&](double U,double V,double Z){
         SaltLamp(this,FortPoint(U,V,Z),{1.f,.84f,.64f},24.f,435.f);
     };
-    CourtyardLight(895,434,410); CourtyardLight(786,702,450);
-    CourtyardLight(702,147,718); CourtyardLight(747,146,732);
-    CourtyardLight(61,237,449); CourtyardLight(203,108,465);
-    CourtyardLight(536,554,586); CourtyardLight(482,972,668);
+    CourtyardLight(895,434,410); CourtyardLight(700,810,450);
+    CourtyardLight(760,115,732); CourtyardLight(74,237,449);
+    CourtyardLight(203,90,465); CourtyardLight(522,520,456); CourtyardLight(390,965,840);
     SaltSky(this,{-61,-16,0},{1.f,.92f,.82f},8.6f,{.81f,.83f,.84f},.011f);
     DressArena();
 }

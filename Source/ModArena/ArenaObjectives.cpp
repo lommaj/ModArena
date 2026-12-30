@@ -99,9 +99,9 @@ void AArenaMode::ConfigureMatch()
             AddCP(TEXT("BRAVO"),{0,1120,260});
             AddCP(TEXT("CHARLIE"),{1240,0,260});
         }else if(Match->Layout==TEXT("Morpheus")){
-            AddCP(TEXT("ALPHA"),{-1460,0,120});
-            AddCP(TEXT("BRAVO"),{0,0,320});
-            AddCP(TEXT("CHARLIE"),{1460,0,120});
+            AddCP(TEXT("ALPHA"),{480,-950,120});
+            AddCP(TEXT("BRAVO"),{250,900,120});
+            AddCP(TEXT("CHARLIE"),{-1250,-650,700});
         }else if(Match->Layout==TEXT("PumpHouse")){
             AddCP(TEXT("ALPHA"),{-1200,0,0});
             AddCP(TEXT("BRAVO"),{0,1200,300});
@@ -176,6 +176,11 @@ void AArenaState::OnFlags()
                 auto* FlagMesh=NewObject<UStaticMeshComponent>(this);
                 FlagMesh->SetMobility(EComponentMobility::Movable);
                 FlagMesh->SetStaticMesh(AuthoredFlag);
+                // The shared flag art is blue; the red team gets its own cloth.
+                static const TCHAR* RedPath=TEXT("/Game/Pickups/Roster/M_SM_Obj_FlagRed");
+                if(!T && FPackageName::DoesPackageExist(RedPath)){
+                    if(auto* Red=LoadObject<UMaterialInterface>(nullptr,RedPath)) FlagMesh->SetMaterial(0,Red);
+                }
                 FlagMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
                 FlagMesh->SetGenerateOverlapEvents(false);
                 FlagMesh->SetCanEverAffectNavigation(false);

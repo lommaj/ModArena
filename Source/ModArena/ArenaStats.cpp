@@ -40,6 +40,10 @@ void AArenaMode::BeginStats()
 
 void AArenaMode::Record(const TCHAR* Event,AArenaRunner* Player,int32 Value,int32 ActorId)
 {
+#if WITH_EDITOR
+    if(FCString::Strncmp(Event,TEXT("objective."),10)==0 || FCString::Strncmp(Event,TEXT("round."),6)==0 || FCString::Strncmp(Event,TEXT("participant.fall"),16)==0 || FCString::Strncmp(Event,TEXT("score.deaths"),12)==0)
+        UE_LOG(LogTemp,Display,TEXT("MATCHLOG %s value=%d t=%.0f scores=%d-%d winner=%d"),Event,Value,Match?Match->Elapsed:0.f,Match?Match->TeamScores.X:0,Match?Match->TeamScores.Y:0,Match?Match->Winner:-1);
+#endif
     // Match notices are available even when local telemetry is disabled.
     if(Match && (FCString::Strncmp(Event,TEXT("objective."),10)==0 || FCString::Strcmp(Event,TEXT("round.overtime"))==0)){
         const auto* Source=Player?Player->Scorecard():nullptr;

@@ -16,9 +16,9 @@ $shop=($shops | Where-Object FullName -Match '(1440x810|1920x1080)' | Select-Obj
 $grid=$shop.DirectoryName
 $frames=@(
     "$grid\Shop.png","$grid\Confirmed.png","$grid\Buy.png",
-    "$relay\Sunlock\Saved\01-Courier.png","$relay\Sunlock\Saved\04-Full.png",
-    "$relay\Cableworks\Saved\07-Weaver.png","$relay\Cableworks\Saved\08-Shield.png",
-    "$relay\Cableworks\Saved\13-Contrast.png"
+    "$relay\2Fort\Saved\01-Courier.png","$relay\2Fort\Saved\04-Full.png",
+    "$relay\Well\Saved\07-Weaver.png","$relay\Well\Saved\08-Shield.png",
+    "$relay\Well\Saved\13-Contrast.png"
 )
 $hashes=foreach($file in $frames){(Get-FileHash -LiteralPath $file).Hash}
 if(@($hashes | Sort-Object -Unique).Count -ne $frames.Count){throw 'Duplicate menu capture'}

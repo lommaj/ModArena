@@ -8,7 +8,8 @@ function Invoke-ShippingFlagRoute {
         [Parameter(Mandatory)]$Proof,
         [Parameter(Mandatory)]$Carrier,
         [Parameter(Mandatory)]$Other,
-        [Parameter(Mandatory)][ValidateSet('Foundry','Sunlock','Cableworks')][string]$Arena,
+        # The two fort walks below fit the retired Sunlock and Cableworks and need new steps for 2Fort.
+        [Parameter(Mandatory)][ValidateSet('Foundry')][string]$Arena,
         [Parameter(Mandatory)][ValidateRange(0,1)][int]$Team
     )
     if($Carrier.UI.Game.Id -eq $Other.UI.Game.Id){throw 'A flag route requires two independent game clients'}

@@ -259,7 +259,7 @@ struct FJourney
         }
         const int32 Edits=Playlist=="CTF"?4:Playlist=="TDM"?2:1;
         const int32 Count=Room==2 || Room==3 ? Edits : 0;
-        if(S.Layout!=(Playlist=="CTF"?TEXT("Sunlock"):TEXT("PumpHouse")) || S.Playlist!=Playlist ||
+        if(S.Layout!=(Playlist=="CTF"?TEXT("2Fort"):TEXT("PumpHouse")) || S.Playlist!=Playlist ||
            S.Rules.Title!="FOUNDRY" || S.bHumansOnly || !S.bFromLobby ||
            S.Rules.Goal!=10 || S.TimeLimit!=600 || S.FreeRun || S.Winner>=0) return Fail(TEXT("room settings"));
         int32 Humans=0;

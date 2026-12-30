@@ -13,7 +13,7 @@ $out=(New-Item -ItemType Directory -Path "$root\Saved\FeedTest\$(Get-Date -Forma
 if($Film){New-Item -ItemType Directory -Force -Path "$root\Saved\FeedFilm"|Out-Null}
 foreach($mode in $Modes){
     $game=if($mode -eq 'SALTRUN'){'SaltRunMode'}else{'ArenaMode'}
-    $map=@{CTF='Sunlock';FREEZE='Foundry';SALTRUN='Saltworks'}[$mode]
+    $map=@{CTF='2Fort';FREEZE='Foundry';SALTRUN='Saltworks'}[$mode]
     $url="/Engine/Maps/Entry?game=/Script/ModArena.$($game)?Arena=$($map)?Mode=$($mode)?Front=Match?Profile=Foundry?Target=5?TimeLimit=300"
     $log="$out\$mode.log"
     $argsList=@("$root\ModArena.uproject",$url,'-game','-MatchFeedProof','-UseFixedTimeStep','-FPS=30',

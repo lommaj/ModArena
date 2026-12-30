@@ -120,8 +120,7 @@ static void Check(AArenaState& S,float Dt)
     case EStage::Direct:
         if(!Mods || P->FrontRow || P->ModIndex!=Index) return Stop(TEXT("preview selection"));
         if(Index%2){
-            const bool Twin=Index==5 && !FParse::Param(FCommandLine::Get(),TEXT("SunlockLaunch"));
-            if(!ArenaProfileProof::Click(*P,390,Index==5?(Twin?344:296):200) || !P->bFrontTravel || P->ChoiceMode!=ExpectedMode) return Stop(TEXT("play button"));
+                        if(!ArenaProfileProof::Click(*P,390,Index==5?296:200) || !P->bFrontTravel || P->ChoiceMode!=ExpectedMode) return Stop(TEXT("play button"));
             Go(EStage::Live);
         }else Press(EKeys::Enter,EStage::Live);
         break;
@@ -129,7 +128,7 @@ static void Check(AArenaState& S,float Dt)
         if(S.bLobbyOpen || S.Warmup>0 || S.Elapsed<.15f) return;
         if(!S.bFromLobby || S.FreeRun || S.Winner>=0 || G->LobbyMode!=ExpectedMode ||
            S.Playlist!=Modes[Index] || ArenaCatalog::Profile(&S)!=Packs[Index]) return Stop(TEXT("wrong match"));
-        if((Index==3 && S.Layout!="Saltworks") || (Index==5 && S.Layout!=(FParse::Param(FCommandLine::Get(),TEXT("SunlockLaunch"))?TEXT("Sunlock"):TEXT("Cableworks"))))
+        if((Index==3 && S.Layout!="Saltworks") || (Index==5 && S.Layout!="2Fort"))
             return Stop(TEXT("wrong conversion map"));
         if(Index==7){
             if(G->LobbyProfile!=Id || FModBrowser::NetworkPin(Id)!=Pin || S.Rules.Title!="COMMUNITY_CADENCEDUEL" ||
@@ -143,6 +142,8 @@ static void Check(AArenaState& S,float Dt)
         if(Index==8) return Stop(nullptr);
         Press(EKeys::Escape,EStage::Pause); break;
     case EStage::Pause:
+        // Modern Strike opens its buy menu at round start. The first Escape closes that.
+        if(Index==3 && !P->bMenu && Age<2.f){Press(EKeys::Escape,EStage::Pause);break;}
         if(!P->bMenu || P->FrontPage!=3) return Stop(TEXT("pause menu"));
         if(P->FrontRow<2){Press(EKeys::Down,EStage::Pause);break;}
         if(++Index==8) Press(EKeys::Enter,EStage::Restore);

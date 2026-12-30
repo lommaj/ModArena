@@ -222,7 +222,7 @@ args=sys.argv[sys.argv.index('--')+1:]
 out,hands=map(Path,args[:2])
 batch=args[2] if len(args)>2 else "First"
 assert batch in ('First','Second','Third','Relay','Salt','Fixed','Circuit','All','Projection','Audit')
-assert out.resolve()==Path('D:/MA/ArmoryLab')
+assert out.resolve()==Path('C:/MA-Work/ArmoryLab')
 log=out/('Build.log' if batch=='First' else batch+'.log')
 log.write_text('')
 def say(line):

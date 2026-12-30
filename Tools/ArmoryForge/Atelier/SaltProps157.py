@@ -5,7 +5,7 @@ geometry with unique non-overlapping UVs, crisp procedurally generated decal map
 LED countdown, 12-key keypad legends, ordnance stencils), and RTX 3090 Cycles-baked 2048x2048
 PBR texture sets (BaseColor, Roughness, Metallic, ORM, DirectX Normal, Emissive).
 
-Props (exported to D:\\MA\\Art157_SaltProps\\FBX):
+Props (exported to C:\\MA-Work\\Art157_SaltProps\\FBX):
   SM_Salt_HE        - M67 ribbed frag grenade (~9.0 cm tall)
   SM_Salt_Smoke     - M18 tactical smoke canister (~14.5 cm tall)
   SM_Salt_Flash     - M84 stun grenade with REAL modeled recessed vent holes (~13.0 cm tall)
@@ -14,7 +14,7 @@ Props (exported to D:\\MA\\Art157_SaltProps\\FBX):
   SM_Salt_DefuseKit - MOLLE pouch, insulated wire cutters, multimeter probe & carabiner (~18x12x6 cm)
 
 CLI Usage (Windows Blender 5.3.1 headless via blender-launcher.exe + wrapper):
-  SaltProps157.py -- --out D:\\MA\\Art157_SaltProps --round 1 [--only all|HE,C4] [--res 2048]
+  SaltProps157.py -- --out C:\\MA-Work\\Art157_SaltProps --round 1 [--only all|HE,C4] [--res 2048]
 """
 import sys
 sys.dont_write_bytecode = True
@@ -2615,7 +2615,7 @@ def parse_cli():
     else:
         argv = []
     p = argparse.ArgumentParser()
-    p.add_argument('--out', default=r'D:\MA\Art157_SaltProps')
+    p.add_argument('--out', default=r'C:\MA-Work\Art157_SaltProps')
     p.add_argument('--round', type=int, default=1)
     p.add_argument('--only', default='all')
     p.add_argument('--res', type=int, default=2048)

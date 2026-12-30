@@ -67,3 +67,14 @@ The CrestRooms projects matched all 220 original entries. Use `-CrestRooms` to c
 ```
 
 Before refreshing the ledger, review new files, their authoring sources and rights records. Use hashes from the new paired release. Reimporting a mesh can change package bytes even when geometry matches, so validate the imported model separately.
+
+## Files outside Git
+
+`Foundry/Skyline/SM_SC_DesertWestR2.uasset` (191 MB) and `Foundry/Skyline/SM_SC_DesertEastR2.uasset` (162 MB) are larger than GitHub accepts in Git. They are listed in [Skyline.csv](Skyline.csv) like every other package, attached to the v1.5.9 release and ignored by Git. `Tools/LargeArt.ps1` checks them and `Tools/LargeArt.ps1 -Fetch` downloads them. After changing one of them, update its checksum, attach the new file to the next release and update the address in the script.
+
+## Outside sources and credits
+
+- **Meshy:** the lines that say "Made with Meshy" in [Armory.csv](Armory.csv), [Gore.csv](Gore.csv) and [Release131.csv](Release131.csv), and the character cavity maps that belong to them. Changed by ModArena. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Poly Haven:** environment and street textures, CC0. See [SurfaceSources.md](SurfaceSources.md) and [Riad.json](../../Tools/Skyline/Riad.json).
+- **MakeHuman:** three source files for Rook, CC0. See [Rook.md](../Rook.md).
+- **OpenAI image generator:** `Enamel.png`, `FieldSteel.png`, `Leather.png` and `Twill.png` in `Tools/ArmoryForge/Atelier/Surfaces`. Each file carries the generator's mark. The build scripts of these 1.5.8 models load them for surface detail: Anchor, Arc, Chorus, Comet, Duet, Eclipse, Flux, Glacier, ImpactHammer, Injector, LanceSleeve, Minigun, Prism, Pulse, RailPistol, Swift, Translocator, Vault, Vortex, Wisp and Wrench. The glove textures `Rigs/Grip/Surface158/T_Grip158_*` use `Twill.png` and `Leather.png`.

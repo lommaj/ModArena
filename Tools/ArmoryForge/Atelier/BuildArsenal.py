@@ -7,7 +7,7 @@ from mathutils import Vector, Matrix
 from pathlib import Path
 from contextlib import contextmanager
 
-OUT=Path(os.environ.get("MA_ATELIER",r"D:\MA\Atelier153"))
+OUT=Path(os.environ.get("MA_ATELIER",r"C:\MA-Work\Atelier153"))
 SRC=Path(__file__).resolve().parents[3]/'Source/ModArena'
 OUT.mkdir(exist_ok=True,parents=True)
 # Work in linear values. The outer coat and the light are matched to each model.

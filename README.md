@@ -19,13 +19,13 @@ Before battle passes, 180 GB launchers, and locked-down servers, PC shooters pea
 
 ### Download & Play in 60 Seconds (Windows 64-bit)
 
-No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.7 Release Notes](Docs/Release157.md) · [v1.5.6 Release Notes](Docs/Release156.md) · [v1.5.5 Release Notes](Docs/Release155.md) · [v1.5.4 Release Notes](Docs/Release154.md) · [v1.5.3 Release Notes](Docs/Release153.md) · [v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
+No Unreal Engine install required. Update the Windows client and Linux server together for multiplayer ([v1.5.9 Release Notes](Docs/Release159.md) · [v1.5.7 Release Notes](Docs/Release157.md) · [v1.5.6 Release Notes](Docs/Release156.md) · [v1.5.5 Release Notes](Docs/Release155.md) · [v1.5.4 Release Notes](Docs/Release154.md) · [v1.5.3 Release Notes](Docs/Release153.md) · [v1.5.2 Release Notes](Docs/Release152.md) · [v1.5.1 Release Notes](Docs/Release151.md)).
 
-- **Windows 64-bit Client:** **[Download `ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)**
+- **Windows 64-bit Client:** three files, all needed: **[`ModArena-Windows.zip`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows.zip)** · **[`part2`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows-part2.zip)** · **[`part3`](https://github.com/lommaj/ModArena/releases/latest/download/ModArena-Windows-part3.zip)**
 - **Linux / Unraid Dedicated Server:** **[Download `modarena-server-linux-amd64.tar.gz`](https://github.com/lommaj/ModArena/releases/latest/download/modarena-server-linux-amd64.tar.gz)** · **[Unraid & Docker Guide](Docs/UnraidServer.md)**
 - **All Releases & SHA-256 Checksums:** **[GitHub Releases](https://github.com/lommaj/ModArena/releases/latest)**
 
-> **Quick Start:** Extract `ModArena-Windows.zip` → open `Windows` → double-click **`Play ModArena.cmd`** *(on SmartScreen, click **More info → Run anyway**)*. Press **`Enter`** to jump straight into a match, **`M`** to swap mods, **`G`** for gameplay switches (`Low gravity`, `Double jump`, `Rocket jump`, `Penetration`, `Offhand grapple`), **`F2`** for the **Damage Lab**, or **`F8`** for the in-game **Asset Browser**.
+> **Quick Start:** Extract all three Windows zips into the same folder → open `Windows` → double-click **`Play ModArena.cmd`** *(on SmartScreen, click **More info → Run anyway**)*. Press **`Enter`** to jump straight into a match, **`M`** to swap mods, **`G`** for gameplay switches (`Low gravity`, `Double jump`, `Rocket jump`, `Penetration`, `Offhand grapple`), **`F2`** for the **Damage Lab**, or **`F8`** for the in-game **Asset Browser**.
 
 ---
 
@@ -74,7 +74,7 @@ Press **`M`** in-game to switch conversions on the fly, or browse/install/upgrad
       <a href="Docs/Mods/ModernStrike.md"><strong>Inspect Full Weapon Table, Renders, Maps &amp; Roadmap &rarr;</strong></a></p>
     </td>
     <td width="50%" valign="top">
-      <a href="Docs/Mods/SquadFortress.md"><img src="Docs/Art/Gallery/banner_squad_fortress.jpg" alt="Squad Fortress — Live CTF on Sunlock" /></a>
+      <a href="Docs/Mods/SquadFortress.md"><img src="Docs/Art/Gallery/banner_squad_fortress.jpg" alt="Squad Fortress — Live CTF" /></a>
       <h4><a href="Docs/Mods/SquadFortress.md">Squad Fortress (<code>Relay</code>) — Q3F &amp; TFC Inspired</a></h4>
       <p><strong>9 distinct CTF classes</strong> (Courier, Warden, Medic, Keeper, Recon, Heavy, Pyro, Spy, Engineer) with class speeds, Flamethrower + Incendiary Cannon, Tranquilizer + backstab Knife, and Rail Pistol + Wrench.</p>
       <p><strong>9 classes · 11 class weapons · 2 fortress maps</strong><br/>
@@ -87,7 +87,7 @@ Press **`M`** in-game to switch conversions on the fly, or browse/install/upgrad
 
 ### 44 Open-Source Multi-Material PBR Weapons
 
-Every weapon across all four arsenals is 100% project-owned and redistributable (Meshy 7.5 + Blender 5.3.1 PBR pipeline documented in [WeaponForge151.md](Docs/Art/WeaponForge151.md)) — zero Fab or closed marketplace assets.
+The weapons are made in Blender, many of them from [Meshy](https://www.meshy.ai) models that ModArena reworked ([how they are made](Docs/Art/WeaponForge151.md)). Meshy-made art is credited and shared under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see [License](#license). No Fab or closed marketplace assets are used.
 
 | Pump House (Indoor Turbine Hall) | Spillway (Outdoor Quarry) | Damage Lab (Physics & Dismemberment) |
 | :---: | :---: | :---: |
@@ -229,7 +229,7 @@ docker run -d \
   -e SWITCHES=16 \
   -e BOT_SLOTS=4 \
   -e GOAL=15 \
-  modarena-server:1.5.7
+  modarena-server:1.5.9
 ```
 
 - **One Port, Zero Headaches:** Single `7777/udp` port, non-root `UID 19001`, built-in UDP socket `HEALTHCHECK`, and automatic `NETWORK_VERSION=61469031` matching the official Windows Shipping client.
@@ -250,6 +250,7 @@ ModArena is built from the ground up to be **AI-agent-friendly**: clean modular 
 ```powershell
 git clone https://github.com/lommaj/ModArena.git
 Set-Location ModArena
+.\Tools\LargeArt.ps1 -Fetch   # two large Inferno files from the release page
 .\Tools\TestArtInventory.ps1 -RestoreTemplate -CheckSources
 .\BuildLab.ps1 -Test
 ```
@@ -262,7 +263,7 @@ Set-Location ModArena
 | :--- | :--- | :--- |
 | **Data Mods (Zero C++)** | [`Mods/README.md`](Mods/README.md), [`Mods/*.schema.json`](Mods/manifest.schema.json), [`Docs/Mods/CreatorGuide.md`](Docs/Mods/CreatorGuide.md) | Draft JSON rule profiles, custom weapon packs, or custom maps; validate with `.\Tools\New-ModProfile.ps1` and `.\Tools\TestMods.ps1 -Runtime`. |
 | **Core Engine / Total Conversions** | [`Planning/BACKLOG.md`](Planning/BACKLOG.md), `.\Tools\Backlog.ps1`, [`Docs/Mods/Conversions.md`](Docs/Mods/Conversions.md) | New gameplay mechanics, weapons, HUD features, netcode, or full conversions under `Source/ModArena/Conversion/`. |
-| **3D Weapons & Art Pipeline** | [`Docs/Art/WeaponForge151.md`](Docs/Art/WeaponForge151.md), `Tools/ArmoryForge/` | 100% open-source Meshy + Blender multi-material PBR weapons, verified across 6,480 framing checks by `.\Tools\TestGearProjection.ps1` and `.\Tools\TestArtInventory.ps1`. |
+| **3D Weapons & Art Pipeline** | [`Docs/Art/WeaponForge151.md`](Docs/Art/WeaponForge151.md), `Tools/ArmoryForge/` | Meshy + Blender multi-material PBR weapons (credits under [License](#license)), verified across 6,480 framing checks by `.\Tools\TestGearProjection.ps1` and `.\Tools\TestArtInventory.ps1`. |
 
 ### 3. Make Your Agent Prove It With Real Captures & Automated Tests
 
@@ -270,8 +271,8 @@ Read [`AGENTS.md`](AGENTS.md) before starting a session. Don't accept "it compil
 
 ```powershell
 # Core combat, reactions, fall physics & network sync
-.\Tools\TestFirefight.ps1 -FallStudy -CheckOnly -PhoneDirectory D:\MA\Phone
-.\Tools\TestFirefight.ps1 -Aftermath -CheckOnly -PhoneDirectory D:\MA\Phone
+.\Tools\TestFirefight.ps1 -FallStudy -CheckOnly -PhoneDirectory C:\MA-Work\Phone
+.\Tools\TestFirefight.ps1 -Aftermath -CheckOnly -PhoneDirectory C:\MA-Work\Phone
 .\Tools\TestReactionNet.ps1
 .\Tools\TestWounds.ps1
 
@@ -287,7 +288,7 @@ Read [`AGENTS.md`](AGENTS.md) before starting a session. Don't accept "it compil
 ```
 
 ### 4. Contribution Rules
-- **100% Redistributable Only:** MIT code, CC0 textures, and project-owned 3D assets only — never commit Fab/Unreal Marketplace assets, engine binaries, `Saved/`, `Intermediate/`, or bulky review captures to Git.
+- **100% Redistributable Only:** MIT code, CC0 textures, project-made 3D assets, and credited CC BY 4.0 art only — never commit Fab/Unreal Marketplace assets, engine binaries, `Saved/`, `Intermediate/`, or bulky review captures to Git.
 - **Test Across Modes:** Base-game physics, animation, and networking changes apply to **every** conversion — verify against Arena, Circuit, Relay, and Modern Strike before opening a PR.
 - **Visual Proof for Visual Changes:** For weapons, animations, gore, or HUD work, attach compact MP4 evidence (use `.\Tools\ExportPhonePreview.ps1` or `.\Tools\FilmReactions.ps1`) and confirm clean shader compiles.
 
@@ -296,7 +297,7 @@ Read [`AGENTS.md`](AGENTS.md) before starting a session. Don't accept "it compil
 ## Controls, Arenas & Reference
 
 ### Arenas
-All arenas are built deterministically at runtime on `Entry`: **Orbital** (space arena), **Pump House** ([guide](Docs/Maps/PumpHouse.md)), **Spillway** ([guide](Docs/Maps/Spillway.md)), **Foundry** (movement & combat reference), **Sunlock** & **Cableworks** (Fortress/CTF), **Saltworks** (Modern Strike Defusal), and **Conduit** (Surge).
+All arenas are built deterministically at runtime on `Entry`: **Orbital** (space arena), **Pump House** ([guide](Docs/Maps/PumpHouse.md)), **Spillway** ([guide](Docs/Maps/Spillway.md)), **Foundry** (movement & combat reference), **2Fort**, **Well**, **Badlands** & **Dustbowl** (Squad Fortress), **Saltworks** (Modern Strike Defusal), and **Conduit** (Surge).
 
 <details>
 <summary><strong>Full Controls &amp; Damage Lab Keybindings (Click to Expand)</strong></summary>
@@ -341,7 +342,10 @@ All arenas are built deterministically at runtime on `Entry`: **Orbital** (space
 
 ## License
 
-ModArena's source code, tooling, mod definitions, documentation, and original project assets are released under the **[MIT License](LICENSE)**.
+ModArena's source code, tooling, mod definitions, documentation, and original project assets are released under the **[MIT License](LICENSE)**, except for the art listed here.
 
 - Environment surface textures sourced from Poly Haven ([`Docs/Art/SurfaceSources.md`](Docs/Art/SurfaceSources.md)) are dedicated under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- **Meshy:** many weapons, characters, pickups, projectiles and gore pieces were made with [Meshy](https://www.meshy.ai) and changed by ModArena. They are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The files are named in [Armory.csv](Docs/Art/Armory.csv), [Gore.csv](Docs/Art/Gore.csv) and [Release131.csv](Docs/Art/Release131.csv).
+- **MakeHuman:** the Rook character uses three MakeHuman source files under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) ([`Docs/Rook.md`](Docs/Rook.md)).
+- **OpenAI image generator:** four surface pictures used on the 1.5.8 weapons and gloves were generated ([`Docs/Art/Inventory.md`](Docs/Art/Inventory.md)).
 - Unreal Engine runtime components and gitignored engine template assets (`Content/Characters` restored from a local UE 5.9 install) remain subject to the Epic Games Unreal Engine EULA.

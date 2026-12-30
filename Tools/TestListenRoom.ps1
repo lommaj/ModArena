@@ -18,7 +18,7 @@ if($Motion){
         'arena'   {'ArenaMode','Foundry','TDM','pulse',@('SK_Q3_Ranger','SK_Q3_Visor')}
         'circuit' {'CircuitMode','Foundry','TDM','duet',@('SK_UT_Commando','SK_UT_Xan')}
         'salt'    {'SaltRunMode','Saltworks','SALTRUN','wave',@('SK_CS_T','SK_CS_CT')}
-        'relay'   {'RelayMode','Sunlock','CTF','anchor',@('SK_Q3F_Trooper')}
+        'relay'   {'RelayMode','2Fort','CTF','anchor',@('SK_Q3F_Trooper')}
         'freeze'  {'ArenaMode','Foundry','FREEZE','rime',@('SK_Variant_Cryo')}
         default   {'ArenaMode','Foundry','DM','pulse',@('SK_Q3_Ranger','SK_Q3_Visor')}
     }

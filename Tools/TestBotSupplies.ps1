@@ -193,7 +193,7 @@ function Read-FortressRound($events,[string]$text,$row){
 }
 function Read-FortressRun([string]$source){
     $history=@(Get-Content "$source\Results.json" -Raw|ConvertFrom-Json)
-    foreach($mode in 'CTF','RELAY'){foreach($map in 'Sunlock','Cableworks'){
+    foreach($mode in 'CTF','RELAY'){foreach($map in '2Fort','Well'){
         $case="$mode-$map"
         $check=@($history|Where-Object {$_.map -eq $map -and $_.mode -eq $mode})
         if($check.Count -ne 1 -or !$check[0].replay -or $check[0].result -ne 'pass' -or $check[0].sha256 -ne $sha){

@@ -1,6 +1,6 @@
 """Audit Lance A2's exported FBX in a clean background Blender process.
 
-blender -b --factory-startup --python-exit-code 1 --python AuditLance158.py -- D:/MA/Art158 --report
+blender -b --factory-startup --python-exit-code 1 --python AuditLance158.py -- C:/MA-Work/Art158 --report
 
 The stage may also come from MA_ATELIER. Without --report the audit only
 prints results. No .blend, mesh, or project content is saved.

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([string]$Blender,[ValidateSet('First','Second','Third','Relay','Salt','Fixed','Circuit','All','Projection','Audit')][string]$Batch='First')
 $ErrorActionPreference='Stop'
-$out='D:\MA\ArmoryLab'
+$out='C:\MA-Work\ArmoryLab'
 if(!$Blender){$Blender=(Get-Command blender.exe,blender-launcher.exe -ErrorAction SilentlyContinue|Select-Object -First 1).Source}
 if(!$Blender){throw 'Blender 5.3 required'}
 foreach($sub in 'temp','config','cache','scripts','datafiles'){
@@ -20,7 +20,7 @@ foreach($k in 'CONFIG','SCRIPTS','DATAFILES'){$info.Environment["BLENDER_USER_$k
 $info.Environment['BLENDER_USER_RESOURCES']=$out
 $info.Environment['PYTHONDONTWRITEBYTECODE']='1'
 foreach($arg in '--background','--factory-startup','--offline-mode','--disable-autoexec','--python-exit-code','7',
-    '--python',"$PSScriptRoot\Armory.py",'--',$out,'D:\MA\HandLab\Smooth'){
+    '--python',"$PSScriptRoot\Armory.py",'--',$out,'C:\MA-Work\HandLab\Smooth'){
     $info.ArgumentList.Add($arg)
 }
 $info.ArgumentList.Add($Batch)

@@ -17,7 +17,7 @@ Weapons:
 
 CLI Usage (Windows Blender 5.3.1 headless):
   blender-launcher.exe -b --factory-startup --python HeroWeapons157.py -- \
-      --out D:\\MA\\Art157_Armory --round 1 [--only Knot,Bloom] [--res 2048] [--samples 16]
+      --out C:\\MA-Work\\Art157_Armory --round 1 [--only Knot,Bloom] [--res 2048] [--samples 16]
 """
 import sys
 sys.dont_write_bytecode = True
@@ -2391,7 +2391,7 @@ def parse_cli():
     else:
         argv = []
     p = argparse.ArgumentParser()
-    p.add_argument('--out', default=r'D:\MA\Art157_Armory')
+    p.add_argument('--out', default=r'C:\MA-Work\Art157_Armory')
     p.add_argument('--round', type=int, default=1)
     p.add_argument('--only', default='all')
     p.add_argument('--res', type=int, default=2048)

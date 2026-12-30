@@ -1,6 +1,6 @@
 """UE5 Python Commandlet: Import 35 Meshy 7.5 + Blender 5.3.1 LED-finished weapons + SK_Glove_L.
 
-Reads D:\\MA\\ArmoryMeshy151\\manifest.json produced by Tools/ArmoryForge/PolishMeshyPBR.py:
+Reads C:\\MA-Work\\ArmoryMeshy151\\manifest.json produced by Tools/ArmoryForge/PolishMeshyPBR.py:
   - Creates/updates shared /Game/Pickups/Armory/Materials/M_Forge_* (including LEDGreen + LEDAmber)
   - Deletes stale /Game/Pickups/Armory/SM_Lance so legacy unused slots are removed cleanly
   - Imports Ultra-4K Meshy PBR textures for all 19 Batch151 weapons (and missing maps for Ready)
@@ -16,11 +16,11 @@ import os
 from pathlib import Path
 import unreal as u
 
-SRC = Path(os.environ.get('MODARENA_MESHY151_DIR', r'D:\MA\ArmoryMeshy151'))
+SRC = Path(os.environ.get('MODARENA_MESHY151_DIR', r'C:\MA-Work\ArmoryMeshy151'))
 DEST = '/Game/Pickups/Armory'
 MAT_DIR = DEST + '/Materials'
 AEGIS = '/Game/Pickups/Aegis'
-HAND_SRC = Path(r'D:\MA\HandLab\Smooth')
+HAND_SRC = Path(r'C:\MA-Work\HandLab\Smooth')
 GRIP_DEST = '/Game/Rigs/Grip'
 
 lib = u.EditorAssetLibrary

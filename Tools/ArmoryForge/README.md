@@ -15,7 +15,7 @@ The reload parts derive from the seven intact Modern Strike firearms in the chec
 
 ## Rebuild
 
-Generate the [glove exports](../HandForge/README.md) first. Use PowerShell 7.4 and Blender 5.3. The Blender wrapper runs offline and writes to `D:\MA\ArmoryLab`. It checks the meshes, material assignments, exported positions and grip fit. Run `-Batch Audit` to check the existing 36 exports and 432 hand poses without replacing the FBX files. Each JSON file records its model's geometry digest and the coordinates used in [ArenaViewModel.cpp](../../Source/ModArena/ArenaViewModel.cpp).
+Generate the [glove exports](../HandForge/README.md) first. Use PowerShell 7.4 and Blender 5.3. The Blender wrapper runs offline and writes to `C:\MA-Work\ArmoryLab`. It checks the meshes, material assignments, exported positions and grip fit. Run `-Batch Audit` to check the existing 36 exports and 432 hand poses without replacing the FBX files. Each JSON file records its model's geometry digest and the coordinates used in [ArenaViewModel.cpp](../../Source/ModArena/ArenaViewModel.cpp).
 
 ```powershell
 .\Tools\ArmoryForge\Build.ps1 -Batch All
@@ -26,7 +26,7 @@ Generate the [glove exports](../HandForge/README.md) first. Use PowerShell 7.4 a
 Use a separate scratch copy of ModArena with the shared materials, the compiled editor module and no preexisting Armory packages. The first pass creates assets there. The second loads the saved packages and checks for changes to prior content. Keep the scratch path separate from the live project.
 
 ```powershell
-$names = Get-ChildItem 'D:\MA\ArmoryLab\SM_*.fbx' | ForEach-Object { $_.BaseName.Substring(3) }
+$names = Get-ChildItem 'C:\MA-Work\ArmoryLab\SM_*.fbx' | ForEach-Object { $_.BaseName.Substring(3) }
 .\Tools\ArmoryForge\Import.ps1 -ScratchProject $scratch -Weapons $names
 .\Tools\ArmoryForge\Import.ps1 -ScratchProject $scratch -Weapons $names
 ```

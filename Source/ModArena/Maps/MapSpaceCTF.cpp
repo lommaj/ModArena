@@ -5,7 +5,7 @@
 // 3. SpaceCTF (Q3CTF4 — Horseshoe U-Bases, Grating Crow's Nest, T-Wing Mid,
 //    Floating Vertical Void Boost Rings, Central Octagon Island — NO Quad!)
 //
-// Ground-truth architecture (D:\MA\ModReference\01_BaseArena_Quake3\maps\q3ctf4_space_ctf):
+// Ground-truth architecture (C:\MA-Work\ModReference\01_BaseArena_Quake3\maps\q3ctf4_space_ctf):
 //   - Strictly symmetrical Red (-X) and Blue (+X) floating islands suspended
 //     above a massive glowing orange-amber Mars-like planet.
 //   - ZERO solid North/South flank bridges! Flanks cross open space via

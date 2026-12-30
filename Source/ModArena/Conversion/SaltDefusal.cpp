@@ -42,6 +42,7 @@ bool FSaltDefusalState::TryRecoverCore(int32 AttackerId, bool bIsAttacker, bool 
     if (bRoundResolved || !bIsAttacker || !bAlive || AttackerId < 0) return false;
     if (Phase != ESaltCorePhase::Dropped || CarrierId != INDEX_NONE) return false;
     if (FVector::DistSquared2D(AttackerPos, CoreLocation) > FMath::Square(PickupRadiusCm)) return false;
+    if (FMath::Abs(AttackerPos.Z - CoreLocation.Z) > 200.0) return false;   // not through the floor between two levels
     CarrierId = AttackerId;
     Phase = ESaltCorePhase::Carried;
     CoreLocation = AttackerPos;

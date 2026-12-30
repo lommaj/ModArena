@@ -1,6 +1,6 @@
 #requires -Version 7.4
 [CmdletBinding()]
-param([string]$EngineRoot='D:\UE59',[string]$JobRoot='D:\MA',[string]$Resume,[switch]$SnapshotOnly,[ValidateRange(1,24)][int]$Parallel=12)
+param([string]$EngineRoot='C:\MA-Work\UE59',[string]$JobRoot='C:\MA-Work',[string]$Resume,[switch]$SnapshotOnly,[ValidateRange(1,24)][int]$Parallel=12)
 $ErrorActionPreference='Stop'
 $source=Split-Path $PSScriptRoot -Parent
 $build=Join-Path $EngineRoot 'Engine\Build\BatchFiles\Build.bat'
@@ -8,6 +8,7 @@ if(!(Test-Path -LiteralPath $build) -or (Test-Path -LiteralPath "$EngineRoot\Eng
 $version=Get-Content "$EngineRoot\Engine\Build\Build.version" -Raw | ConvertFrom-Json
 if($version.MajorVersion -ne 5 -or $version.MinorVersion -ne 9){throw 'Check the source engine version'}
 if(!$Resume){
+    & "$PSScriptRoot\LargeArt.ps1"
     $work=Join-Path $JobRoot (Get-Date -Format 'yyMMdd-HHmmss')
     New-Item -ItemType Directory -Path $work | Out-Null
     foreach($inputName in 'ModArena.uproject','Config','Content','Source','Mods'){

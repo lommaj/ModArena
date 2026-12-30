@@ -19,7 +19,7 @@ if __name__ == '__main__':
     audit_only=args[2:]==["audit"]
     motion_only=args[2:]==["motion"]
     out,src=map(Path,args[:2])
-    assert out.resolve() == Path("D:/MA/HandLab/Smooth")
+    assert out.resolve() == Path("C:/MA-Work/HandLab/Smooth")
     log = out/("Motion.log" if motion_only else "Audit.log" if audit_only else "Build.log")
     log.write_text("")
 

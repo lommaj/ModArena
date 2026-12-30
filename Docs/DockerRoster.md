@@ -58,7 +58,7 @@ The corresponding files are `Server.log`, `First/Client.log`, `Second/Client.log
 Two loopback runs passed with three independent packaged Windows processes against the two-seat Roster image. The third process launches only after both existing clients receive their welcome. The test requires exactly two admissions, an explicit capacity refusal in the server and third client logs, and uninterrupted live play for both existing players. A timeout, mismatched build or disconnected server cannot substitute for the refusal.
 
 ```powershell
-.\Tools\TestCapacity.ps1 -PackageRoot C:\Users\John\ArenaPackages\20261216-074203 -Snapshot Roster -ArchiveName ArchiveRoster
+.\Tools\TestCapacity.ps1 -PackageRoot $HOME\ArenaPackages\20261216-074203 -Snapshot Roster -ArchiveName ArchiveRoster
 ```
 
 On the repeat run, container `0d513e27d6bb` started its countdown at 13:07:10.167 UTC and rejected the third login 401 ms later. The third client recorded “Arena full. Choose another host or wait for a free slot.” and received no welcome. The server entered live Deathmatch with two players and zero bots. Both original clients confirmed live play as IDs 256 and 257. The test stopped after that confirmation. It does not measure long-session stability or check the rendered refusal dialog.
@@ -67,7 +67,7 @@ The container was removed, no test clients or bridge processes remained, and Win
 
 ## TeamPlay packaged release, 2026-12-16
 
-The Linux TeamPlay build pairs with Windows package `C:\Users\John\ArenaPackages\20261216-081447`. The two snapshots match on 357 files by SHA-256. The only other input, `DefaultGame.ini`, adds the same six directories to both cooks. The Linux cook processed 750 packages with no errors or warnings. It ran after Windows packaging because an overlapping build caused the first UnrealBuildTool SDK check to report conflicting instance 10. The archive passed verification, including Rook, Aegis and the nine collectible models.
+The Linux TeamPlay build pairs with Windows package `%USERPROFILE%\ArenaPackages\20261216-081447`. The two snapshots match on 357 files by SHA-256. The only other input, `DefaultGame.ini`, adds the same six directories to both cooks. The Linux cook processed 750 packages with no errors or warnings. It ran after Windows packaging because an overlapping build caused the first UnrealBuildTool SDK check to report conflicting instance 10. The archive passed verification, including Rook, Aegis and the nine collectible models.
 
 | Artifact | Verified value |
 | --- | --- |
@@ -82,7 +82,7 @@ The preceding Roster release remains in `ArchiveRoster` and is tagged `modarena-
 
 ```powershell
 $pair = @{
-    PackageRoot='C:\Users\John\ArenaPackages\20261216-081447'
+    PackageRoot="$HOME\ArenaPackages\20261216-081447"
     Snapshot='TeamPlay'
     ArchiveName='ArchiveTeamPlay'
 }

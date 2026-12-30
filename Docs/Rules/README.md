@@ -21,8 +21,7 @@ The [v1.3.0 weapon audit](WeaponAudit-v1.3.0.md) compares all 37 built-in weapon
 
 | Button in Mods | Current UE map | What to look for |
 | --- | --- | --- |
-| Squad Fortress → Play Two Forts | [Sunlock](../Maps/FortressSunlock.svg) | Ground capture at your own flag. Raised walkway and lower crossings. |
-| Squad Fortress → Play Twin Forts | [Cableworks](../Maps/FortressCableworks.svg) | Take the flag from the low vault to the home gallery. Use a side ramp or lift. |
+| Squad Fortress → Play 2Fort | [2Fort](../../Mods/Fortress/2Fort.map.json) | Take the flag from the low flag room to the upper floor of your own base. Covered bridge, battlements and canal tunnels. |
 | Modern Strike → Play now | [Saltworks](../Maps/Saltworks.svg) | Outdoor A, covered B and the inspection bridge. |
 
 The Godot project generated its levels in scripts even though its selector files carried no geometry. [Fortress comparison](../Maps/Fortress.md) distinguishes the UE layouts from those scripts. Neither current arena is a direct import. Saltworks uses original routes. A second desert level should test timing and sightlines using [the original Dust designer’s account](https://www.johnsto.co.uk/design/making-dust/) and our own architecture.

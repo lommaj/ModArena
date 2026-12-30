@@ -6,7 +6,7 @@ The December 16, 2026 **Party** test build pairs Windows Development job `202612
 
 ## Installing the portable ZIP on another Windows PC
 
-1. Copy `ModArena-Windows.zip` and `ModArena-Windows.zip.sha256` from `C:\Users\John\ArenaPackages\20261216-090818` to the other PC. These files remain local until copied. The ZIP contains the game client. Run Docker separately on the host.
+1. Copy `ModArena-Windows.zip` and `ModArena-Windows.zip.sha256` from `%USERPROFILE%\ArenaPackages\20261216-090818` to the other PC. These files remain local until copied. The ZIP contains the game client. Run Docker separately on the host.
 2. Open PowerShell in the destination folder. Run `Get-FileHash -LiteralPath .\ModArena-Windows.zip -Algorithm SHA256`. Confirm the result matches the checksum file and the value below.
 3. In File Explorer, right-click the ZIP and choose **Extract All**. Select an empty folder with at least 1.3 GB free for the extracted files. Keep the `Windows` folder intact.
 4. Open the extracted `Windows` folder. Double-click **Play ModArena.cmd** for a local game or **Play Private.cmd** to join an authorized LAN host. Neither launcher requires the Unreal Editor.
@@ -15,7 +15,7 @@ The ZIP contains 771,556,348 bytes. Its SHA-256 is `BC156A9A8B08CF50C59D150E928C
 
 ## Running the game
 
-Use the extracted `Windows` folder or open `C:\Users\John\ArenaPackages\20261216-090818\Archive\Windows` on the build PC.
+Use the extracted `Windows` folder or open `%USERPROFILE%\ArenaPackages\20261216-090818\Archive\Windows` on the build PC.
 
 - **Play ModArena.cmd** opens the Pump House setup lobby. Choose Start with Bots for a solo game. For a server on the same computer, choose Join server and then Join Docker Server. This launcher binds to loopback.
 - **Play Private.cmd** opens the same lobby in client-only mode with LAN support. Choose Join server and paste a private IPv4 address with the port, such as `192.168.1.20:7777`. Check the address before joining. The host must have authorized that guest separately. These tests left LAN access closed.

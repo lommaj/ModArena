@@ -21,7 +21,7 @@ if($Pack -eq 'arena'){
 }elseif($Pack -eq 'circuit'){
     $version='1.1.0';$class='CircuitMode';$playlist='DM';$arena='Foundry';$other='salt'
 }elseif($Pack -eq 'relay'){
-    $version='1.4.0';$class='RelayMode';$playlist='CTF';$arena='Sunlock';$other='salt'
+    $version='1.4.0';$class='RelayMode';$playlist='CTF';$arena='2Fort';$other='salt'
 }else{
     $version='1.8.0';$class='SaltRunMode';$playlist='SALTRUN';$arena='Saltworks';$other='relay'
 }

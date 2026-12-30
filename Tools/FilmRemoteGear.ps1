@@ -1,13 +1,13 @@
 #requires -Version 7.4
 # A second local client films its replicated copy of the listen host.
-# Anchor stages opposing Soldiers in Sunlock. Hammer stages the guest for contact. Translocator aims at open floor.
+# Anchor stages opposing Soldiers in 2Fort. Hammer stages the guest for contact. Translocator aims at open floor.
 [CmdletBinding()]
 param(
     [ValidateSet('INSTAGIB','INSTAFREEZE','DM','VAULT','WISP','VORTEX','DUET','CHORUS','MINIGUN','HAMMER','TRANSLOCATOR','ANCHOR','RAILPISTOL')][string]$Mode='INSTAGIB',
     [switch]$Reduced,
     [ValidateRange(1024,65535)][int]$Port=17982,
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
-    [string]$Stage='D:\MA\Reels',
+    [string]$Stage='C:\MA-Work\Reels',
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [switch]$KeepFrames,
     [string]$CheckOnly,
@@ -47,7 +47,7 @@ if(!$CheckOnly){
         foreach($role in 'host','observer'){
             $url="127.0.0.1:$Port"
             if($role -eq 'host'){
-                $rules=if($anchor -or $pistol){'RelayMode?Arena=Sunlock?Mode=CTF'}elseif($circuit -or $duet){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
+                $rules=if($anchor -or $pistol){'RelayMode?Arena=2Fort?Mode=CTF'}elseif($circuit -or $duet){'CircuitMode?Arena=Foundry?Mode=DM'}elseif($vortex){'ArenaMode?Arena=Foundry?Mode=DM'}else{"ArenaMode?Arena=Foundry?Mode=$Mode"}
                 $url="/Engine/Maps/Entry?game=/Script/ModArena.$rules"+"?Profile=Foundry?Front=Match?BotSlots=0?Practice=0?Target=10?Switches=0?TimeLimit=600?listen"
             }
             $local=(New-Item -ItemType Directory -Path "$dir\$role").FullName

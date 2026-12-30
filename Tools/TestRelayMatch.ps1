@@ -237,7 +237,7 @@ function Read-RelayMatch([string]$Map,[string]$Dir,$Report){
         $visible="RELAY dress id=$($p.actor) role=$role show=$shown alive=1"
         $hidden="RELAY dress id=$($p.actor) role=$role show=0 alive=0"
         if(!$text.Contains($visible)){throw "Missing live class visibility for $($p.actor)"}
-        # On Cableworks the idle player may be the only casualty. Check the
+        # On Well the idle player may be the only casualty. Check the
         # actual respawn, including the local player's hidden first-person badge.
         $pos=$text.IndexOf($visible,[StringComparison]::Ordinal)
         for($life=2;$life -le $p.lives;$life++){
@@ -267,7 +267,7 @@ function Read-RelayMatch([string]$Map,[string]$Dir,$Report){
     if(!$win){throw "No victory at two captures, score $($score -join '-')"}
 }
 
-$results=foreach($map in 'Sunlock','Cableworks'){
+$results=foreach($map in '2Fort','Well'){
     $dir=Join-Path $folder $map
     $report=[ordered]@{map=$map;sha256=$sha;result='fail';problem='';session='';events=0;roster=@();score=@();captures=@();
         casts=@(0,0);assists=@(0,0);counters=@(0,0);damage=0;absorbed=0;drops=0;returns=0;winner=$null;matchMs=$null;

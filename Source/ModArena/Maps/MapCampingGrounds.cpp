@@ -5,7 +5,7 @@
 // -----------------------------------------------------------------------------
 // 2. CampingGrounds (Q3DM6 — gothic cathedral 3-tier duel/TDM classic) [#363]
 //
-// Reference: D:\MA\ModReference\01_BaseArena_Quake3\maps\q3dm6_camping_grounds\
+// Reference: C:\MA-Work\ModReference\01_BaseArena_Quake3\maps\q3dm6_camping_grounds\
 //   - Sunken octagonal Quad Damage pit (Z=-140) w/ glowing inlaid pentagram
 //   - Recessed semicircular vertical jump-pad shaft launching up to South
 //     curved Red Armor balcony; opposite North Mega Health upper balcony

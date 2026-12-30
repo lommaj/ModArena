@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$Render,
-    [ValidateSet('Sunlock','Cableworks')][string[]]$Maps=@('Sunlock','Cableworks'),
+    [ValidateSet('2Fort','Well')][string[]]$Maps=@('2Fort','Well'),
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9"
 )
 $ErrorActionPreference='Stop'
@@ -48,7 +48,7 @@ foreach($map in $Maps){
     }
     if((Get-FileHash $module).Hash -cne $sha){throw 'Editor module changed during proof'}
     $text=Get-Content -LiteralPath $log -Raw
-    $size=if($Render){'1440x810'}elseif($map -eq 'Sunlock'){'1024x768'}else{'3440x1440'}
+    $size=if($Render){'1440x810'}elseif($map -eq '2Fort'){'1024x768'}else{'3440x1440'}
     $rows=[regex]::Matches($text,'RELAY_MENU phase=(\w+) role=(\d) open=(\d) ready=(\d) barrier=(\d+)')
     if($rows.Count -ne $phases.Count -or $text -notmatch "RELAY_MENU passed map=$map size=$size" -or
        $text -notmatch '(?s)RELAY_MENU held click board=1 blocked=1.*RELAY_MENU held click board=0 blocked=1' -or

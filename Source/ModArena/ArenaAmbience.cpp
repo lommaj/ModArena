@@ -209,7 +209,7 @@ bool FArenaAmbienceTest::RunTest(const FString&)
 {
     using namespace ArenaAmbience;
     static_assert(Frames==192000 && Channels==2 && SampleRate==24000);
-    const TCHAR* Layouts[]={TEXT("Foundry"),TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Sunlock"),
+    const TCHAR* Layouts[]={TEXT("Foundry"),TEXT("PumpHouse"),TEXT("Spillway"),TEXT("2Fort"),
         TEXT("Cableworks"),TEXT("Saltworks"),TEXT("Conduit")};
     TArray<TArray<int16>> Loops;
     TSet<FString> Names;

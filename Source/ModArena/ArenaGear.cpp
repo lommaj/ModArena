@@ -127,7 +127,7 @@ FVector Point(const FString& Map,int32 Index,bool Circuit)
         if(Index==MinigunPadIndex) return {-3140,0,926};
         if(Index==BlueSniperIndex) return {3140,0,926};
         static const FVector Banks[]={{-1680,750,436},{1680,-750,436},{-3080,-830,524},{3080,830,524},
-            {-3100,760,926},{3100,-760,926},{-2820,880,76},{2820,-880,76}};
+            {-3100,760,926},{3100,-760,926},{-3080,880,76},{3080,-880,76}};
         return Banks[FMath::Clamp(Index,0,7)];
     }
     // 76 cm above each upper route. The health case occupies the floor below.
@@ -204,13 +204,11 @@ FVector Point(const FString& Map,int32 Index,bool Circuit)
         return FaceSpots[FMath::Clamp(Index,0,7)];
     }
     if(Map=="Morpheus"){
-        if(Index==ArmorIndex) return {0,0,456};
-        if(Index==MinigunPadIndex) return {0,0,76};
+        if(Index==ArmorIndex) return {1500,-1000,-84};
+        if(Index==MinigunPadIndex) return {650,950,196};
         static const FVector MorphSpots[]={
-            {-1380,-420,76}, {1380,420,76},
-            {-1380,420,76}, {1380,-420,76},
-            {-1380,0,456}, {1380,0,456},
-            {0,-520,256}, {0,520,256}
+            {1500,-1250,-84}, {480,-950,196}, {1600,-1300,196}, {650,1180,196},
+            {-430,1180,196}, {-1600,-700,496}, {-1200,-600,776}, {-200,1400,476}
         };
         return MorphSpots[FMath::Clamp(Index,0,7)];
     }
@@ -991,7 +989,7 @@ static FVector Point(const FString& Map,int32 Index)
         return P[FMath::Clamp(Index,0,5)];
     }
     if(Map=="Morpheus"){
-        static const FVector P[6]={{0,0,720},{-1380,-420,456},{1380,420,456},{-720,0,256},{720,0,256},{0,0,256}};
+        static const FVector P[6]={{0,150,-404},{1600,-560,-84},{-1700,-100,496},{700,1500,476},{-1700,-650,1036},{1100,-620,196}};
         return P[FMath::Clamp(Index,0,5)];
     }
     if(Index==0){ // Quad Damage (high-ground prestige pedestal)
@@ -1704,7 +1702,7 @@ bool FArenaPrismOpeningTest::RunTest(const FString& Parameters)
             N>=2 && N<=4?2.25f:0.f);
     }
     TestEqual(TEXT("Other games and hosted rooms"),PrismOpening(false,TEXT("Foundry"),4,R),0.f);
-    for(const TCHAR* Map:{TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Sunlock"),TEXT("Cableworks")})
+    for(const TCHAR* Map:{TEXT("PumpHouse"),TEXT("Spillway"),TEXT("2Fort"),TEXT("Cableworks")})
         TestEqual(TEXT("Other arenas"),PrismOpening(true,Map,4,R),0.f);
     R.Switches=FArenaRules::LowGravity;
     TestEqual(TEXT("Movement options"),PrismOpening(true,TEXT("Foundry"),4,R),0.f);
@@ -1741,7 +1739,7 @@ bool FArenaArmorTest::RunTest(const FString& Parameters)
     TestEqual(TEXT("Grant again"),Recharge(Bag),25);
     TestEqual(TEXT("No integer overflow"),DamageAfterArmor(Bag,MAX_int32),MAX_int32-25);
     TestEqual(TEXT("No implicit equipment"),int32(Bag.Owned),1);
-    for(const TCHAR* Map:{TEXT("Foundry"),TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Sunlock"),TEXT("Cableworks")}){
+    for(const TCHAR* Map:{TEXT("Foundry"),TEXT("PumpHouse"),TEXT("Spillway"),TEXT("2Fort"),TEXT("Cableworks")}){
         const FVector At=Point(Map,ArmorIndex);
         TestTrue(TEXT("Upper route"),At.Z>300);
         TestTrue(TEXT("Distinct from Tide and Nova"),FVector::Dist(At,Point(Map,0))>212 && FVector::Dist(At,Point(Map,1))>212);

@@ -1,7 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [string]$OutDir = 'D:\MA\ArmoryMeshy151',
+    [string]$OutDir = 'C:\MA-Work\ArmoryMeshy151',
     [string]$EngineRoot = "$HOME\Epic Games\UE_5.9",
     [switch]$SkipImport
 )

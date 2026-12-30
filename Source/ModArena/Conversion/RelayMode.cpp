@@ -596,6 +596,20 @@ void ARelayMode::AdvanceMode(float Dt)
     RelayFilm::Tick(*this,Dt);
 #endif
     if(!Fortress || Match->Winner>=0) return;
+#if WITH_EDITOR
+    static const bool bTrace=FParse::Param(FCommandLine::Get(),TEXT("MatchTrace"));     // one line a second for balance tests
+    if(bTrace && FMath::FloorToInt(Match->Elapsed)!=FMath::FloorToInt(Match->Elapsed-Dt)){
+        const int32 Now=ActiveStageIndex();
+        const auto* Gates=Match->FindComponentByClass<UFortressMotion>();
+        FString Line;
+        for(const auto& P:Players) if(P && P->Scorecard()){
+            const FVector At=P->GetActorLocation();
+            Line+=FString::Printf(TEXT(" %d:%d:%d:%.0f,%.0f,%.0f"),P->Scorecard()->Team,P->Slot,P->Health,At.X,At.Y,At.Z);
+        }
+        UE_LOG(LogTemp,Display,TEXT("TRACE t=%.0f stage=%d setup=%.0f progress=%.2f%s"),Match->Elapsed,Now,Gates?Gates->SetupRemaining:0.f,
+            Match->ControlPoints.IsValidIndex(Now)?Match->ControlPoints[Now].CaptureProgress:0.f,*Line);
+    }
+#endif
     const double ServerNow=Match->GetServerWorldTimeSeconds();
     for(auto& P:Players){
         if(auto* R=Cast<ARelayRunner>(P.Get())){
@@ -635,7 +649,8 @@ void ARelayMode::AdvanceMode(float Dt)
                 const int32 DefOn=OnTeam[StageDefTeam];
                 if(AtkOn>0 && DefOn==0){
                     CP.CapturingTeam=StageAtkTeam;
-                    CP.CaptureProgress=FMath::Min(1.f,CP.CaptureProgress+Dt*0.34f*float(AtkOn));
+                    const FFortressStage* Rule=Fortress->Stages.FindByPredicate([NextStage](const FFortressStage& S){ return S.Index==NextStage; });
+                    CP.CaptureProgress=FMath::Min(1.f,CP.CaptureProgress+Dt*(Rule && Rule->CaptureSeconds>0.f?1.f/Rule->CaptureSeconds:0.34f*float(AtkOn)));
                     if(CP.CaptureProgress>=1.f){
                         CP.OwnerTeam=StageAtkTeam;
                         CP.CaptureProgress=1.f;
@@ -646,6 +661,7 @@ void ARelayMode::AdvanceMode(float Dt)
                         }
                         if(StageAtkTeam==0) Match->TeamScores.X=RedCaptured;
                         else Match->TeamScores.Y=BlueCaptured;
+                        UE_LOG(LogTemp,Display,TEXT("MATCHLOG stage %d taken t=%.0f last=%d"),NextStage+1,Match->Elapsed,int32(NextStage+1>=Match->ControlPoints.Num()));
                         Match->Announce("objective.stage",INDEX_NONE,NextStage,CP.Label.ToString());
                         Match->OnControlPoints();
                         Match->ForceNetUpdate();
@@ -840,16 +856,21 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FArenaFortressRoutesAndClassesTest::RunTest(const FString&)
 {
-    // 1. FORT-6: Verify Sunlock (ctf_2fort) canyon routes, 4 starts/side, symmetric flags & crossing exits.
-    FFortressMap Sunlock;
-    TestTrue(TEXT("Sunlock.map.json loads cleanly"), FFortressMap::Load(TEXT("Sunlock"), Sunlock));
-    TestEqual(TEXT("Sunlock Red has 4 spawns"), Sunlock.Spawns[0].Num(), 4);
-    TestEqual(TEXT("Sunlock Blue has 4 spawns"), Sunlock.Spawns[1].Num(), 4);
-    TestTrue(TEXT("Sunlock has multiple crossing routes"), Sunlock.Routes.Num() >= 2);
-    TestTrue(TEXT("Sunlock flags are symmetric across X"),
-        FMath::IsNearlyEqual(Sunlock.Flags[0].X, -Sunlock.Flags[1].X, 1.f));
-    TestTrue(TEXT("Sunlock Red and Blue each have 4 spawn exits"),
-        Sunlock.Exits[0].Num() == 4 && Sunlock.Exits[1].Num() == 4);
+    // 1. FORT-6: Verify 2Fort (ctf_2fort) canyon routes, 4 starts/side, symmetric flags & crossing exits.
+    FFortressMap Fort;
+    TestTrue(TEXT("2Fort.map.json loads cleanly"), FFortressMap::Load(TEXT("2Fort"), Fort));
+    TestEqual(TEXT("2Fort Red has 4 spawns"), Fort.Spawns[0].Num(), 4);
+    TestEqual(TEXT("2Fort Blue has 4 spawns"), Fort.Spawns[1].Num(), 4);
+    TestTrue(TEXT("2Fort has multiple crossing routes"), Fort.Routes.Num() >= 2);
+    TestTrue(TEXT("2Fort flags are symmetric across X"),
+        FMath::IsNearlyEqual(Fort.Flags[0].X, -Fort.Flags[1].X, 1.f));
+    TestTrue(TEXT("2Fort Red and Blue each have 4 spawn exits"),
+        Fort.Exits[0].Num() == 4 && Fort.Exits[1].Num() == 4);
+    // 2Fort is the fort that people play, so it carries the raised capture rule too.
+    for(int32 Team=0;Team<2;++Team)
+        TestTrue(TEXT("2Fort capture spot is a floor above its flag"),Fort.Captures[Team].Z-Fort.Flags[Team].Z>=200.f);
+    FFortressMap Retired;
+    TestTrue(TEXT("Older servers' Sunlock still loads for joining"), FFortressMap::Load(TEXT("Sunlock"), Retired));
 
     // 2. FORT-7: Verify Cableworks (ctf_twinforts) 4 starts/side, 4+ lifts, ramp returns, elevated capture gallery!
     FFortressMap Cableworks;

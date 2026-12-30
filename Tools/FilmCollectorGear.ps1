@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Vault','Chorus','Wisp')][string]$Weapon='Vault',
-    [string]$Stage='D:\MA\Reels',
+    [string]$Stage='C:\MA-Work\Reels',
     [string]$EngineRoot="$HOME\Epic Games\UE_5.9",
     [string]$FFmpeg='C:\Program Files\Virtual Desktop Streamer\ffmpeg.exe',
     [string]$CheckOnly,

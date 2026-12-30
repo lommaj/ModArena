@@ -30,7 +30,7 @@ struct FJourney
            !Label.Split(TEXT("-"),&Name,&Map)) return false;
         const TArray<FString> Modes={TEXT("DM"),TEXT("TDM"),TEXT("CTF"),TEXT("INSTAGIB"),TEXT("FREEZE"),
             TEXT("INSTAFREEZE"),TEXT("SALTRUN"),TEXT("SURGE"),TEXT("RELAY"),TEXT("CIRCUIT")};
-        const TArray<FString> PlaylistMaps={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("Sunlock"),TEXT("Cableworks")};
+        const TArray<FString> PlaylistMaps={TEXT("PumpHouse"),TEXT("Spillway"),TEXT("Foundry"),TEXT("2Fort"),TEXT("Well"),TEXT("SpaceCTF")};
         Mode=Modes.IndexOfByKey(Name);
         if(Mode==INDEX_NONE) return false;
         Playlist=Mode==8?FString(TEXT("CTF")):Mode==7 || Mode==9?FString(TEXT("DM")):Name;
@@ -39,8 +39,8 @@ struct FJourney
         const bool Fortress=Playlist=="CTF", Fixed=Mode==6 || Mode==7;
         if(Fixed && Map!=(Mode==6?TEXT("Saltworks"):TEXT("Conduit"))) return false;
         MapIndex=Fixed?0:PlaylistMaps.IndexOfByKey(Map);
-        if(MapIndex==INDEX_NONE || Fortress!=(MapIndex>=3)) return false;
-        // A contested Relay return on Cableworks can take several minutes.
+        if(MapIndex==INDEX_NONE || Fortress!=(MapIndex>=3) || (MapIndex==4 && Mode!=8) || (MapIndex==5 && Mode!=2)) return false;
+        // A contested Relay return can take several minutes.
         // This watchdog only bounds the harness. The match still needs a real win.
         Limit=Mode==8?610.f:Mode==6?320.f:Mode==4 || Mode==5?180.f:Fortress?135.f:75.f;
         auto Repeat=[this](FKey Key,int32 Count){for(int32 I=0;I<Count;++I) Keys.Add(Key);};
@@ -56,7 +56,7 @@ struct FJourney
         }
         if(!Fixed){
             Repeat(EKeys::Down,2);
-            Repeat(EKeys::Right,MapIndex-(Fortress?3:0));
+            Repeat(EKeys::Right,Fortress?(MapIndex==3?0:1):MapIndex); // 2Fort is first; Well follows in Squad Fortress, Space CTF in CTF
             Repeat(EKeys::Up,2);
         }
         if(Mode!=4 && Mode!=5 && Mode!=6){
@@ -72,7 +72,7 @@ struct FJourney
     bool Selected(const AArenaRunner& P) const
     {
         return P.bFrontFocus && P.FrontPage==0 && P.FrontRow==0 && P.ChoiceMode==Mode &&
-            P.ChoiceMap==MapIndex && P.GoalChoice==GoalChoice && P.ChoiceBits==0 && P.ChoiceRules==0;
+            P.ChoiceMap==(MapIndex==3?12:MapIndex==4?13:MapIndex==5?8:MapIndex) && P.GoalChoice==GoalChoice && P.ChoiceBits==0 && P.ChoiceRules==0;
     }
 
     bool Fresh(const AArenaRunner& P,const AArenaState& S) const
